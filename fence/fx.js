@@ -1,0 +1,130 @@
+// fence/fx.js — the instant answer to everything you do: dirt, dust, sparks, money in the air, and the marks
+// that show where your hands should be. Listens to the bus, reads the pass, changes nothing.
+import * as THREE from 'three';
+import { on } from '../shared/bus.js';
+import { GRADES, zone, PERFECT } from './grade.js';
+
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), rnd = (a, b) => a + (b - a) * Math.random();
+
+/** air: what throws the bits (view/fx.js). Without it (dev pages) this throws its own. */
+export function createFx({ scene, air = null }) {
+  const root = new THREE.Group(); scene.add(root); const off = [];
+  // ── bits in the air ──
+  const N = 900, P = [], pos = new Float32Array(N * 3), look = new Float32Array(N * 4), size = new Float32Array(N * 2); let head = 0;
+  for (let i = 0; i < N; i++) P.push({ life: 0 });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('look', new THREE.BufferAttribute(look, 4)); g.setAttribute('size', new THREE.BufferAttribute(size, 2));
+  const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uH: { value: 900 } },
+    vertexShader: 'attribute vec4 look; attribute vec2 size; varying vec4 vL; varying float vS; uniform float uH; void main(){ vL = look; vS = size.y; vec4 m = modelViewMatrix*vec4(position, 1.); gl_Position = projectionMatrix*m; gl_PointSize = min(size.x*uH/max(.5, -m.z), 220.); }',
+    fragmentShader: 'varying vec4 vL; varying float vS; void main(){ vec2 p = gl_PointCoord*2. - 1.; float r = length(p); float a = vS > .5 ? smoothstep(1., .0, r)*.55 : step(max(abs(p.x)*.9 + abs(p.y)*.45, abs(p.y)), .78); if (a < .01) discard; vec3 c = vL.rgb*(vS > .5 ? 1. : .72 + .4*(p.x*-.5 - p.y*.5 + .5)); gl_FragColor = vec4(c, a*vL.a);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' });
+  const pts = new THREE.Points(g, mat); pts.frustumCulled = false; pts.renderOrder = 8; if (!air) root.add(pts);
+  const col = new THREE.Color();
+  const add = (x, y, z, vx, vy, vz, life, s, color, soft, grav = 32, grow = 0) => { const p = P[head]; head = (head + 1) % N; col.set(color); const k = rnd(0.82, 1.15); Object.assign(p, { x, y, z, vx, vy, vz, life, max: life, s, r: col.r * k, g: col.g * k, b: col.b * k, soft, grav, grow }); };
+  const clods = air ? air.clods : (d, n, up, out, color) => { for (let i = 0; i < n; i++) { const a = rnd(0, 6.28), r = rnd(0.2, 1) * out; add(d.x + Math.cos(a) * 0.3, d.y + 0.1, d.z + Math.sin(a) * 0.3, Math.cos(a) * r, rnd(0.5, 1) * up, Math.sin(a) * r, rnd(0.6, 1.1), rnd(0.05, 0.14), color, 0); } };
+  const puff = air ? air.cloud : (d, n, s, color, rise = 1.2, spread = 2.4) => { for (let i = 0; i < n; i++) { const a = rnd(0, 6.28), r = rnd(0.3, 1) * spread; add(d.x, d.y + 0.15, d.z, Math.cos(a) * r, rnd(0.3, 1) * rise, Math.sin(a) * r, rnd(0.5, 1.2), s * rnd(0.6, 1.2), color, 1, 0.6, 1.6); } };
+  const sparks = air ? (d, n) => air.sparks(d, n, 0.7) : (d, n, color = '#ffd88a') => { for (let i = 0; i < n; i++) add(d.x, d.y, d.z, rnd(-5, 5), rnd(0, 6), rnd(-5, 5), rnd(0.15, 0.4), rnd(0.03, 0.06), color, 0, 22); };
+  let lastDirt = '#6b4a2c';
+  off.push(
+    on('dirt', (d) => { const c = d.color || lastDirt; if (d.soil === 'dust') return puff(d, 5, 1.1, c, 1.6, 3); lastDirt = c; clods(d, 5, 7, 3.2, c); if (Math.random() < 0.5) puff(d, 1, 0.8, c, 1, 1.5); }),
+    on('hole', (d) => { if (d.splash) { clods(d, 14, 8, 3, '#8fa0a6'); return; } clods(d, d.terminal ? 34 : 24, 12, 6, lastDirt); puff(d, 5, 1.3, lastDirt, 1.5, 3); }),
+    on('rock', (d) => { clods(d, 8, 9, 5, '#9a948a'); sparks(d, 5); }), on('root', (d) => clods(d, 8, 6, 4, '#7a5a3a')),
+    on('bite', (d) => { if (!d.post) puff(d, 5, 1.4, '#4d4d4d', 3, 1.5); clods(d, 16, 8, 6, d.post ? '#7a6a58' : lastDirt); }),
+    on('postDrop', (d) => { puff(d, d.gate || d.driven ? 3 : 8, 1.2, '#b7a488', 0.8, 4.5); if (d.gate) sparks(d, 10); }),
+    on('pour', (d) => { if (air) return air.drip(d, d.over); for (let i = 0; i < 3; i++) add(d.x + rnd(-0.3, 0.3), 1.5, d.z + rnd(-0.3, 0.3), rnd(-0.4, 0.4), -3, rnd(-0.4, 0.4), 0.28, rnd(0.07, 0.13), '#a9a69d', 0, 20); if (d.over) clods(d, 2, 2, 3, '#a9a69d'); }),
+    on('postSet', (d) => puff(d, 4, 0.9, '#c9c4b8', 0.6, 3)),
+    on('railStep', (d) => { if (d.q > 0.5) sparks(d, 3, '#fff2cf'); }), on('railJoin', (d) => !d.wood && sparks(d, d.q > 0.6 ? 12 : 4)),
+    on('tie', (d) => { if (d.q > 0.5) sparks(d, 2, '#fff6dd'); }), on('meshSnap', (d) => { puff(d, 10, 1.6, '#cdbf9f', 2, 5); sparks(d, 20); }),
+    on('meshStep', (d) => puff(d, d.bump ? 4 : 1, 0.8, '#b3a680', 0.8, 1.6)),
+  );
+  // ── money ──
+  const bills = [], cache = new Map();
+  const tag = (text, color) => { const key = text + color; if (cache.has(key)) return cache.get(key); if (cache.size > 160) { const k = cache.keys().next().value; cache.get(k).dispose(); cache.delete(k); } const c = document.createElement('canvas'); c.width = 256; c.height = 96; const x = c.getContext('2d'); x.font = '800 66px "Segoe UI", system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineWidth = 11; x.lineJoin = 'round'; x.strokeStyle = 'rgba(20,24,16,.72)'; x.strokeText(text, 128, 50); x.fillStyle = color; x.fillText(text, 128, 50); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; cache.set(key, t); return t; };
+  off.push(on('money', (d) => {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tag(`${d.amount < 0 ? '-' : ''}$${Math.max(1, Math.round(Math.abs(d.amount)))}`, d.amount < 0 ? '#ff5a4c' : d.q >= 0.93 ? '#ffd84a' : '#ffffff'), depthTest: false, transparent: true, toneMapped: false }));
+    s.position.set(d.x, d.y, d.z); s.renderOrder = 20; root.add(s); bills.push({ s, t: 0, k: clamp(0.5 + Math.abs(d.amount) / 45, 0.5, 1.35) * (d.q >= 0.93 ? 1.15 : 1), y: d.y, dx: rnd(-0.25, 0.25) });
+  }));
+  // ── the word: how that one went, in one of five ways ──
+  // PERFECT bursts, GOOD hops, OKAY just rises, BAD shakes its head, REALLY BAD tips over and drops.
+  const words = [], wordTex = new Map(), W3 = new THREE.Vector3(), rays = new Map();
+  const wordOf = (step, when) => {
+    const key = step + when; if (wordTex.has(key)) return wordTex.get(key); const G = GRADES[step], c = document.createElement('canvas'); c.width = 640; c.height = 200; const x = c.getContext('2d'); x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
+    const put = (s, y, px, w, color) => { x.font = `${w} ${px}px "Arial Black", "Segoe UI", system-ui, sans-serif`; x.lineWidth = px * 0.24; x.strokeStyle = 'rgba(16,18,22,.88)'; x.strokeText(s, 320, y); x.fillStyle = color; x.fillText(s, 320, y); };
+    put(G.word + (step === PERFECT ? '!' : ''), 76, step === PERFECT ? 104 : step === 0 ? 84 : 92, 900, G.color); if (when) put(when, 158, 44, 800, '#ffffff');
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; if (wordTex.size > 60) { const k = wordTex.keys().next().value; wordTex.get(k).dispose(); wordTex.delete(k); } wordTex.set(key, t); return t;
+  };
+  const rayTex = (color) => { if (rays.has(color)) return rays.get(color); const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); x.translate(128, 128); x.fillStyle = color; for (let i = 0; i < 14; i++) { x.rotate(Math.PI / 7); x.beginPath(); x.moveTo(-5, -62); x.lineTo(5, -62); x.lineTo(11, i % 2 ? -124 : -98); x.lineTo(-11, i % 2 ? -124 : -98); x.fill(); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; rays.set(color, t); return t; };
+  const flat = (map) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: false, transparent: true, toneMapped: false })); s.renderOrder = 22; root.add(s); return s; };
+  off.push(on('grade', (d) => {
+    while (words.length) { const o = words.pop(); for (const m of [o.s, o.r]) if (m) { root.remove(m); m.material.dispose(); } }      // one at a time: the last one is the one that counts
+    words.push({ s: flat(wordOf(d.step, d.when || '')), r: d.step === PERFECT ? flat(rayTex(GRADES[PERFECT].color)) : null, step: d.step, t: 0, x: d.x, y: d.y, z: d.z });
+    if (d.step >= 3) sparks({ x: d.x, y: d.y, z: d.z }, d.step === PERFECT ? 16 : 5, GRADES[d.step].color);
+  }));
+  /** Where the what-is-left board (play/left.js) ends, in the picture's own -1..1: its right edge and its bottom. Looked up twice a second. */
+  const BD = { right: -9, low: 9, t: 0 }, boardAt = (dt) => { if ((BD.t -= dt) <= 0) { BD.t = 0.5; const r = document.getElementById('left')?.getBoundingClientRect(); BD.right = r?.width ? r.right / innerWidth * 2 - 1 + 0.02 : -9; BD.low = r?.width ? 1 - r.bottom / innerHeight * 2 : 9; } return BD; };
+  /** The bottom of the message at the top (#say) while there is one: the word stays under it. */
+  const sayLow = () => { const e = document.getElementById('say'); if (!e || e.classList.contains('off')) return 9; const r = e.getBoundingClientRect(); return r.height ? 1 - (r.bottom + 6) / innerHeight * 2 : 9; };
+  /** Each word keeps its size on screen and stays inside the picture, wherever the work is. */
+  function drawWords(dt, camera) {
+    for (let i = words.length - 1; i >= 0; i--) {
+      const o = words[i], L = [1.25, 1.1, 0.85, 1, 1.3][o.step]; o.t += dt; const t = o.t; if (t >= L) { for (const m of [o.s, o.r]) if (m) { root.remove(m); m.material.dispose(); } words.splice(i, 1); continue; }
+      W3.set(o.x, o.y, o.z).project(camera); if (W3.z > 1 || !Number.isFinite(W3.x)) W3.set(0, 0.2, 0.98); let x = W3.x, y = clamp(W3.y + 0.2, -0.35, 0.4), size = 0.2, turn = 0, a = clamp((L - t) / 0.25); const pop = t < 0.1 ? t / 0.1 : 1;
+      if (o.step === PERFECT) { size = 0.27 * (pop + 0.35 * Math.sin(Math.min(1, t / 0.32) * Math.PI)); y += 0.03 * Math.min(1, t * 3); }
+      else if (o.step === 3) { size = 0.225 * pop; y += 0.06 * Math.abs(Math.sin(Math.min(1, t / 0.45) * Math.PI)); }
+      else if (o.step === 2) { size = 0.19 * pop; y += 0.05 * t; }
+      else if (o.step === 1) { size = 0.21 * pop; x += 0.028 * Math.sin(t * 34) * Math.max(0, 1 - t / 0.55); }
+      else { size = 0.24 * (1 + 0.6 * Math.max(0, 1 - t / 0.12)); const f = Math.max(0, t - 0.3); turn = -0.3 * Math.min(1, f / 0.2); y -= 0.35 * f * f; x += 0.02 * Math.sin(t * 55) * Math.max(0, 1 - t / 0.3); }
+      const half = size * 2.16 / camera.aspect, fit = Math.min(1, 0.94 / half), side = Math.max(0, 0.97 - half * fit); size *= fit; x = clamp(x, -side, side); y = Math.min(y, sayLow() - size * 0.72); const B = boardAt(dt); if (y + size > B.low) x = clamp(Math.max(x, B.right + half * fit), -side, side);      // the whole word, on a phone held upright too, and beside the what-is-left board, never behind it
+      const tall = 2 * 9 * Math.tan(camera.fov * Math.PI / 360); W3.set(x, y, 0.5).unproject(camera).sub(camera.position).normalize(); const near = 9 / Math.max(0.2, W3.dot(camera.getWorldDirection(VIEW))); o.s.position.copy(camera.position).addScaledVector(W3, near); o.s.material.rotation = turn; o.s.material.opacity = a; const h = size * tall / 2 * 1.35; o.s.scale.set(h * 3.2, h, 1);
+      if (o.r) { o.r.position.copy(o.s.position); o.r.renderOrder = 21; const k = h * (1.5 + 1.7 * Math.min(1, t / 0.35)); o.r.scale.set(k, k, 1); o.r.material.rotation = t * 0.9; o.r.material.opacity = clamp(1 - t / 0.5) * 0.6; }
+    }
+  }
+  const VIEW = new THREE.Vector3();
+  // ── the target: the five steps as rings of colour round the spot, PERFECT in the middle of them, and a white ring that travels in ──
+  // Taps and lifts: the white ring closes from outside. On the gold it is PERFECT, further in is late. Slides and levels (guide().bull): gold is the middle.
+  const tgtU = { uE: { value: new THREE.Vector4(0.27, 0.5, 0.77, 1) }, uC: { value: GRADES.map((q) => new THREE.Color(q.color)) }, uBull: { value: 0 }, uA: { value: 0 }, uHot: { value: 0 } };
+  const RING = 0.5, SPAN = 0.4, tgt = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.2), new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false, uniforms: tgtU,
+    vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix*modelViewMatrix*vec4(position, 1.); }',
+    fragmentShader: `varying vec2 vP; uniform vec4 uE; uniform vec3 uC[5]; uniform float uBull, uA, uHot;
+      void main(){ float r = length(vP), e = uBull > .5 ? r/${(RING + SPAN).toFixed(2)} : abs(r - ${RING.toFixed(2)})/${SPAN.toFixed(2)}, px = fwidth(e)*1.2; vec3 c = uC[4]; float a = .86 + .14*uHot;
+        c = mix(c, uC[3], smoothstep(uE.x - px, uE.x + px, e)); c = mix(c, uC[2], smoothstep(uE.y - px, uE.y + px, e)); c = mix(c, uC[1], smoothstep(uE.z - px, uE.z + px, e)); a = mix(a, .72, smoothstep(uE.x - px, uE.x + px, e));
+        float rim = smoothstep(1. - px, 1. + px, e); c = mix(c, uC[0], rim); a = mix(a, .74, rim); a *= 1. - smoothstep(1.13 - px, 1.13 + px, e); if (a*uA < .01) discard; gl_FragColor = vec4(c, a*uA);\n#include <colorspace_fragment>\n}` }));
+  tgt.visible = false; tgt.renderOrder = 17; tgt.frustumCulled = false; root.add(tgt); const needle = new THREE.Mesh(new THREE.RingGeometry(0.955, 1.045, 64), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, depthTest: false, side: THREE.DoubleSide, toneMapped: false })), edge = new THREE.Mesh(new THREE.RingGeometry(0.915, 1.085, 64), new THREE.MeshBasicMaterial({ color: '#14181c', transparent: true, depthTest: false, side: THREE.DoubleSide, toneMapped: false }));
+  for (const m of [needle, edge]) { m.visible = false; m.renderOrder = m === edge ? 18 : 19; m.frustumCulled = false; root.add(m); }
+  function drawTarget(G, camera) {
+    const on = !!(G?.ring && G.bands && (G.err != null || G.bull != null)); tgt.visible = needle.visible = edge.visible = on; if (!on) return false;
+    const bull = G.bull != null, v = bull ? G.bull : G.err, B = Array.isArray(G.bands[0]) ? G.bands[v < 0 ? 0 : 1] : G.bands, E = B[3], u = v / E, far = Math.max(0, bull ? Math.abs(u) - 1.6 : -u - 1.13); tgtU.uE.value.set(B[0] / E, B[1] / E, B[2] / E, 1); tgtU.uBull.value = bull ? 1 : 0;
+    const d = camera.position.distanceTo(tgt.position.set(G.x, G.y + 0.02, G.z)), k = clamp(d / 10, 0.8, 2.6); tgt.quaternion.copy(camera.quaternion); tgt.scale.setScalar(k); const inIt = zone(v, G.bands) === PERFECT; tgtU.uHot.value = inIt ? 1 : 0; tgtU.uA.value = bull ? 0.9 : clamp(1 - far / 9, 0.7, 0.97);
+    let r = bull ? Math.min(1.6, Math.abs(u)) * (RING + SPAN) : u < 0 ? RING - u * SPAN : Math.max(0.05, RING - Math.min(1.13, u) * SPAN); if (bull) r = Math.max(0.09, r);
+    for (const m of [needle, edge]) { m.position.copy(tgt.position); m.quaternion.copy(camera.quaternion); m.scale.setScalar(k * r); m.visible = far < 7; m.material.opacity = clamp(1.1 - far / 7) * (m === edge ? 0.75 : 1); } return true;
+  }
+  // ── where your hands should be: one ring that closes on the spot, and a plumb line at the hole ──
+  const ringMat = (o) => new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: o, depthTest: false, side: THREE.DoubleSide, toneMapped: false });
+  const spot = new THREE.Mesh(new THREE.RingGeometry(0.21, 0.27, 40), ringMat(0.9)), close = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 56), ringMat(0.7)), plumb = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1, 6), ringMat(0.55));
+  for (const m of [spot, close, plumb]) { m.visible = false; m.renderOrder = 18; root.add(m); }
+  // lining up the auger: a ring on the grass where the bit will land, a ring round the mark, and the line between them
+  const land = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.5, 40).rotateX(-Math.PI / 2), ringMat(0.95)), dot = new THREE.Mesh(new THREE.CircleGeometry(0.09, 20).rotateX(-Math.PI / 2), ringMat(0.95)), goal = new THREE.Mesh(new THREE.RingGeometry(0.56, 0.64, 48).rotateX(-Math.PI / 2), ringMat(0.8)), link = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 1).rotateX(-Math.PI / 2), ringMat(0.7)), drop = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 1, 6), ringMat(0.5)), lining = [land, dot, goal, link, drop];
+  for (const m of lining) { m.visible = false; m.renderOrder = 17; root.add(m); }
+  const gold = new THREE.Color('#ffd23c'), white = new THREE.Color('#ffffff'), tint = GRADES.map((q) => new THREE.Color(q.color)); let flash = 0; const flashAt = new THREE.Vector3();
+  off.push(on('perfect', (d) => { if (d.quiet !== true) { flash = 1; flashAt.set(d.x, d.y - 1, d.z); } }));
+
+  function update(dt, camera, pass) {
+    mat.uniforms.uH.value = (camera.userData.h || 900) * 1.05;
+    if (!air) for (let i = 0; i < N; i++) {
+      const p = P[i]; if (p.life <= 0) { size[i * 2] = 0; continue; } p.life -= dt; p.vy -= p.grav * dt; const drag = p.soft ? 1 - 2.2 * dt : 1 - 0.3 * dt; p.vx *= drag; p.vz *= drag; if (p.soft) p.vy *= drag; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+      if (p.y < 0.05 && !p.soft) { p.y = 0.05; p.vy *= -0.25; p.vx *= 0.5; p.vz *= 0.5; } const k = clamp(p.life / p.max); pos[i * 3] = p.x; pos[i * 3 + 1] = p.y; pos[i * 3 + 2] = p.z; look[i * 4] = p.r; look[i * 4 + 1] = p.g; look[i * 4 + 2] = p.b; look[i * 4 + 3] = p.soft ? k * 0.6 : Math.min(1, k * 3); size[i * 2] = p.s * (1 + p.grow * (1 - k)); size[i * 2 + 1] = p.soft;
+    }
+    if (!air) g.attributes.position.needsUpdate = g.attributes.look.needsUpdate = g.attributes.size.needsUpdate = true;
+    for (let i = bills.length - 1; i >= 0; i--) { const b = bills[i]; b.t += dt; const t = b.t / 1.05; if (t >= 1) { root.remove(b.s); b.s.material.dispose(); bills.splice(i, 1); continue; } const pop = b.t < 0.12 ? b.t / 0.12 * 1.25 : 1 + 0.25 * Math.max(0, 1 - (b.t - 0.12) / 0.1); b.s.position.y = b.y + 1.7 * (1 - (1 - t) ** 2.2); b.s.position.x += b.dx * dt; const d = b.s.position.distanceTo(camera.position), w = b.k * pop * Math.max(0.085 * d, 0.5); b.s.scale.set(w, w * 0.375, 1); b.s.material.opacity = clamp((1 - t) * 2.6); }
+    const G = pass?.guide?.(); flash = Math.max(0, flash - dt * 3.2); drawWords(dt, camera); const banded = drawTarget(G, camera);
+    const ring = !banded && G?.ring && G.err != null && G.err < 1.2; spot.visible = close.visible = !!ring;
+    if (ring) { const e = Math.max(0, -G.err), k = 0.27 + e * (G.hold ? 0.36 : 0.36), hotNow = e < 0.3; spot.position.set(G.x, G.y + 0.02, G.z); close.position.copy(spot.position); spot.quaternion.copy(camera.quaternion); close.quaternion.copy(camera.quaternion); close.scale.setScalar(k); close.material.opacity = clamp(1.15 - e / 5) * 0.8; close.material.color.copy(hotNow ? gold : white); spot.material.color.copy(G.hold ? gold : white); const s = G.hold ? 1.35 : 1; spot.scale.setScalar(s); if (e > 5.5) close.visible = false; }
+    if (flash > 0 && !ring && !banded) { close.visible = true; close.position.copy(flashAt); close.quaternion.copy(camera.quaternion); close.scale.setScalar(0.4 + (1 - flash) * 2); close.material.opacity = flash * 0.8; close.material.color.copy(gold); }
+    const Z = G?.landing, T = G?.aim; land.visible = dot.visible = drop.visible = !!Z; goal.visible = link.visible = !!(Z && T && !Z.plain && Z.d < 12);
+    if (Z) {
+      const c = Z.plain ? white : tint[Z.step ?? (Z.d < 0.3 ? 4 : Z.d < 1 ? 2 : 0)]; land.position.set(Z.x, 0.07, Z.z); dot.position.copy(land.position); drop.position.set(Z.x, 0.35, Z.z); drop.scale.set(1, 0.6, 1); for (const m of [land, dot, drop]) m.material.color.copy(c);
+      if (goal.visible) { goal.position.set(T.x, 0.07, T.z); goal.material.color.copy(c); goal.scale.setScalar(1 + 0.06 * Math.sin(performance.now() / 180)); link.visible = Z.d > 0.15; link.position.set((T.x + Z.x) / 2, 0.07, (T.z + Z.z) / 2); link.rotation.y = Math.atan2(T.x - Z.x, T.z - Z.z); link.scale.set(1, 1, Z.d); link.material.color.copy(c); }
+    }
+    const pl = pass && ((pass.kind === 'dig' && pass.phase === 'drill') || (pass.kind === 'set' && pass.phase === 'plumb') || ((pass.kind === 'drive' || pass.kind === 'drivem') && (pass.phase === 'hold' || pass.phase === 'pound' || pass.phase === 'climb'))); plumb.visible = !!pl;
+    if (pl) { const L = Math.abs(pass.lean), S = G.live?.find((r) => r.name === 'Plumb')?.step ?? (L < 0.9 ? 4 : L < 3 ? 2 : 0); plumb.position.set(G.x, 3.4, G.z); plumb.scale.set(1, 6.8, 1); plumb.material.color.copy(tint[S]); plumb.material.opacity = S === 4 ? 0.95 : 0.7; }
+  }
+  return { update, puff, clods, dispose() { off.forEach((f) => f()); scene.remove(root); } };
+}

@@ -1,0 +1,47 @@
+// play/town.js — V2 "Use the town": one street, several Projects. Which addresses want a fence, what each one wants,
+// and the fences already built, which stay up.
+//   offers(S, seed, done, memory)  -> [{ at, num, words, feet, seed }]   the addresses left
+//   jobSeed(S, seed)               -> the number this address's Project, yard and visitors are rolled from
+//   pack(fence) / unpack(text)     the finished fence as text and back
+//   fenceUp(S, key, f)             its runs, the customer's shed and the neighbours' fences into the street, before anything reads them
+//   showDone({ list, scene, gl, env, dress, cam })   draws them
+import { siteOf, fits } from '../gen/street.js';
+import { sortSolids } from '../gen/solids.js';
+import { pickProject, makeProject, dressProject } from '../gen/project.js';
+
+/** The street's first customer keeps the town's own number, so an old link still opens the same yard. */
+export const jobSeed = (S, seed, lot = S.customer) => (lot === S.first ? seed : (seed * 31 + (S.sites.indexOf(lot) + 1) * 1000003) >>> 0);
+
+/** The Project at this address, or null when nothing can be built there. The same on both computers when memory is null. */
+export function projectAt(S, seed, lot = S.customer, want = {}, memory = null) {
+  const T = lot === S.customer ? S : siteOf(S, lot), js = jobSeed(S, seed, lot);
+  if (lot.field) { const J = makeProject(T, js, want); return J && memory?.length ? pickProject(T, js, want, memory) : J; } if (want.kind === 'farm' || want.shape === 'farm') return null;      // the field takes farm fence and nothing else, nobody else takes farm fence
+  if (lot.shop && (want.shape === 'temp' || (!want.shape && js % 6 === 3))) { const J = makeProject(T, js, { ...want, shape: 'temp' }); if (J.shape === 'temp') return J; if (want.shape) return null; }      // temp panels round the shop's own yard, now and then
+  if (lot.shop) { if (want.shape && want.shape !== 'compound') return null; const J = makeProject(T, js, { shape: 'compound' }); return J.shape === 'compound' ? J : null; } if (want.shape === 'compound') return null;
+  if (fits(T)) return pickProject(T, js, want, memory);
+  if (want.shape && want.shape !== 'front') return null; const J = makeProject(T, js, { ...want, shape: 'front' }); return J.shape === 'front' ? J : null;
+}
+export function offers(S, seed, done = [], memory = null) {
+  return S.sites.filter((l) => !done.includes(l.key)).map((l) => { const J = projectAt(S, seed, l, {}, memory); return J && { at: l.key, num: l.num, words: J.words, feet: J.feet }; }).filter(Boolean);
+}
+
+const short = (k, v) => (typeof v === 'function' || k === 'sd' ? undefined : typeof v === 'number' ? (Number.isInteger(v) ? v : Math.round(v * 1000) / 1000) : v);
+export const pack = (f, J = null) => JSON.stringify({ dress: J ? { things: J.things, fences: J.fences } : null, spec: f.spec, posts: f.posts, bays: f.bays, runs: f.runs, sides: f.sides, braces: f.braces, closed: f.closed, house: f.house, points: f.points, gapSegs: f.gapSegs, strays: f.strays, hard: f.hard, done: true }, short);
+export function unpack(text) { try { const f = JSON.parse(text); f.under = () => f.posts[0].ground; return f.posts?.length ? f : null; } catch { return null; } }
+
+export function fenceUp(S, key, f) {
+  const lot = S.sites.find((l) => l.key === key); if (lot && f.dress) dressProject(siteOf(S, lot), { things: f.dress.things || [], fences: f.dress.fences || [] });
+  for (const r of f.runs) { if (r.gate) continue; const s = f.sides[r.side], k = r.s0 + r.len / 2; S.solids.push({ x: s.ax + s.ux * k, z: s.az + s.uz * k, hx: r.len / 2, hz: 0.2, rot: -Math.atan2(s.uz, s.ux), top: f.spec.height, tag: 'fence' }); }
+  sortSolids(S);
+}
+
+/** What is saved about this town: { seed, done: { key: fence text }, money }. Two players: the shell remembers, for this game. One: the browser does. */
+export function townBook(seed, shell = null) {
+  const key = 'ph3d.town', blank = { seed, done: {}, money: 0 }, read = () => { if (shell) return shell.town; try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; } };
+  const was = read(), B = was?.seed === seed && was.done ? was : blank;
+  B.save = (at, f, money, J = null) => { if (B.done[at] !== undefined) return; B.done[at] = pack(f, J); B.money += Math.round(money); if (shell) shell.town = B; else try { localStorage.setItem(key, JSON.stringify(B)); } catch { /* full or blocked: the fence is only gone next time */ } };
+  return B;
+}
+/** The town he was last building in, if any of it is left. */
+export const lastTown = () => { try { const t = JSON.parse(localStorage.getItem('ph3d.town') || 'null'); return t && Number.isInteger(t.seed) && !t.over ? t : null; } catch { return null; } };
+export const closeTown = () => { try { const t = JSON.parse(localStorage.getItem('ph3d.town') || 'null'); if (t) localStorage.setItem('ph3d.town', JSON.stringify({ ...t, over: true })); } catch { /* nothing to close */ } };

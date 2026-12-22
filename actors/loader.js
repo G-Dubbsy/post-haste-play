@@ -1,0 +1,163 @@
+// actors/loader.js — a compact track loader (skid steer) with pallet forks on the front.
+//
+//   const loader = makeLoader({ x, z, heading, world, surface });
+//   loader.update(dt, input)  fixed step, input = null when nobody is in it.   loader.draw(dt, alpha)  once a frame.
+// state: { x, z, heading, speed, turn, rate, load }
+// forks: { y, up, load: { k, n } | null, tip(), onSlide(side), toss }
+//   Space puts the forks up or down. What is on them slides off in a hard turn or a bump: forks.onSlide(side) is called,
+//   side +1 = off the right. forks.toss is set for one step when anybody standing on them is thrown: { side, v }.
+// It has the same outside as actors/auger.js (kind, state, solid, seat, doorsAt, at, place, follow), so the player, the
+// camera, the physics and the link treat it as one more machine.
+import * as THREE from 'three';
+import { Shape, at } from './shape.js';
+import { fork, lay, showN, themeKey } from '../play/cargo.js';
+import { kitHere } from '../shared/kit.js';
+import { mats, blob } from './mats.js';
+import { emit } from '../shared/bus.js';
+import { stock } from '../shared/stock.js';
+
+const { sin, cos, abs, min, max, hypot, PI, exp, asin, sign } = Math;
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v, near = (v, to, s) => v < to ? min(to, v + s) : max(to, v - s), lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => Math.atan2(sin(a), cos(a)), ease = (dt, k) => 1 - exp(-dt * k);
+const WHITE = '#e6e3da', ORANGE = '#e2601a', BLACK = '#1d1f20', STEEL = '#a7afb3', GREY = '#4a5054', DARK = '#2b2e30';
+export const LOADS = ['posts', 'concrete', 'pipe', 'mesh', 'gate', 'panel'];      // the same order as play/spots.js KINDS: it goes down the link as a number
+export const FORK = { hx: 3.1, hz: 4.3, gauge: 2.5, low: 0.3, high: 6.6, mid: 7.3 };      // half sizes, track centres, fork heights, how far ahead the middle of the forks is
+const PIVOT = [2.95, 5.9, 2.7], ARM = 8.75, HOOK = 1.1;      // where the lift arms hang, how long they are, how far above the forks they hold the carriage
+
+function buildBody() {
+  const P = new Shape(), M = new Shape(), C = new Shape();
+  P.box(3.9, 2.1, 7.4, 0, 2.15, 0.3, WHITE, { r: 0.12 });                                                              // the tub between the tracks
+  P.slab([[1.5, 3.1], [4.0, 3.1], [4.0, 4.7], [3.5, 5.2], [1.5, 5.3]], 3.9, 0, WHITE, { bevel: 0.12, bs: 3 });           // engine at the back
+  P.box(3.3, 1.5, 0.08, 0, 4.0, 4.03, BLACK, { r: 0 }); for (let i = 0; i < 6; i++) P.box(3.1, 0.07, 0.06, 0, 3.4 + i * 0.24, 4.08, '#3c4144', { r: 0 });
+  for (const k of [-1, 1]) { P.box(0.5, 0.26, 0.1, k * 1.5, 4.95, 4.02, '#c22a1c', { r: 0.03 }); P.box(0.05, 0.5, 2.6, k * 1.96, 4.2, 2.7, ORANGE, { r: 0 }); P.slab([[1.9, 3.1], [3.6, 3.1], [3.3, 6.2], [2.3, 6.2]], 0.42, k * PIVOT[0], WHITE, { bevel: 0.05 }); }
+  // the cab: four posts, a roof, screens down the sides, the seat and the two sticks
+  for (const [x, z] of [[-1.75, -2.5], [1.75, -2.5], [-1.75, 1.35], [1.75, 1.35]]) M.bar([x, 3.1, z], [x, 7.3, z], 0.13, BLACK, 8);
+  P.box(3.9, 0.2, 4.3, 0, 7.38, -0.6, WHITE, { r: 0.06 }); C.box(3.5, 3.9, 0.1, 0, 5.2, 1.4, '#22272a', { r: 0 });
+  for (const k of [-1, 1]) { for (let i = 0; i < 4; i++) M.bar([k * 1.75, 3.9 + i * 0.85, -2.5], [k * 1.75, 3.9 + i * 0.85, 1.35], 0.035, BLACK, 6); for (let i = 1; i < 5; i++) M.bar([k * 1.75, 3.1, -2.5 + i * 0.77], [k * 1.75, 7.3, -2.5 + i * 0.77], 0.03, BLACK, 6); }
+  C.box(1.7, 0.34, 1.6, 0, 4.2, 0.35, '#1c1d1f', { r: 0.08 }); C.box(1.7, 1.9, 0.34, 0, 5.25, 1.1, '#1c1d1f', { r: 0.08 }); C.box(3.4, 0.12, 3.6, 0, 2.95, -0.6, '#2a2d2f', { r: 0 });
+  for (const k of [-1, 1]) { M.bar([k * 1.05, 3.1, -1.1], [k * 1.05, 4.9, -1.25], 0.05, '#2b2f31', 8); C.ball(0.13, k * 1.05, 4.95, -1.26, BLACK); P.box(0.34, 0.2, 0.16, k * 1.3, 7.2, -2.72, '#fdf6d8', { r: 0.04 }); }
+  P.add(new THREE.CylinderGeometry(0.17, 0.2, 0.3, 10), '#f08a1c', at(1.3, 7.62, 0.9));
+  M.bar([-1.4, 4.2, 3.2], [-1.4, 5.9, 3.2], 0.09, '#6b7276', 10);                                                         // stack
+  // track frames: rollers, idler, driver
+  for (const k of [-1, 1]) { const x = k * FORK.gauge; C.box(0.7, 0.8, 5.6, x, 1.05, 0.2, '#33383a'); for (const z of [-2.2, -1.2, -0.2, 0.8, 1.8]) C.add(new THREE.CylinderGeometry(0.3, 0.3, 0.9, 14), '#5a6165', at(x, 0.42, z, 0, 0, PI / 2)); for (const [z, y, r] of WHEELS) { C.add(new THREE.CylinderGeometry(r - 0.1, r - 0.1, 0.95, 18), '#4a5054', at(x, y, z, 0, 0, PI / 2)); C.add(new THREE.CylinderGeometry(0.2, 0.2, 1.1, 12), STEEL, at(x, y, z, 0, 0, PI / 2)); } }
+  return [P, M, C];
+}
+// Track: one loop of rubber lugs, each an instance slid round the path
+const LUGS = 46, WHEELS = [[-3.0, 0.72, 0.72], [3.1, 1.0, 0.95]];
+const loopPath = (() => {
+  const [[z0, y0, r0], [z1, y1, r1]] = WHEELS, pts = []; for (let i = 0; i <= 12; i++) { const a = -PI / 2 - i / 12 * PI; pts.push([z0 + cos(a) * r0, y0 + sin(a) * r0]); } for (let i = 0; i <= 12; i++) { const a = PI / 2 - i / 12 * PI; pts.push([z1 + cos(a) * r1, y1 + sin(a) * r1]); } pts.push(pts[0]);
+  const d = [0]; for (let i = 1; i < pts.length; i++) d.push(d[i - 1] + hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return { pts, d, len: d[d.length - 1] };
+})();
+function onLoop(s) { const { pts, d, len } = loopPath; s = ((s % len) + len) % len; let i = 1; while (d[i] < s) i++; const t = (s - d[i - 1]) / (d[i] - d[i - 1] || 1), a = pts[i - 1], b = pts[i]; return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), Math.atan2(b[1] - a[1], b[0] - a[0])]; }
+
+function buildArms() {                                                       // the arms run ahead along -z from the pivot
+  const O = new Shape(), K = new Shape();
+  for (const k of [-1, 1]) { O.box(0.36, 0.62, ARM, k * PIVOT[0], 0, -ARM / 2, WHITE, { r: 0.08 }); O.add(new THREE.CylinderGeometry(0.3, 0.3, 0.5, 14), STEEL, at(k * PIVOT[0], 0, 0, 0, 0, PI / 2)); O.box(0.37, 0.14, 2.2, k * PIVOT[0], 0, -3.2, ORANGE, { r: 0 }); }
+  O.bar([-PIVOT[0], 0, -ARM + 0.2], [PIVOT[0], 0, -ARM + 0.2], 0.17, GREY, 10);
+  K.add(new THREE.CylinderGeometry(0.13, 0.13, 1, 12), BLACK, at(0, 0.5, 0)); return [O, K];
+}
+function buildCarriage() {                                                   // origin: the heel of the forks, on the ground when they are down
+  const S = new Shape();
+  for (const y of [0.25, 2.4]) S.box(4.7, 0.3, 0.24, 0, y, 0, DARK, { r: 0.04 }); for (const x of [-2.2, -0.75, 0.75, 2.2]) S.box(0.2, 2.2, 0.2, x, 1.3, 0, DARK, { r: 0.03 });
+  for (const y of [3.0, 3.6]) S.box(4.4, 0.12, 0.12, 0, y, 0.02, DARK, { r: 0 }); for (const x of [-2.1, 2.1]) S.box(0.14, 1.4, 0.14, x, 3.0, 0.02, DARK, { r: 0 });
+  for (const x of [-1.05, 1.05]) { S.box(0.44, 2.3, 0.2, x, 1.2, -0.2, '#33373a', { r: 0.03 }); S.box(0.44, 0.17, 4.0, x, 0.085, -2.25, '#33373a', { r: 0.03 }); S.box(0.44, 0.09, 0.5, x, 0.05, -4.4, '#33373a', { r: 0.02, rx: 0.1 }); }
+  return S;
+}
+/** What rides on the forks, one little heap per kind. show(k, n) picks one. */
+function buildLoads(parent) {
+  const lam = (c) => new THREE.MeshLambertMaterial({ color: c }), G = {}, add = (k, geo, mat, n, put) => { const g = new THREE.Group(), list = []; for (let i = 0; i < n; i++) { const m = new THREE.Mesh(geo, mat); m.castShadow = true; put(m, i); g.add(m); list.push(m); } g.visible = false; parent.add(g); G[k] = { g, list }; };
+  const pal = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.4, 3.6), lam('#b08a55')); pal.position.set(0, 0.37, -2.3); pal.castShadow = true;
+  add('posts', new THREE.CylinderGeometry(0.13, 0.13, 9, 8).rotateZ(PI / 2), lam('#c5cbce'), 24, (m, i) => m.position.set(((i * 7) % 5 - 2) * 0.05, 0.31 + Math.floor(i / 8) * 0.27, -0.8 - (i % 8) * 0.36));
+  add('concrete', new THREE.BoxGeometry(1.5, 0.36, 1.0), lam('#c8b48a'), 12, (m, i) => { m.position.set((i % 2) * 1.7 - 0.85, 0.76 + Math.floor(i / 4) * 0.38, -1.6 - (Math.floor(i / 2) % 2) * 1.3); m.rotation.y = (i % 3) * 0.08; }); G.concrete.g.add(pal);
+  add('pipe', new THREE.CylinderGeometry(0.085, 0.085, stock.rail, 8).rotateZ(PI / 2), lam('#b9c0c4'), 12, (m, i) => m.position.set(((i * 5) % 3 - 1) * 0.12, 0.27 + Math.floor(i / 6) * 0.19, -1.0 - (i % 6) * 0.3));
+  add('mesh', new THREE.CylinderGeometry(0.62, 0.62, 5, 16).rotateZ(PI / 2), lam('#a9b2b6'), 4, (m, i) => m.position.set(0, 0.8 + Math.floor(i / 3) * 1.1, -1.0 - (i % 3) * 1.3 - Math.floor(i / 3) * 0.65));
+  add('gate', new THREE.BoxGeometry(9.6, 0.16, 5.2), new THREE.MeshLambertMaterial({ color: '#9aa4a9', transparent: true, opacity: 0.88 }), 2, (m, i) => m.position.set(0, 0.28 + i * 0.2, -2.6));
+  add('panel', new THREE.BoxGeometry(8, 0.12, 4.8), lam('#25282a'), 6, (m, i) => m.position.set(0, 0.3 + i * 0.14, -2.6));      // V5: black panels, flat on the forks
+  // the kit's own bundles, once they are in (play/cargo.js)
+  const kit = {}; let as = '';
+  return (k, n) => { if (k && n > 0 && kitHere()) { if (as !== themeKey()) { as = themeKey(); for (const q in kit) { kit[q]?.removeFromParent(); delete kit[q]; } } if (!(k in kit)) { kit[k] = lay(fork(k)); if (kit[k]) parent.add(kit[k]); } } for (const q in kit) if (kit[q]) { if (q === k && n > 0) showN(kit[q], n); else kit[q].visible = false; } if (kit[k]) k = null;
+    for (const q of LOADS) { const o = G[q], on = q === k && n > 0; o.g.visible = on; if (on) { const f = q === 'concrete' ? Math.ceil(n / 2) : n; o.list.forEach((m, i) => { m.visible = i < min(o.list.length, max(1, f)); }); } } };
+}
+
+function buildLoader() {
+  const obj = new THREE.Group(), body = new THREE.Group(); obj.add(body); obj.rotation.order = 'YXZ';
+  const [P, M, C] = buildBody(); body.add(P.mesh(mats.paint), M.mesh(mats.metal), C.mesh(mats.cloth));
+  const lug = new Shape().box(1.06, 0.12, 0.3, 0, 0, 0, '#1a1b1c', { r: 0.03 }).box(0.96, 0.12, 0.11, 0, -0.09, 0, '#2a2c2d', { r: 0.02 }).geometry();
+  const tracks = [-1, 1].map((k) => { const m = new THREE.InstancedMesh(lug, mats.cloth, LUGS); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.position.x = k * FORK.gauge; body.add(m); return m; });
+  const [O, K] = buildArms(), arms = new THREE.Group(); arms.position.set(0, PIVOT[1], PIVOT[2]); arms.add(O.mesh(mats.paint)); body.add(arms);
+  const rams = [-1, 1].map((k) => { const g = new THREE.Group(), tube = K.mesh(mats.paint), rod = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1, 10).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: '#dfe5e8', roughness: 0.2, metalness: 0.8 })); rod.castShadow = true; g.add(tube, rod); body.add(g); g.userData = { tube, rod, k }; return g; });
+  const carriage = new THREE.Group(); carriage.add(buildCarriage().mesh(mats.metal)); body.add(carriage); const show = buildLoads(carriage);
+  const soft = blob(8.2, 12, 0.6); obj.add(soft); const seat = new THREE.Object3D(); seat.position.set(0, 2.95, 0.35); body.add(seat);
+  return { obj, body, tracks, arms, rams, carriage, show, seat };
+}
+
+export function makeLoader({ x = 0, z = 0, heading = 0, world = null, surface = () => 'grass' } = {}) {
+  const G = buildLoader(), st = { x, z, heading, speed: 0, turn: 0, rate: 0, load: 0, surface: 'grass', hit: 0, left: 0, right: 0, on: false, steer: 0, gas: 0, along: 0 }, prev = { ...st };
+  const solid = { x, z, hx: FORK.hx, hz: FORK.hz, rot: heading, top: 7.4, tag: 'loader' }; if (world) world.add(solid);
+  const bit = { x: 0, z: 0, depth: -0.6, spin: 0, lean: 0, load: 0 };      // it has none: here for whoever asks every machine about its bit
+  const spot = (lx, lz) => { const s = sin(st.heading), c = cos(st.heading); return { x: st.x + lx * c + lz * s, z: st.z - lx * s + lz * c }; };
+  /** Where the arms put the carriage for a fork height: [tilt of the arms, z of the heel]. */
+  const reach = (y) => { const a = asin(clamp((y + HOOK - PIVOT[1]) / ARM, -0.95, 0.95)); return [a, PIVOT[2] - cos(a) * ARM]; };
+  const F = { y: FORK.low, up: false, load: null, slip: 0, toss: null, onSlide: null, /** The middle of the forks: where a load sits and a rider stands. */ tip() { const [, hz] = reach(F.y), p = spot(0, hz - 2.2); return { x: p.x, z: p.z, y: F.y + 0.2 }; }, get high() { return (F.y - FORK.low) / (FORK.high - FORK.low); } };
+  let t = 0, rock = 0, rockV = 0, tilt = 0, tiltV = 0, bob = 0, gy = 0, shownY = FORK.low, sag = 0, sagV = 0;
+  const past = (s) => s === solid || s.light || !!api.over?.(s), touch = new Map(); let tock = 0;
+
+  /** What a turn, a stop or a bump does to what is on the forks. lat: sideways pull, ft/s2. bump: 0..1. */
+  function shake(dt, lat, bump, side) {
+    const grip = lerp(7, 4.5, F.high); F.slip = max(0, F.slip + (lat > grip ? (lat - grip) * 0.5 : -0.8) * dt) + bump * 2.5; F.toss = null;
+    if (lat > grip + 1 || bump > 0.15) F.toss = { side, v: abs(st.speed), q: clamp(max((lat - grip) / 5, bump * 2), 0.2, 1) };
+    if (F.slip >= 1) { F.slip = 0.2; if (F.load) { sagV += 2; F.onSlide?.(side); } }
+  }
+  function update(dt, input) {
+    Object.assign(prev, st); { const r = !input && api.ride?.(); if (r) { st.x = r.x; st.z = r.z; st.heading = r.heading; st.speed = r.speed || 0; st.turn = 0; st.on = false; st.hit = 0; F.toss = null; if (world && (st.x !== solid.x || st.z !== solid.z || st.heading !== solid.rot)) { world.remove(solid); solid.x = st.x; solid.z = st.z; solid.rot = st.heading; world.add(solid); } return; } }      // Career: tied down on the trailer, it goes where the trailer goes
+    Object.assign(prev, st); const on = !!input, mx = on ? input.mx : 0, my = on ? input.my : 0, v0 = st.speed; st.on = on; st.hit = 0; st.surface = surface(st.x, st.z);
+    if (on && input.act?.pressed) { F.up = !F.up; emit('forks', { who: 'loader', up: F.up, x: st.x, y: 3, z: st.z }); }
+    F.y = near(F.y, F.up ? FORK.high : FORK.low, dt * (F.up ? 2.9 : 3.8));
+    const slow = 1 - 0.28 * F.high - (F.load ? 0.1 : 0), top = (on && input.run ? 15 : 11) * (1 - 0.3 * abs(mx)) * slow * api.fine, want = my > 0 ? my * top : my * top * 0.7;
+    st.speed = near(st.speed, want, dt * (abs(want) < abs(st.speed) || want * st.speed < 0 ? 24 : 13));
+    const tw = api.aim != null ? clamp(wrap(api.aim - st.heading) * 6, -1.9, 1.9) : -mx * lerp(1.9, 1.25, min(1, abs(st.speed) / 12)); st.turn = near(st.turn, tw, dt * (abs(tw) < abs(st.turn) ? 14 : 8)); st.heading += st.turn * dt;
+    st.x -= sin(st.heading) * st.speed * dt; st.z -= cos(st.heading) * st.speed * dt; api.fine = 1;
+    if (world) {
+      tock += dt; if (touch.size > 12) touch.clear(); solid.off = true; const [, hz] = reach(F.y);
+      for (const [o, r] of [[1.6, 3.0], [-1.5, 3.0], [hz - 2.2, 2.0]]) {
+        const cx = st.x + sin(st.heading) * o, cz = st.z + cos(st.heading) * o, h = world.slide(cx, cz, r, past); if (!h.hit) continue; const fresh = !(tock - (touch.get(h.hit) ?? -9) < 0.6); touch.set(h.hit, tock); st.x += h.x - cx; st.z += h.z - cz;
+        const into = (sin(st.heading) * h.nx + cos(st.heading) * h.nz) * st.speed + (h.hit.vx || 0) * h.nx + (h.hit.vz || 0) * h.nz;
+        if (into > 0) { if (into > 4 && fresh) { st.hit = into / 14; tiltV += 0.4; emit('bump', { who: 'loader', x: cx - h.nx * r, y: 1, z: cz - h.nz * r, q: min(1, into / 14), tag: h.hit.tag, v: into, nx: h.nx, nz: h.nz }); } st.speed *= 1 - min(1, into / max(0.01, abs(st.speed))) * 0.5; }
+        if (o < -3) st.heading -= clamp((cos(st.heading) * h.nx - sin(st.heading) * h.nz) * 0.015, -0.02, 0.02);
+      }
+      solid.off = false; if (st.x !== solid.x || st.z !== solid.z || st.heading !== solid.rot) { world.remove(solid); solid.x = st.x; solid.z = st.z; solid.rot = st.heading; world.add(solid); }
+    }
+    shake(dt, abs(st.speed * st.turn), st.hit, sign(st.speed * st.turn) || 1);
+    st.left += (st.speed + st.turn * FORK.gauge) * -dt; st.right += (st.speed - st.turn * FORK.gauge) * -dt; st.gas += (clamp(st.speed / 11, -1, 1) - st.gas) * ease(dt, 10); st.steer += (clamp(-st.turn / 1.5, -1, 1) - st.steer) * ease(dt, 10);
+    const lift = abs(F.y - (F.up ? FORK.high : FORK.low)) > 0.05 ? 0.5 : 0, rpm = on ? max(0.22 + abs(st.speed) / 15 * 0.45 + abs(st.turn) * 0.1, lift) : 0; st.rate += (rpm - st.rate) * ease(dt, 6); st.load += ((0.2 + abs(st.speed) / 15 * 0.4 + lift * 0.6 + (F.load ? 0.15 : 0)) - st.load) * ease(dt, 8);
+    tiltV -= clamp((st.speed - v0) / dt, -40, 40) * 0.006 * dt * 60 * 0.1;
+    if (on) emit('engine', { who: 'loader', rate: st.rate, load: st.load, speed: st.speed, x: st.x, y: 3, z: st.z });
+  }
+  /** Somebody else's computer has it: go where they say. b: { fy, up, lk, ln } the forks and what is on them. */
+  function led(dt, lx, lz, h, v, on, b) {
+    Object.assign(prev, st); const turn = wrap(h - st.heading) / dt, jerk = (abs(st.speed) - abs(v)) / dt; st.turn = turn; st.x = lx; st.z = lz; st.heading = h; st.speed = v; st.on = on; st.hit = 0;
+    if (b && b.fy !== undefined) { F.y = b.fy; F.up = !!b.up; F.load = b.ln > 0 && LOADS[b.lk] ? { k: LOADS[b.lk], n: b.ln } : null; }
+    if (world && (lx !== solid.x || lz !== solid.z || h !== solid.rot)) { world.remove(solid); solid.x = lx; solid.z = lz; solid.rot = h; world.add(solid); }
+    const lat = abs(v * clamp(turn, -3, 3)), grip = lerp(7, 4.5, F.high); F.toss = lat > grip + 1 || jerk > 70 ? { side: sign(v * turn) || 1, v: abs(v), q: 0.6 } : null;
+    st.left += (v + st.turn * FORK.gauge) * -dt; st.right += (v - st.turn * FORK.gauge) * -dt; st.gas += (clamp(v / 11, -1, 1) - st.gas) * ease(dt, 10); st.steer += (clamp(-st.turn / 1.5, -1, 1) - st.steer) * ease(dt, 10); const rpm = on ? 0.22 + abs(v) / 15 * 0.45 : 0; st.rate += (rpm - st.rate) * ease(dt, 6); st.load += ((0.2 + abs(v) / 15 * 0.4) - st.load) * ease(dt, 8);
+    if (on) emit('engine', { who: 'loader', rate: st.rate, load: st.load, speed: v, x: lx, y: 3, z: lz });
+  }
+
+  const dir = new THREE.Vector3(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p3 = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), ex = new THREE.Euler(), UP = new THREE.Vector3(0, 1, 0);
+  function draw(dt, a = 1) {
+    t += dt; const px = lerp(prev.x, st.x, a), pz = lerp(prev.z, st.z, a), h = prev.heading + wrap(st.heading - prev.heading) * a, sp = abs(st.speed) + abs(st.turn) * 1.4, up = api.lift?.(px, pz), y = up ?? (world?.y ? world.y(px, pz) : 0); gy += (y - gy) * (dt ? min(1, dt * (up != null ? 30 : 10)) : 1); G.obj.position.set(px, gy, pz); G.obj.rotation.set(0, h, 0);
+    const n = min(4, Math.ceil(dt / 0.008)), k = dt / n, buzz = st.on ? 0.005 + st.load * 0.007 : 0, rough = min(1, sp / 9) * 0.014, od = (st.left + st.right) * 0.5, rT = sin(od * 0.9) * rough, tT = sin(od * 1.4 + 1) * rough * 0.8 + (F.load ? 0.012 : 0) * (1 + F.high);
+    for (let i = 0; i < n; i++) { rockV += ((rT - rock) * 150 - rockV * 10) * k; rock += rockV * k; tiltV += ((tT - tilt) * 140 - tiltV * 10) * k; tilt += tiltV * k; sagV += (-sag * 220 - sagV * 14) * k; sag += sagV * k; }
+    G.body.rotation.set(-tilt, 0, -rock); bob = sin(t * 71) * buzz; G.body.position.set(sin(t * 53) * buzz * 0.6, bob, 0);
+    [st.left, st.right].forEach((d, i) => { const T = G.tracks[i], d0 = i ? lerp(prev.right, st.right, a) : lerp(prev.left, st.left, a); for (let j = 0; j < LUGS; j++) { const [lz, ly, an] = onLoop(j / LUGS * loopPath.len + d0); q.setFromEuler(ex.set(-an + PI, 0, 0)); T.setMatrixAt(j, m4.compose(p3.set(0, ly, lz), q, one)); } T.instanceMatrix.needsUpdate = true; });
+    shownY += (F.y - shownY) * ease(dt, 18); const [an, hz] = reach(shownY); G.arms.rotation.set(an, 0, 0); G.carriage.position.set(0, shownY + sag * 0.08, hz); G.carriage.rotation.set(-0.03 - sag * 0.02, 0, 0); G.show(F.load?.k, F.load?.n || 0);
+    for (const r of G.rams) { const { tube, rod, k: side } = r.userData, A = [side * 2.55, 3.3, 1.6], B = [side * 2.55, PIVOT[1] + sin(an) * 3.4 - 0.3, PIVOT[2] - cos(an) * 3.4]; dir.set(B[0] - A[0], B[1] - A[1], B[2] - A[2]); const l = dir.length(); r.position.set(...A); r.quaternion.setFromUnitVectors(UP, dir.normalize()); tube.scale.y = 1.5; rod.scale.y = l; }
+  }
+  const api = {
+    kind: 'loader', name: 'skid steer', obj: G.obj, body: G.body, state: st, bit, forks: F, aim: null, fine: 1, nudge: 0, solid, seat: G.seat, update, follow: led, draw, at: spot, pose: 'drive', carriage: G.carriage, reach: 4.6, gauge: FORK.gauge, lift: null, over: null, ride: null,
+    clear() {}, send() {}, get sent() { return false; }, jolt(k) { tiltV += k; rockV += k * (Math.random() - 0.5) * 2; st.speed *= 0.8; }, get shake() { return bob; },
+    doorsAt: () => [{ side: -1, ...spot(-4.5, -1.2) }, { side: 1, ...spot(4.5, -1.2) }, { side: 0, ...spot(0, 6.4) }], door() {},
+    place(nx, nz, hd) { st.x = nx; st.z = nz; st.heading = hd ?? st.heading; st.speed = st.turn = 0; Object.assign(prev, st); if (world) { world.remove(solid); solid.x = nx; solid.z = nz; solid.rot = st.heading; world.add(solid); } draw(0); },
+    dispose() { if (world) world.remove(solid); G.obj.removeFromParent(); },
+  };
+  draw(0); return api;
+}

@@ -1,0 +1,159 @@
+// fence/passes/set.js — stand the posts, walking back down the line. No three.js.
+//
+// A hollow post (chain link, ornamental, pool): hold ACT at the hole and pour. Let go when it crowns at the grass: he picks the post up off the
+// grass and stands it in the wet concrete. A solid one (wood): it goes in the hole first, then the concrete round it. Either way the levelling is
+// last: push it plumb while the concrete grabs. Held plumb it is done, and so is one the concrete has set round. Walk on.
+// A straight hole holds the post straight for you. A crooked one keeps shoving it back over.
+import { clamp, lerp, ramp, lane, brake } from './common.js';
+import { leanRight, setLeanRight, missOf, lineQ, refit } from '../model.js';
+import { inches } from './dig.js';
+import { fallBands, note, row } from '../grade.js';
+
+const LANE = 2.1, BEFORE = 2.3, CLOSE = [1.15, 0.95], { abs } = Math;
+/** Is there a wheelbarrow to draw? play/toolview.js says so once the models are in; with nobody drawing (the checks) there is. */
+export const BARROW = { here: true };
+/** Seconds until the concrete has hold of a post for good, how long it is held plumb before he walks on, and how long it takes to stand one in. */
+/** The live scale (fence/grade.js): degrees off plumb, and how far off full the hole is: [short, over]. */
+const PLUMB = fallBands(0.6, 5.4), FULL = [[0.068, 0.14, 0.24, 0.34], [0.111, 0.165, 0.24, 0.315]];
+const CURE = 2.1, HOLD = 0.45, STAND = { hollow: 0.42, solid: 0.2 };
+// What the ground does to a post standing in it. grip: how far the concrete has gone off (0..1) before it starts to hold, and when it's solid.
+// push: how easily you move it. flow: how fast it fills. drift: wanders by itself. bob: rocks like a float.
+// back: degrees it keeps leaning back over. jolts: how far gone when it slips, kick: how hard.
+const FEEL = {
+  loam: {},
+  clay: { grip: [0.14, 0.72], push: 0.72, flow: 1.12, note: 'Clay grabs fast. Get it plumb early' },
+  sand: { grip: [0.5, 1], push: 1.2, flow: 0.84, drift: 3.4, note: 'Sand. The post wanders, keep nudging it' },
+  rock: { jolts: [0.42], kick: 30, note: 'Sitting on a rock. It will slip' },
+  root: { back: 2.6, push: 1.15, note: 'Roots push it back. Lean on it' },
+  wet: { bob: 2.1, flow: 1.18, grip: [0.4, 0.96], note: 'Wet hole. The post floats, hold it steady' },
+  fill: { jolts: [0.22, 0.5], kick: 18, note: 'Old bricks down there. It will slip twice' },
+};
+
+/** live (two players): { taken(p) the other one has it, first() the post to start with, more() holes are still being dug, limit() feet along the side you can walk to while you wait }. */
+export function makeSet(ctx, side, rev = true, live = null) {
+  const f = ctx.fence, L = lane(f, side, rev), all = side.posts.map((i) => f.posts[i]), todo = all.filter((p) => !p.driven && (p.state === 'hole' || p.state === 'post'));      // a driven one that stands is not waiting for concrete
+  if (rev) todo.reverse();
+  const P = { kind: 'set', side, progress: todo.length ? 0 : 1, done: !todo.length, phase: 'walk', post: todo[0] || null, live: !!live, count: todo.length, lean: 0, leanV: 0, fill: 0, cure: 0, bias: 0, grip: 0, near: 9, t: 0 };
+  let redo = 0, spade = 0, F = FEEL.loam, way = 1, jolt = 0, k = 0, dropT = 0, away = 0, splash = 0, calm = 0, off = false; const hollow = !(f.spec.solid ?? f.spec.wood), ENOUGH = 0.8;
+
+  // With two of you: the nearest hole nobody has, ahead first. None open yet: wait close behind the auger.
+  let at = 0;
+  const pick = () => {
+    const lead = P.lead ? live.first?.() : null; let best = null, bd = 1e9; for (const p of all) { if ((p.state !== 'hole' && p.state !== 'post') || live.taken(p)) continue; const d = L.ofPost(p) - BEFORE - at, c = p === lead ? -1 : d < -3.4 ? 12 - d * 1.5 : Math.abs(d); if (c < bd) { bd = c; best = p; } }
+    P.post = best; if (best) P.lead = false; P.progress = all.filter((p) => p.state === 'set').length / all.length; P.phase = best ? 'walk' : 'wait'; if (!best && !live.more()) P.done = true;
+  };
+  const start = (p, again = false) => {
+    P.fix = ''; P.near = 9;
+    P.fill = p.fill || 0; P.cure = 0; off = false; P.bias = leanRight(p, L.ux, L.uz) * 1.15; P.lean = again ? leanRight(p, L.ux, L.uz) : P.bias * 0.6 + p.ground.tilt; P.leanV = 0; P.grip = 0; away = 0; calm = 0;
+    F = FEEL[p.ground.soil] || FEEL.loam; way = p.ground.tilt < 0 ? -1 : 1; jolt = again ? 9 : 0; P.note = F.note || ''; if (!again) P.bias += way * (F.back || 0);
+    if (again) P.phase = P.fill < ENOUGH ? 'pour' : 'plumb'; else if (hollow && P.fill < ENOUGH) P.phase = 'pour'; else stand(p);
+  };
+  /** Into the hole with it: dry for a wood post, into the wet concrete for a hollow one. */
+  const stand = (p) => { P.phase = 'drop'; dropT = hollow ? STAND.hollow : STAND.solid; p.state = 'post'; p.drop = 1; setLeanRight(p, P.lean, L.ux, L.uz); };
+  if (live) { P.done = false; P.first = P.lead = true; P.repick = () => { if (P.phase === 'walk' || P.phase === 'wait') pick(); }; P.giveUp = () => pick(); P.pause = () => P.phase !== 'drop'; }
+
+  // ── putting a bad hole right, by hand ── a little off: ream it over toward the paint. A lot off: fill it and dig a new one.
+  P.fix = '';
+  const wrong = (p) => { const d = missOf(p).d; return d > 1.1 ? 'redig' : d > 0.3 || p.lean > 3 ? 'ream' : ''; };
+  const line = (p) => { for (const r of f.runs) if (r.posts.includes(p.id)) refit(f, r); };
+  function mend(dt, p) {
+    const h = p.hole; spade -= dt; if (spade <= 0) { spade = 0.45; ctx.emit('dirt', { x: h.x, y: 0.2, z: h.z, q: 0.8, soil: p.ground.soil, color: p.ground.dirt }); }
+    if (P.fix === 'ream') {
+      const m = missOf(p), k = m.d > 0.001 ? Math.min(1, dt * 0.3 / m.d) : 0; p.x -= m.x * k; p.z -= m.z * k; h.x = p.x; h.z = p.z; h.lean = p.lean = Math.max(0, p.lean - dt * 2.4); h.wide = Math.min(1, h.wide + dt * 0.1); h.pile += dt * 0.12;
+      if (missOf(p).d < 0.05 && p.lean < 0.2) { p.x = p.mx; p.z = p.mz; p.digQ = Math.max(p.digQ || 0, 0.78); line(p); P.fix = ''; } return;
+    }
+    const want = f.spec.depth[p.terminal ? 'term' : 'line'], was = redo; redo += dt / (p.terminal ? 10 : 8); if (redo < 0.3) { h.depth = Math.max(0.05, (P.deep ??= h.depth) * (1 - redo / 0.3)); h.pile = h.depth; return; }
+    if (was < 0.3) { f.strays.push({ x: h.x, z: h.z, depth: 0, lean: 0, wide: 0, pile: 0, soil: p.ground.soil, filled: 1 }); p.x = p.mx; p.z = p.mz; p.lean = 0; Object.assign(h, { x: p.x, z: p.z, lean: 0, wide: 0.15 }); line(p); }
+    h.depth = want * Math.min(1, (redo - 0.3) / 0.7); h.pile = h.depth; p.depth = h.depth; if (redo >= 1) { redo = 0; P.deep = null; p.digQ = 0.75; P.fix = ''; }
+  }
+
+  P.enter = (st) => L.at(clamp(live || !P.post ? L.along(st) : L.ofPost(P.post) - BEFORE, 1.3, L.len - 1.3), L.inR * LANE);      // the digging can end anywhere: walk to the first one
+
+  /** Where it ends up if you let go now: a crooked hole pulls it back over. */
+  const rests = () => (Math.abs(P.bias) > 3.2 ? P.lean + (P.bias - Math.sign(P.bias) * 3.2) * 0.75 : P.lean);
+  /** What it is worth leaning like that and sitting that high. The live word and the pay both come from here. */
+  const worth = (lean, high) => clamp(0.64 * (1 - ramp(Math.abs(lean), 0.6, 6)) + 0.22 * (P.fill <= 1 ? 1 - ramp(0.96 - P.fill, 0, 0.4) : 1 - ramp(P.fill - 1.09, 0, 0.3)) + 0.14 * (1 - ramp(Math.abs(high), 0.6, 5)));
+  const highOf = (p) => { const h = p.hole, want = f.spec.depth[p.terminal ? 'term' : 'line'], miss = missOf(p).d; return (miss > 0.6 ? (miss - 0.6) * 6 * (p.id % 2 ? 1 : -0.7) : 0) + clamp((want - h.depth) * 5 + Math.max(0, h.wide - 0.4) * 5, 0, 8) + (P.fill < 0.85 ? -1.2 * (1 - P.fill) * 3 : 0); };
+  const finish = () => {
+    const p = P.post; P.lean = rests(); setLeanRight(p, Math.abs(P.lean) < 0.25 ? 0 : P.lean, L.ux, L.uz);
+    p.high = highOf(p); p.fill = P.fill; p.state = 'set'; p.drop = 0;
+    const q = worth(P.lean, p.high); note(Math.abs(P.lean) > 1.5 ? 'leaning' : P.fill < 0.9 ? 'not enough concrete' : P.fill > 1.16 ? 'too much concrete' : Math.abs(p.high) > 2 ? 'not the right height' : '');
+    p.setQ = q; if (ctx.who !== undefined) p.who = ctx.who; p.q = (0.3 * (p.digQ ?? q) + 0.7 * q) * lerp(0.5, 1, lineQ(p));
+    if (lineQ(p) < 0.6 || p.lean > 5) ctx.emit('crooked', { x: p.x, y: 3, z: p.z, q: lineQ(p), lean: p.lean });
+    ctx.emit('postSet', { x: p.x, y: 0.1, z: p.z, q, terminal: p.terminal, wood: !hollow });
+    ctx.hit(q, p.terminal ? 28 : 18, { x: p.x, y: f.spec.height + 0.9, z: p.z });
+    if (live) return pick();
+    P.phase = 'walk'; k++; P.progress = k / todo.length; P.post = todo[k] || null;
+    if (!P.post) P.done = true;
+  };
+
+  // The push follows the picture. Seen from behind (the shot the game frames) the post leans left or right and A D push it. Turn the camera
+  // round to the side and it leans toward you or away: W S push it. From the far side left is still left. No angle input.yaw: A D, as built.
+  let deep = false, face = 1;
+  const push = (input) => {
+    const y = input.yaw; if (typeof y !== 'number') { deep = false; face = 1; return input.mx || 0; }
+    const rx = -L.uz, rz = L.ux, a = Math.cos(y) * rx - Math.sin(y) * rz, b = -Math.sin(y) * rx - Math.cos(y) * rz; if (deep ? Math.abs(a) > 0.8 : Math.abs(a) < 0.6) deep = !deep;
+    face = (deep ? b : a) < 0 ? -1 : 1; return (deep ? input.my || 0 : input.mx || 0) * face;
+  };
+  /** The mix rides in the wheelbarrow and goes in by the shovel. Without one it is a bag at a time. The posts lie on the grass by their holes (fence/view.js). */
+  const barrow = () => BARROW.here && (ctx.has?.('mixbarrow') ?? true), haul = (pl) => { pl.pose = barrow() ? 'barrow' : 'carry'; pl.carry = barrow() ? 'mixbarrow' : 'bag'; };
+  P.update = (dt, { input, player }) => {
+    if (P.done) return;
+    P.t += dt;
+    const s = L.along(player), act = !!input.act?.down, mx = push(input), p = P.post;
+    player.mode = 'walk'; at = s;
+    if (P.first) { P.first = false; pick(); return; }
+    if (P.phase === 'wait') { pick(); if (P.phase === 'wait' && !P.done) { haul(player); player.path = L.path(-4, L.len + 3, L.inR * LANE, brake((rev ? L.len - live.limit() : live.limit()) - s, 8)); } return; }
+    if (P.phase === 'walk') {
+      if (live && p.state !== 'hole' && p.state !== 'post') { pick(); return; }                     // somebody filled it in again
+      const d = L.ofPost(p) - BEFORE - s; P.near = d; P.fix = redo > 0 ? 'redig' : P.fix === 'ream' && input.alt?.down ? 'ream' : Math.abs(d) < 2.6 && p.state === 'hole' && !(p.fill > 0.02) ? wrong(p) : '';
+      if (P.fix && input.alt?.down) { player.pose = 'dig'; player.carry = 'shovel'; player.path = L.path(-4, L.len + 3, L.inR * LANE, 0); mend(dt, p); return; } if (redo > 0) { player.pose = 'idle'; player.path = L.path(-4, L.len + 3, L.inR * LANE, 0); return; }
+      haul(player);
+      player.path = L.path(-4, L.len + 3, L.inR * LANE, brake(d + 0.2, (8.5 + 3 * ctx.flow()) * (0.5 + 0.5 * (ctx.pace?.('set') ?? 1))));      // a barrow that drags, or bags on his shoulder
+      if (d < -1.2) { player.path.max = -8; player.path.auto = true; }                       // the open one is behind you
+      if (act && d > -3 && (d < 0.3 || (input.act.pressed && d < 2.2))) {
+        start(p, p.state === 'post');
+      }
+      return;
+    }
+    if (P.phase === 'pour') player.path = L.path(-4, L.len + 3, L.inR * LANE, 0); else { const d = L.ofPost(p) - CLOSE[0] - s; player.path = { ...L.path(-4, L.len + 3, L.inR * CLOSE[1], abs(d) < 0.12 ? 0 : clamp(d * 5, -5, 5)), auto: true }; }      // in close, both hands on the post (play/toolview.js)
+    player.carry = null; player.pose = 'set';
+    if (P.phase === 'drop') {
+      dropT -= dt; p.drop = clamp(dropT / (hollow ? STAND.hollow : STAND.solid)) ** 0.6;
+      if (dropT <= 0) { P.phase = P.fill < ENOUGH && !P.short ? 'pour' : 'plumb'; P.short = false; p.drop = 0; P.leanV = P.lean > 0 ? 14 : -14; ctx.emit('postDrop', { x: p.x, y: 0, z: p.z, q: 1, terminal: p.terminal, wood: !hollow }); ctx.kick(p.terminal ? 0.55 : 0.4); if (P.fill > 0.3) { ctx.emit('splash', { x: p.x, y: 0.3, z: p.z, q: 0.8 }); ctx.emit('pour', { x: p.x, y: 0.2, z: p.z, q: 1, over: true }); } }
+      return;
+    }
+    if (P.phase === 'plumb' && !(input.my > 0.3)) off = true;      // still leaning on W from the walk up is not walking on
+    away = !act && !deep && input.my > 0.3 && (off || P.phase === 'pour') ? away + dt : 0;      // walking on leaves it as it stands. Seen from the side W is a push, not a walk
+    if (live && p.state !== 'hole' && p.state !== 'post') { pick(); return; }      // it is not there any more
+    if (P.phase === 'pour') {
+      if (act && P.fill < 1.36) {
+        player.pose = barrow() ? (L.inR > 0 ? 'scoopL' : 'scoopR') : 'pour'; player.carry = barrow() ? 'shovel' : 'bag'; P.fill += dt * (0.6 + 0.12 * ctx.flow()) * (F.flow || 1) * (ctx.pace?.('set') ?? 1) / (1 + p.hole.wide * 0.5) / (p.terminal ? 1.3 : 1);
+        splash -= dt; if (splash <= 0) { splash = 0.12; ctx.emit('pour', { x: p.x, y: 0.2, z: p.z, q: clamp(P.fill), over: P.fill > 1.1 }); }
+      }
+      p.fill = P.fill; if (P.fill >= 1.36 || (!act && P.fill >= ENOUGH) || (away > 0.5 && P.fill > 0.3)) { away = 0; if (p.state === 'post') { P.phase = 'plumb'; P.leanV = P.lean > 0 ? 10 : -10; } else { stand(p); P.short = P.fill < ENOUGH; } }
+      return;
+    }
+    // ── levelling ── the grip comes on as the concrete goes off
+    P.cure = Math.min(1, P.cure + dt / CURE); P.grip = ramp(P.cure, ...(F.grip || [0.34, 0.93]));
+    const free = 1 - 0.965 * P.grip;
+    const heavy = p.terminal ? 0.82 : 1, rest = P.bias + (F.bob ? Math.sin(P.t * 3.1) * F.bob : 0); if (F.drift) P.bias += Math.sin(P.t * 0.9 + p.id * 2.3) * F.drift * free * dt;
+    if (F.jolts && jolt < F.jolts.length && P.cure > F.jolts[jolt]) { jolt++; P.leanV += way * F.kick * (jolt % 2 ? 1 : -1); ctx.emit('rock', { x: p.x, y: 0.2, z: p.z, q: 0.5 }); ctx.kick(0.4); }
+    P.leanV += (mx * 74 * (F.push || 1) * heavy * free - (P.lean - rest) * 13 * free) * dt;
+    P.leanV -= P.leanV * (3.6 + 26 * P.grip) * dt; P.lean = clamp(P.lean + P.leanV * dt, -12, 12);
+    setLeanRight(p, P.lean, L.ux, L.uz);
+    if (Math.abs(P.lean) < 0.8 && Math.abs(P.leanV) < 5) { calm += dt; } else calm = 0;
+    P.plumb = calm > 0.1;
+    if (calm > HOLD && P.cure > 0.3 && Math.abs(P.bias) < 3.2 || P.cure >= 1 || (input.act?.pressed && P.cure > 0.12) || away > 0.4) finish();
+  };
+  P.guide = () => {
+    const p = P.post; if (!p) return { x: 0, z: 0, label: P.phase === 'wait' ? 'Next hole is coming' : '' };
+    if (P.phase === 'pour') return { x: p.x, z: p.z, label: P.fill > 0.97 ? 'Let go!' : 'Pour', fill: P.fill, on: true, live: [row('Concrete', P.fill - 1, FULL, { fill: true })] };
+    if (P.phase === 'plumb') return { x: p.x, z: p.z, key: [deep ? 'W S' : 'A D', !P.plumb && P.grip < 0.9 ? (deep ? (P.lean * face > 0 ? 'pull it toward you' : 'push it away') : P.lean * face > 0 ? 'push it left' : 'push it right') : 'plumb, hold it there'], lean: P.lean, fill: P.fill, on: true, or: ['Space', 'leave it like that'], live: [row('Plumb', P.lean * face, PLUMB), row('Concrete', P.fill - 1, FULL, { fill: true })], sofar: worth(rests(), highOf(p)) };
+    if (P.fix) return { x: p.x, z: p.z, label: '', key: ['Q', redo > 0 ? `keep digging. ${Math.round(redo * 100)}%` : P.fix === 'ream' ? `hold to ream it over, ${missOf(p).d > 0.3 ? `${inches(missOf(p).d)} off` : 'it is crooked'}` : `hold to fill it and dig a new one, ${inches(missOf(p).d)} off`], or: redo > 0 ? null : ['Space', 'good enough'] };
+    return { x: p.x, z: p.z, label: P.near < 3 ? !hollow || p.fill >= ENOUGH || p.state === 'post' ? 'Hold to set the post' : 'Hold to pour the concrete' : 'To the next hole' };
+  };
+  P.cam = () => (P.phase === 'walk' || !P.post ? { dist: 12, height: 6.4, yaw: -0.3 * L.inR, look: null, k: 2.4 } : { dist: 9.5, height: 5, yaw: -0.42 * L.inR, look: { x: P.post.x, y: 2.7, z: P.post.z }, k: 3.2 });
+  P.lane = L;
+  return P;
+}

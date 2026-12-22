@@ -1,0 +1,272 @@
+// play/load.js — round H: what the Project needs, the orange drop spots, the grab strip at the truck, and the helper.
+//
+//   const L = makeLoad({ S, yard, me, truck, trailer, world, scene, help, calm });
+//   L.step(input)   fixed step, before the yard: E at the truck takes an armful, E in a spot drops it there
+//   L.short(pass)   what this piece of work is still waiting for, or null      L.begin(pass)  it starts: take its stuff off the pile
+//   L.hint(K)       { h, mark, loud } for the bottom line, or null
+// Five kinds, counted in pieces: posts, concrete (one piece sets one post), pipe (sticks: 10 ft residential, 21 ft industrial), mesh (50 ft rolls), gate.
+// Fittings, ties and wire ride with the pipe and the mesh. Any spot takes anything; the work only looks at its own spot.
+import { byMachine } from '../fence/driven.js';
+import * as THREE from 'three';
+import { KINDS, BOX, CAP, needs, layout } from './spots.js';
+import { stock } from '../shared/stock.js';
+import { pileOn, armWood } from './armful.js';
+import { emit } from '../shared/bus.js';
+import { E as EP, mine as myE } from '../shared/press.js';
+import { WOOD, woodCount, woodIcon, woodPile, woodLook } from './woodload.js';
+import { dressLoad } from './tempload.js';
+import { dressFarm } from './farmload.js';
+import { theme, box, heap, beside, lay as kitMesh, showN } from './cargo.js';
+import { whenKit } from '../shared/kit.js';
+
+const { hypot, sin, cos, abs, min, max, ceil, PI } = Math;
+export { KINDS };
+export const ARM = { posts: [6, 12], concrete: [6, 12], pipe: stock.rail > 12 ? [3, 6] : [6, 12], mesh: [1, 2], gate: [1, 1], panel: [1, 1] };      // a tap, and piled high
+const STEP = { posts: 1, concrete: 2, pipe: stock.rail > 12 ? 1 : 2, mesh: 1, gate: 1, panel: 1 }, CARRY = { posts: 'posts', concrete: 'bag', pipe: 'sticks', mesh: 'mesh', gate: 'gate', panel: 'gate' };
+const WORD = { posts: 'posts', concrete: 'concrete', pipe: 'pipe', mesh: 'mesh', gate: 'the gate', panel: 'panels' }, USES = { drive: ['posts'], stringer: ['pipe'], board: ['panel'], set: ['posts', 'concrete'], rail: ['pipe'], mesh: ['mesh'], gate: ['gate'], plate: ['posts'], panel: ['panel'], base: ['posts'], tpanel: ['panel'], clamp: ['mesh'], bag: ['concrete', 'pipe'], tgate: ['gate'], fset: ['posts'], fbrace: ['panel'], fwire: ['mesh'] };      // stringer, board: wood. The last five: temp fence (play/tempload.js)
+const FLUNG = { posts: 3, pipe: 3, mesh: 1, concrete: 1 };      // how many of them mayhem/people.js throws itself
+const FORKN = { posts: 24, concrete: 24, pipe: stock.rail > 12 ? 12 : 24, mesh: 4, gate: 1, panel: 6 };      // a bundle on the skid steer's forks
+const count = (k, n) => (woodOn && woodCount(k, n)) || (k === 'gate' ? 'The gate' : k === 'panel' ? `${n} ${n === 1 ? 'panel' : 'panels'}` : k === 'mesh' ? `${n} ${n === 1 ? 'roll' : 'rolls'} of mesh` : k === 'concrete' ? `Concrete for ${n} posts` : k === 'pipe' ? `${n} sticks of pipe` : `${n} posts`);
+// a wood fence puts its own words, armfuls and pictures over these (play/woodload.js); the next Project puts them back
+const SKIN = [ARM, STEP, CARRY, WORD, FORKN], BASE = SKIN.map((o) => ({ ...o })), WSKIN = [WOOD.ARM, WOOD.STEP, WOOD.CARRY, WOOD.WORD, WOOD.FORKN]; let woodOn = false;
+function skin(wood) { woodOn = !!wood; armWood(wood); SKIN.forEach((o, i) => { Object.assign(o, BASE[i]); if (wood) Object.assign(o, WSKIN[i]); }); }
+const BACK = { post: 'posts', posts: 'posts', rail: 'pipe', sticks: 'pipe', mesh: 'mesh', bag: 'concrete', gate: 'gate' };
+
+/** A small picture of each kind, drawn here, for the strip and over the spots. */
+export function icon(kind, size = 96) {
+  if (woodOn) { const w = woodIcon(kind, size); if (w) return w; }
+  const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d'), s = size / 96; g.scale(s, s); g.lineCap = 'round'; g.lineJoin = 'round';
+  const steel = '#c8ced1', dark = '#3a4246';
+  if (kind === 'posts') { for (let i = 0; i < 3; i++) { g.fillStyle = i === 1 ? '#dfe4e6' : steel; g.strokeStyle = dark; g.lineWidth = 3; g.fillRect(26 + i * 16, 14 + (i % 2) * 6, 12, 70); g.strokeRect(26 + i * 16, 14 + (i % 2) * 6, 12, 70); g.fillStyle = dark; g.fillRect(24 + i * 16, 10 + (i % 2) * 6, 16, 7); } }
+  else if (kind === 'concrete') { g.fillStyle = '#d6c49b'; g.strokeStyle = '#6b5a3a'; g.lineWidth = 3; g.beginPath(); g.moveTo(20, 30); g.quadraticCurveTo(48, 18, 76, 30); g.lineTo(80, 78); g.quadraticCurveTo(48, 88, 16, 78); g.closePath(); g.fill(); g.stroke(); g.fillStyle = '#9a8660'; g.fillRect(30, 46, 36, 14); g.fillStyle = '#fff'; g.font = 'bold 11px Arial'; g.textAlign = 'center'; g.fillText('MIX', 48, 57); }
+  else if (kind === 'pipe') { for (let i = 0; i < 3; i++) { const y = 30 + i * 16; g.fillStyle = steel; g.strokeStyle = dark; g.lineWidth = 3; g.fillRect(10, y, 76, 10); g.strokeRect(10, y, 76, 10); g.fillStyle = dark; g.beginPath(); g.ellipse(86, y + 5, 3, 5, 0, 0, PI * 2); g.fill(); } }
+  else if (kind === 'mesh') { g.fillStyle = '#b3bcc0'; g.strokeStyle = dark; g.lineWidth = 3; g.beginPath(); g.arc(48, 48, 34, 0, PI * 2); g.fill(); g.stroke(); g.strokeStyle = '#6d777c'; g.lineWidth = 2; for (let r = 8; r < 34; r += 7) { g.beginPath(); g.arc(48, 48, r, 0, PI * 2); g.stroke(); } g.strokeStyle = '#d9822b'; g.lineWidth = 4; g.beginPath(); g.moveTo(14, 48); g.lineTo(82, 48); g.stroke(); }
+  else if (kind === 'panel') { g.fillStyle = '#25282a'; for (const y of [22, 70]) g.fillRect(8, y, 80, 7); for (let x = 12; x < 88; x += 9) g.fillRect(x, 14, 5, 70); }      // V5: a black picket panel
+  else { g.strokeStyle = dark; g.lineWidth = 5; g.strokeRect(16, 18, 64, 62); g.strokeStyle = '#8d979b'; g.lineWidth = 2; for (let k = -60; k < 70; k += 10) { g.beginPath(); g.moveTo(16 + max(0, k), 18 + max(0, -k)); g.lineTo(16 + min(64, k + 62), 18 + min(62, 62 - k)); g.stroke(); } g.fillStyle = dark; g.fillRect(74, 44, 10, 8); }
+  return c;
+}
+
+export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = null, calm = false, duo = null, you = () => null, cargo = null }) {
+  // two players: the host keeps the count. The friend's own takes and drops go to the host as they happen (tell) and the host's count comes back (unpack).
+  // wood puts its skin on first (and takes any earlier one off: it puts back ARM STEP CARRY WORD FORKN); temp dresses after it. Only temp touches BACK and FLUNG, so a temp Project before this one is undone there
+  USES.drive = USES.drivem = yard.fence.spec.farm ? ['pipe'] : ['posts'];      // farm fence: the driven posts ride where the pipe rides
+  skin(yard.fence.spec.wood); const T = yard.fence.spec.farm ? (dressLoad({ BACK, FLUNG }, false), dressFarm({ ARM, STEP, CARRY, WORD, FORKN, BACK, FLUNG })) : yard.fence.spec.temp ? dressLoad({ ARM, STEP, CARRY, WORD, FORKN, BACK, FLUNG }, true) : dressLoad({ BACK, FLUNG }, false);      // temp fence: the same kinds mean bases, sandbags, braces, clamps (play/tempload.js)
+  theme(yard.fence.spec);      // play/cargo.js: the kit's own steel, wood or temp pieces, once they are in
+  const job = () => yard.build.pass || yard.build.what?.at?.q || yard.build.plan || null,      // what he is at, else what he stands at, else what is suggested
+     keyOf = (P) => `${P.kind}:${P.side.i}:${P.run?.id ?? -1}`, host = !duo || duo.boss, offs = new Set(), tell = (d) => { if (!host) duo.ask('haul', d); }, did = new Set();
+  const { fence } = yard, st = me.state, { need, runNeed, padN, drvN = null, total } = needs(fence), drv = (i) => drvN?.[i].posts || 0, driving = (P) => { const k = fence.spec.farm ? 'pipe' : 'posts', had = new Set(); let n = 0; for (const s of fence.sides) for (const id of s.posts) { if (had.has(id)) continue; had.add(id); const p = fence.posts[id]; if (s.i === P.side.i && p.driven && byMachine(fence, p) === (P.kind === 'drivem')) n++; } return { [k]: n }; }, want = (P) => (P.run ? runNeed[P.run.id] : P.kind === 'plate' ? padN[P.side.i] : P.kind === 'drive' || P.kind === 'drivem' ? driving(P) : P.kind === 'set' ? { ...need[P.side.i], posts: need[P.side.i].posts - padN[P.side.i].posts - drv(P.side.i) } : need[P.side.i]), onTruck = { ...total };
+  // ── The drop spots: one for every 75 to 115 ft of fence, on open grass inside the line, or beside a yard too small for it ──
+  const { spots, spotOf } = yard.lay || layout(fence, need, (i, s, r) => yard.spot(i, s, r), (x, z, r) => world.free(x, z, r));
+  // ── Pictures: orange paint on the grass, a glow when it wants what you carry, stacks that grow and go down ──
+  const spray = new THREE.MeshBasicMaterial({ color: '#ff6a10', transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3 });
+  const glowM = () => new THREE.MeshBasicMaterial({ color: '#ffa040', transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
+  const pile = { posts: new THREE.CylinderGeometry(0.12, 0.12, 9, 8).rotateZ(PI / 2), concrete: new THREE.BoxGeometry(1.5, 0.36, 1.0), pipe: new THREE.CylinderGeometry(0.08, 0.08, stock.rail, 8).rotateZ(PI / 2), mesh: new THREE.CylinderGeometry(0.62, 0.62, 5, 16), gate: new THREE.BoxGeometry(4, 4, 0.15), panel: new THREE.BoxGeometry(8, 0.12, 4.8) };
+  const look = { posts: new THREE.MeshLambertMaterial({ color: '#c5cbce' }), concrete: new THREE.MeshLambertMaterial({ color: '#c8b48a' }), pipe: new THREE.MeshLambertMaterial({ color: '#b9c0c4' }), mesh: new THREE.MeshLambertMaterial({ color: '#a9b2b6' }), gate: new THREE.MeshLambertMaterial({ color: '#9aa4a9', transparent: true, opacity: 0.85 }), panel: new THREE.MeshLambertMaterial({ color: '#25282a' }) };
+  if (woodOn) { Object.assign(pile, woodPile()); Object.assign(look, woodLook(yard.fence.spec.colour)); }
+  if (T) T.look(pile, look); const pic = T ? T.icon : icon;
+  const tagAt = new THREE.Vector3(), tex = {}; for (const k of KINDS) { tex[k] = new THREE.CanvasTexture(pic(k, 64)); tex[k].colorSpace = THREE.SRGBColorSpace; }
+  for (const sp of spots) {
+    const g = new THREE.Group(); g.position.set(sp.x, 0, sp.z); g.rotation.y = sp.h; sp.g = g; scene.add(g);
+    const bw = BOX.w / 2, bd = BOX.d / 2; for (const [w, d, x, z] of [[BOX.w, 0.5, 0, bd], [BOX.w, 0.5, 0, -bd], [0.5, BOX.d, bw, 0], [0.5, BOX.d, -bw, 0]]) { const n = Math.round(max(w, d) / 2.6); for (let k = 0; k < n; k++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w > 1 ? w / n - 0.5 : w, d > 1 ? d / n - 0.5 : d).rotateX(-PI / 2), spray); m.position.set(w > 1 ? -bw + (k + 0.5) * w / n : x, 0.05, d > 1 ? -bd + (k + 0.5) * d / n : z); m.renderOrder = 2; g.add(m); } }
+    sp.glow = new THREE.Mesh(new THREE.PlaneGeometry(BOX.w, BOX.d).rotateX(-PI / 2), glowM()); sp.glow.position.y = 0.06; g.add(sp.glow);
+    sp.stacks = {}; KINDS.forEach((k, j) => { const list = []; const n = k === 'posts' ? 12 : k === 'concrete' ? 8 : k === 'pipe' ? 12 : k === 'mesh' ? 4 : k === 'panel' ? 8 : 2; for (let i = 0; i < n; i++) { const m = new THREE.Mesh(pile[k], look[k]); m.castShadow = true; m.visible = false; if (k === 'posts') m.position.set(-3 + (i % 3) * 0.27, 0.13 + Math.floor(i / 4) * 0.24, -5 + (i % 4) * 0.28); else if (k === 'concrete') m.position.set(-6.4 + (i % 2) * 1.6, 0.2 + Math.floor(i / 2) * 0.37, 0.6); else if (k === 'pipe') m.position.set((i % 3) * 0.4 - 0.4, 0.09 + Math.floor(i / 4) * 0.17, 4.6 + (i % 4) * 0.2); else if (k === 'mesh') m.position.set(0.6 + (i % 2) * 1.5, 2.5, -0.6 + Math.floor(i / 2) * 1.5); else if (k === 'panel') m.position.set(1.4, 0.1 + i * 0.14, 1.4); else { m.position.set(6.4, 2.05, -1.6 + i * 0.3); m.rotation.set(0, PI / 2, -0.18); } g.add(m); list.push(m); } sp.stacks[k] = list; void j; });
+    sp.tags = KINDS.map((k, i) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex[k], transparent: true, depthTest: false, toneMapped: false })); s.scale.set(2.2, 2.2, 1); s.position.set((i - 2) * 2.4, 6.5, 0); s.renderOrder = 9; s.visible = false; s.onBeforeRender = (r, sc, cam) => { const d = cam.position.distanceTo(tagAt.setFromMatrixPosition(s.matrixWorld)), k = min(1, max(0.35, d / 26)); s.material.opacity = min(1, max(0, (d - 7) / 8)); s.scale.set(2.2 * k, 2.2 * k, 1); }; g.add(s); return s; });
+  }
+  const left = (sp, k) => sp.want[k] - sp.used[k] - sp.have[k];      // still to be brought there
+  const spare = (sp, k) => max(0, -left(sp, k)), spareAt = (k, not) => spots.find((q) => q !== not && spare(q, k) > 0) || null;      // more there than it will use
+  /** Taken for the posts of a side that is being set, but not in the ground yet: still lying there. */
+  const waiting = (sp, only) => { let n = 0; for (const i of sp.sides) for (const driven of [false, true]) if ((did.has(`${driven ? 'drive' : 'set'}:${i}:-1`) || (driven && did.has(`drivem:${i}:-1`))) && !(driven && only)) { const s = fence.sides[i]; n += min(driven ? drv(i) : need[i].posts - drv(i), s.posts.filter((p) => fence.posts[p].state !== 'set' && !!fence.posts[p].driven === driven).length); } return n; };      // only: the ones that take concrete
+  function show(sp) {
+    const w = waiting(sp), wet = waiting(sp, true); for (const k of KINDS) { const list = sp.stacks[k], n = sp.have[k] + (k === 'posts' ? min(w, sp.used[k]) : k === 'concrete' ? min(wet, sp.used[k]) : 0), f = k === 'posts' ? n : k === 'concrete' ? ceil(n / 2) : n; if (sp.kit?.[k]) showN(sp.kit[k], n); else list.forEach((m, i) => { m.visible = i < min(list.length, f); }); }
+    if (sp.kit?.fit) sp.kit.fit.visible = sp.have.pipe > 0; if (sp.kit?.coil) sp.kit.coil.visible = sp.have.mesh > 0;
+    let i = 0; for (const [j, k] of KINDS.entries()) { const s = sp.tags[j], v = left(sp, k) > 0 && !calm; s.visible = v; if (v) s.position.x = (i++ - 1) * 2.4; }
+  }
+  spots.forEach(show);
+  // the kit is in: one mesh a kind takes over from the many, and shows exactly how many are left
+  const unkit = whenKit(() => { for (const sp of spots) { sp.kit = {}; for (const k of KINDS) { const m = kitMesh(box(k)); if (!m) continue; sp.kit[k] = m; sp.g.add(m); for (const o of sp.stacks[k]) o.removeFromParent(); } for (const [q, x, z] of [['fit', -5.2, 4.2], ['coil', 3.9, 0.4]]) { const m = kitMesh(beside(q)); if (m) { m.position.set(x, 0, z); m.rotation.y = 0.3; sp.kit[q] = m; sp.g.add(m); } } show(sp); } });
+  // ── Strip: big pictures at the bottom when you're at the truck ──
+  const strip = document.createElement('div'); strip.id = 'grab'; strip.style.cssText = 'position:fixed;left:50%;bottom:calc(11vh + 44px);transform:translateX(-50%);display:flex;gap:10px;padding:8px 10px;border-radius:14px;background:rgba(20,24,28,.55);transition:opacity .2s;opacity:0;pointer-events:none;z-index:5';
+  const tiles = KINDS.map((k) => { const d = document.createElement('div'); d.style.cssText = 'width:76px;height:76px;border-radius:10px;background:rgba(255,255,255,.12);border:3px solid transparent;display:flex;align-items:center;justify-content:center;transition:transform .15s,opacity .2s;cursor:pointer;position:relative'; const c = pic(k, 64); c.style.cssText = 'width:64px;height:64px'; d.append(c); const n = document.createElement('small'); n.style.cssText = 'position:absolute;bottom:2px;right:6px;font:700 13px Arial;color:#fff;text-shadow:0 1px 3px #000'; d.append(n); d.onpointerdown = (e) => { e.preventDefault(); e.stopPropagation(); pick = KINDS.indexOf(k); tap = true; manual = true; }; strip.append(d); return { d, n, k }; });
+  document.body.append(strip);
+  let gid = 0, weave = 0, shownT = 0; const picked = new Set();
+  let pick = 0, tap = false, holdT = 0, arm = null, wheel = 0, loose = [], hand = 0, helperOn = false, hT = 0, trip = null, trips = { me: 0, helper: 0 }, calmFilled = false, lastE = false, manual = false, heavy = false, lastH = 0, rush = 0;
+  addEventListener('wheel', (e) => { if (strip.style.opacity === '1') wheel += Math.sign(e.deltaY); }, { passive: true }); addEventListener('keydown', (e) => { if (e.code === 'KeyQ' && !e.repeat && strip.style.opacity === '1') wheel += 1; });
+  const nextNeed = () => { const lk = yard.lacking; if (lk && onTruck[lk] > 0 && L.pal?.()?.k !== lk) return lk; const P = job(); if (P && USES[P.kind]) { const sp = spots[spotOf[P.side.i]]; for (const k of USES[P.kind]) if (left(sp, k) > 0 && onTruck[k] > 0) return k; } const i = P ? spotOf[P.side.i] : 0; for (let j = 0; j < spots.length; j++) { const sp = spots[(i + j) % spots.length]; for (const k of KINDS) if (left(sp, k) > 0 && onTruck[k] > 0) return k; } return null; };      // his own box first, then the next ones along
+  const wantsMost = (k) => { const P = job(), i = P ? spotOf[P.side.i] : 0; let best = null; for (let j = 0; j < spots.length; j++) { const sp = spots[(i + j) % spots.length]; if (left(sp, k) > 0) { best = sp; break; } } return best || spots[i] || spots[0]; };
+  const atTruck = (raw = false) => { if (me.on || L.busy?.() || (!raw && (st.near || L.toolNear?.()))) return false; const a = trailer.local(st.x, st.z); if (abs(a.lx) < 8.5 && a.lz > -13.5 && a.lz < 13.5) return true; const s = sin(truck.state.heading), c = cos(truck.state.heading), dx = st.x - truck.state.x, dz = st.z - truck.state.z, lx = dx * c - dz * s, lz = dx * s + dz * c; return abs(lx) < 8 && lz > 0 && lz < 14; };
+  /** The edge of the truck or the trailer you are nearest to: that is what you would be reaching into. */
+  const edgeAt = () => { const a = trailer.local(st.x, st.z), on = abs(a.lx) < 8.5 && a.lz > -13.5 && a.lz < 13.5, o = on ? trailer.state : truck.state, c = cos(o.heading), s = sin(o.heading), dx = st.x - o.x, dz = st.z - o.z, lx = max(-3.6, min(3.6, dx * c - dz * s)), lz = max(on ? -10 : 1, min(on ? 10 : 10, dx * s + dz * c)); return [o.x + lx * c + lz * s, o.z - lx * s + lz * c]; };
+  const inSpot = (x, z, pad = 2) => spots.find((sp) => { const dx = x - sp.x, dz = z - sp.z, c = cos(sp.h), s = sin(sp.h); return abs(dx * c - dz * s) < BOX.w / 2 + pad && abs(dx * s + dz * c) < BOX.d / 2 + pad; });
+  /** What one box will still take of a kind: what its fence needs and a few more. If every box is full, anything goes: never stuck with it. */
+  const roomFor = (sp, k) => { const n = max(0, left(sp, k) + CAP[k]); return n || spots.some((q) => left(q, k) + CAP[k] > 0) ? n : 99; };
+  const carrying = () => { trailer.load(T ? T.truck(onTruck) : { rolls: min(6, onTruck.mesh), gate: onTruck.gate }); cargo?.show(yard.fence.spec, onTruck); };
+  const takeOff = (k, n) => { n = min(n, onTruck[k]); onTruck[k] -= n; carrying(); if (n) tell({ t: k, n: -n }); return n; };
+  function drop(sp, k, n, who = 'you') { const wanted = left(sp, k) > 0; sp.have[k] += n; show(sp); tell({ s: spots.indexOf(sp), k, n }); emit('stack', { x: sp.x, y: 1, z: sp.z, kind: k, n, who }); if (who === 'you') { trips.me++; if (wanted) { yard.build.money += 5; emit('money', { amount: 5, x: sp.x, y: 2, z: sp.z }); } } else trips.helper++; }
+  /** A pile on the grass that E picks up again. Both players see the same ones: the host keeps the list. */
+  function lay(k, n, x, z, h, id = ++gid) {
+    const g = new THREE.Group(), list = min(n, 9), km = kitMesh(heap(k)); if (km) { showN(km, list); g.add(km); } else for (let i = 0; i < (k === 'concrete' ? ceil(list / 2) : list); i++) { const m = new THREE.Mesh(pile[k], look[k]), row = k === 'posts' ? 4 : k === 'pipe' ? 3 : 2; m.castShadow = true; if (k === 'posts') m.position.set(0, 0.13 + Math.floor(i / row) * 0.22, (i % row) * 0.26 - 0.4); else if (k === 'pipe') m.position.set(0, 0.1 + Math.floor(i / row) * 0.16, (i % row) * 0.18 - 0.2); else if (k === 'concrete') { m.position.set((i % 2) * 1.1 - 0.5, 0.2 + Math.floor(i / 2) * 0.37, (i % 2) * 0.3); m.rotation.y = i * 1.3; } else if (k === 'mesh') { m.position.set(0, 0.63, i * 1.3); m.rotation.z = PI / 2; } else { m.position.y = 0.12; m.rotation.x = -PI / 2; } g.add(m); }
+    g.position.set(x, 0, z); g.rotation.y = h; scene.add(g); const q = { id, k, n, g, x, z, h }; loose.push(q); return q;
+  }
+  const lift = (q) => { loose = loose.filter((o) => o !== q); q.g.removeFromParent(); picked.add(q.id); tell({ g: q.id }); };
+  function spill(k, n, ahead = -1.6) { if (n <= 0) return; const side = ahead < 0 ? 1.4 : 0, x = st.x - sin(st.heading) * ahead + cos(st.heading) * side, z = st.z - cos(st.heading) * ahead - sin(st.heading) * side, h = st.heading; if (host) lay(k, n, x, z, h); else tell({ p: [k, n, x, z, h] }); emit('thud', { x: st.x, y: 0.4, z: st.z, q: 0.5 }); }
+  const nearLoose = () => (arm || st.carry || me.on ? null : loose.find((q) => hypot(q.x - st.x, q.z - st.z) < 3.8));
+  function carry(k, n) { arm = { k, n }; st.carry = CARRY[k]; st.pose = 'carry'; emit('carryGrab', { x: st.x, y: 3, z: st.z, q: 0.6 }); }
+  // ── The skid steer: a whole bundle on the forks ──
+  const byTruck = (x, z, pad) => { const a = trailer.local(x, z); if (abs(a.lx) < 8.5 + pad && abs(a.lz) < 13.5 + pad) return true; const s = sin(truck.state.heading), c = cos(truck.state.heading), dx = x - truck.state.x, dz = z - truck.state.z, lx = dx * c - dz * s, lz = dx * s + dz * c; return abs(lx) < 8 + pad && lz > -pad && lz < 14 + pad; };
+  const forkAtTruck = (m) => { const t = m.forks.tip(); return byTruck(m.state.x, m.state.z, 6.5) || byTruck(t.x, t.z, 3.5); };
+  /** A bundle: what the boxes still want of it, up to what the forks take. */
+  const bundle = (k) => max(1, min(FORKN[k], spots.reduce((a, sp) => a + max(0, left(sp, k)), 0) || FORKN[k]));
+  /** Too hard a turn, or a bump: half of it goes over the side and lies on the grass. */
+  function slide(side) { const m = me.on, F = m?.forks; if (!F?.load) return; const k = F.load.k, n = min(F.load.n, max(1, ceil(F.load.n / 2))), t = F.tip(), h = m.state.heading, x = t.x + cos(h) * side * 4.6, z = t.z - sin(h) * side * 4.6; F.load.n -= n; if (F.load.n <= 0) F.load = null; if (host) lay(k, n, x, z, h + PI / 2); else tell({ p: [k, n, x, z, h + PI / 2] }); L.slid = (L.slid || 0) + 1; emit('thud', { x, y: 0.4, z, q: 0.9 }); emit('digNote', { text: F.load ? 'Half the load slid off the forks!' : 'The load slid off the forks!', who: 'you' }); }
+  const L = {
+    spots, spotOf, need, total, onTruck, trips, extra: 0,
+    /** In one of the orange boxes. */
+    inBox(x, z) { return !!inSpot(x, z, 1.5); },
+    /** A wheelbarrow of wet concrete tipped out in a box (mayhem/barrow.js): concrete for six posts, without the walk to the truck. 0: not in a box. -1: that box has all it needs. */
+    barrow(x, z, who = 'you') { const sp = inSpot(x, z, 1.5); if (!sp || calm) return 0; const n = min(6, left(sp, 'concrete') + CAP.concrete); if (n <= 0) { if (who === 'you') emit('digNote', { text: 'That box has all the concrete it needs', who: 'you' }); return -1; } takeOff('concrete', n); drop(sp, 'concrete', n, who === 'you' ? 'you' : 'helper'); if (who === 'you') emit('digNote', { text: `Concrete for ${n} posts, wheeled in`, who: 'you' }); return n; },
+    /** Auger wrap (play/wrap.js): mesh stacked in a box, within reach of a spinning bit. take: one roll is ruined, and its replacement is back on the truck. */
+    meshAt(x, z, take = false) { if (yard.fence.spec.farm) return null; const q = loose.find((o) => o.k === 'mesh' && hypot(o.x - x, o.z - z) < 3.2), sp = q ? null : spots.find((o) => o.have.mesh > 0 && hypot(o.x + 1.35 * cos(o.h) + 0.15 * sin(o.h) - x, o.z - 1.35 * sin(o.h) + 0.15 * cos(o.h) - z) < 3.4); if (!q && !sp) return false; if (take && host) { if (q) { lift(q); if (q.n > 1) lay('mesh', q.n - 1, q.x, q.z, q.h); } else { sp.have.mesh--; show(sp); } L.back('mesh'); } return true; },
+    /** One more of them on the truck: the one that was out is scrap. */
+    back(k) { if (!host) return; onTruck[k]++; carrying(); },
+    get arm() { return arm; }, get trip() { return trip; }, get loose() { return loose; }, get strip() { return strip.style.opacity === '1'; },
+    word: (k) => WORD[k],
+    /** What this piece of work still waits for at its spot: the first kind short, or null. None of it left anywhere: null, and the crew brings more when it starts (begin). */
+    short(P) { if (!P || !USES[P.kind] || calm || did.has(keyOf(P))) return null; const sp = spots[spotOf[P.side.i]], n = want(P); for (const k of USES[P.kind]) if (sp.have[k] < n[k]) { if (onTruck[k] > 0 || arm?.k === k || trip?.k === k || L.pal?.()?.k === k || loose.some((q) => q.k === k) || spareAt(k, sp)) return k; }
+      return null; },
+    /** It starts: its own stuff comes off the pile. */
+    begin(P) { if (!P || !USES[P.kind]) return; const key = keyOf(P); if (did.has(key)) return; did.add(key); tell({ b: [P.kind, P.side.i, P.run?.id ?? -1] }); const sp = spots[spotOf[P.side.i]], n = want(P); if (host && !calm) for (const k of USES[P.kind]) if (sp.have[k] < n[k]) { sp.have[k] = n[k]; L.extra += 60; yard.build.money -= 60; emit('digNote', { text: `The crew brought more ${WORD[k]}. -$60`, who: 'you' }); }      // none left anywhere: never stuck, it just costs
+      for (const k of USES[P.kind]) { const u = min(sp.have[k], n[k]); sp.have[k] -= u; sp.used[k] += u; } show(sp); },
+    /** A stretch came back down (fence/passes/down.js): what hung on it goes back to its box, so it can always be put up again. Everybody forgets it was begun, the host moves the count. */
+    returned(run) {
+      const i = run.side, sp = spots[spotOf[i]], n = runNeed[run.id]; for (const key of [...did]) { const [kind, side, id] = key.split(':'); if (Number(side) !== i || Number(id) !== run.id) continue; did.delete(key); if (host) for (const k of USES[kind] || []) { const u = min(sp.used[k], n[k] || 0); sp.used[k] -= u; sp.have[k] += u; } } show(sp);
+    },
+    /** The run in the truck is over and the machine is off: the crew can start bringing things. */
+    start() { helperOn = true; if (calm && !calmFilled) { calmFilled = true; for (const sp of spots) for (const k of KINDS) { const n = takeOff(k, left(sp, k)); sp.have[k] += n; show(sp); } } },
+    step(input) {
+      const U = input.use, busy = st.busy || yard.working || !!st.path, ok = !me.on && !busy && helperOn && !calm, m = you()?.mode;
+      // knocked over: the mayhem throws what was in his hands, the rest of the armful lies where he went down
+      if (arm && (st.carry !== CARRY[arm.k] || m === 'floppy' || m === 'inHole')) { const n = arm.n - (FLUNG[arm.k] || 0); if (st.carry === CARRY[arm.k]) st.carry = null; spill(arm.k, n); arm = null; }
+      if (arm && (arm.k === 'mesh' || arm.k === 'gate') && input.honk?.pressed && !L.goose?.()) input.honk.pressed = false;      // no second man on this one
+      if ((shownT -= 1 / 60) <= 0) { shownT = 0.4; for (const r of fence.runs) if (r.dn === 2 && !offs.has(r.id)) { offs.add(r.id); L.returned(r); } else if (r.dn !== 2) offs.delete(r.id); for (const sp of spots) show(sp); }
+      // a pile at your feet comes first, then the truck
+      const at = busy ? null : EP.on ? loose.find((q) => myE('loose:' + q.id)) || null : nearLoose(); if (at && U.pressed) { lift(at); carry(at.k, at.n); U.pressed = false; }
+      // the strip: by itself, near the truck, with empty hands
+// on the skid steer: E sets the bundle down in a box, puts it back on the truck, or scoops a pile up off the grass
+      const FK = me.on?.kind === 'loader' && !me.hopping && helperOn && !calm && !busy && !L.tied?.() ? me.on : null, F = FK?.forks, tipF = F?.tip(); if (F) F.onSlide = slide;
+      if (F?.load && U.pressed) { const k = F.load.k, sp = inSpot(tipF.x, tipF.z, 2.5) || inSpot(st.x, st.z, 1); if (sp) { const fit = min(F.load.n, roomFor(sp, k)); U.pressed = false; if (fit) { drop(sp, k, fit); F.load.n -= fit; if (F.load.n <= 0) F.load = null; emit('thud', { x: tipF.x, y: 0.4, z: tipF.z, q: 0.7 }); } else emit('digNote', { text: `That box is full of ${WORD[k].replace('the ', '')}`, who: 'you' }); } else if (forkAtTruck(FK)) { onTruck[k] += F.load.n; tell({ t: k, n: F.load.n }); F.load = null; L.refresh(); U.pressed = false; emit('carryGrab', { x: st.x, y: 3, z: st.z, q: 0.5 }); } }
+      else if (F && !F.load && U.pressed) { const q = loose.find((o) => hypot(o.x - tipF.x, o.z - tipF.z) < 5.5); if (q) { lift(q); F.load = { k: q.k, n: q.n }; U.pressed = false; emit('carryGrab', { x: tipF.x, y: 2, z: tipF.z, q: 0.6 }); } }
+      const forkNear = !!F && !F.load && forkAtTruck(FK);
+      const near = forkNear || (ok && !at && !arm && !st.carry && (EP.on ? myE('strip') : atTruck())); strip.style.opacity = near ? '1' : '0'; strip.style.pointerEvents = near ? 'auto' : 'none';
+      if (near) {
+        if (!lastE) manual = false; if (!manual) { const k = nextNeed(); if (k) pick = KINDS.indexOf(k); } lastE = true;      // what you need next, until you pick something else
+        const turn = wheel > 0 ? 1 : wheel < 0 ? -1 : 0; wheel = 0; if (turn) { pick = (pick + turn + KINDS.length) % KINDS.length; manual = true; }
+        tiles.forEach((t, i) => { const want = spots.some((sp) => left(sp, t.k) > 0) && onTruck[t.k] > 0; t.d.style.opacity = want ? '1' : '0.3'; t.d.style.borderColor = i === pick ? '#ffb02e' : 'transparent'; t.d.style.transform = i === pick ? 'scale(1.1)' : ''; t.d.style.boxShadow = i === pick ? '0 0 18px #ffb02e' : ''; t.n.textContent = onTruck[t.k] ? String(onTruck[t.k]) : ''; });
+        if ((U.pressed || tap) && onTruck[KINDS[pick]] > 0) { const k = KINDS[pick]; if (forkNear) { F.load = { k, n: takeOff(k, bundle(k)) }; emit('carryGrab', { x: st.x, y: 3, z: st.z, q: 0.8 }); holdT = -1; } else { carry(k, takeOff(k, ARM[k][0])); holdT = tap ? -1 : 0; } U.pressed = false; tap = false; }
+      } else { lastE = false; tap = false; wheel = 0; }
+      if (arm && holdT >= 0 && U.down) { holdT += 1 / 60; if (holdT > 0.35 && arm.n < ARM[arm.k][1] && onTruck[arm.k] > 0 && (hand += 1 / 60) > 0.3) { hand = 0; arm.n += takeOff(arm.k, min(STEP[arm.k], ARM[arm.k][1] - arm.n)); emit('carryGrab', { x: st.x, y: 4, z: st.z, q: 0.4 }); } } else holdT = -1;
+      // piled high: slower, a sway, and a hard turn or a run sends the top ones over the lawn
+      const big = !!arm && arm.n > ARM[arm.k][0] && !me.on; if (big) { const k = (arm.n - ARM[arm.k][0]) / max(1, ARM[arm.k][1] - ARM[arm.k][0]); st.heavy = 1 - 0.28 * k; heavy = true; weave += 1 / 60; if (hypot(input.mx, input.my) > 0.2) input.mx = max(-1, min(1, input.mx + sin(weave * 3.1) * 0.3 * k)); } else if (heavy) { heavy = false; st.heavy = 0; }
+      if (big) { let dh = st.heading - lastH; dh = Math.atan2(sin(dh), cos(dh)); rush = input.run && st.speed > 6 ? rush + 1 / 60 : max(0, rush - 1 / 30); if ((abs(dh) * 60 > 4.2 && st.speed > 4.5) || rush > 1.1) { const n = arm.n - ARM[arm.k][0]; arm.n = ARM[arm.k][0]; rush = 0; spill(arm.k, n); emit('digNote', { text: 'The top ones went over!', who: 'you' }); } }
+      lastH = st.heading;
+      // E with an armful: into a spot it goes, anywhere else it goes down on the grass where you can pick it up again
+      if (arm && U.pressed && !busy && !me.on) {
+        const sp = inSpot(st.x, st.z), fit = sp ? min(arm.n, roomFor(sp, arm.k)) : 0; U.pressed = false;
+        if (sp && fit < arm.n) { if (fit) drop(sp, arm.k, fit); arm.n -= fit; emit('digNote', { text: `That box is full of ${WORD[arm.k].replace('the ', '')}${fit ? '. You still have some' : ''}`, who: 'you' }); }      // the rest stays in your arms
+        else { st.carry = null; st.pose = 'idle'; if (sp) drop(sp, arm.k, arm.n); else if (atTruck()) { onTruck[arm.k] += arm.n; tell({ t: arm.k, n: arm.n }); L.refresh(); emit('carryGrab', { x: st.x, y: 3, z: st.z, q: 0.5 }); } else spill(arm.k, arm.n, 1.8); arm = null; }
+      }
+      // empty hands in a box with more than it needs: pick some up again, what the work is waiting for first
+      if (!arm && !st.carry && U.pressed && !me.on && !busy && helperOn && (EP.on ? myE('spare') : !st.near && !L.toolNear?.())) { const sp = inSpot(st.x, st.z, 1), lk = yard.lacking, k = sp && (lk && spare(sp, lk) > 0 ? lk : KINDS.find((q) => spare(sp, q) > 0)); if (k) { const n = min(spare(sp, k), ARM[k][1]); sp.have[k] -= n; show(sp); tell({ s: spots.indexOf(sp), k, n: -n }); carry(k, n); U.pressed = false; } }
+      // the mayhem's own things carried into a spot count too: a post, a roll, a bag
+      if (!arm && st.carry && BACK[st.carry] && U.pressed && !me.on && !busy && helperOn) { const sp = inSpot(st.x, st.z, 1); if (sp) { const k = BACK[st.carry], n = st.carry === 'posts' ? 3 : st.carry === 'sticks' ? 3 : 1; U.pressed = false; st.carry = null; st.pose = 'idle'; drop(sp, k, n); } }
+      // glow: the spot that wants what you hold
+      const want = arm ? wantsMost(arm.k) : null; for (const sp of spots) { const m = sp.glow.material; m.opacity += (((sp === want) ? 0.22 + 0.12 * sin(performance.now() / 160) : 0) - m.opacity) * 0.2; }
+      pileOn(me.person, T ? T.arm(arm?.k) : arm?.k, arm?.n); if (helperOn && !calm && host) helper();
+    },
+    /** For play/pick.js: a pile on the grass, the truck, a box with more than it needs. */
+    choices() {
+      if (!helperOn || calm || me.on || arm || st.carry || st.busy || yard.working || st.path) return []; const O = [], lk = yard.lacking, bare = (k) => WORD[k].replace('the ', '');
+      for (const q of loose) if (hypot(q.x - st.x, q.z - st.z) < 3.8) O.push({ key: `loose:${q.id}`, x: q.x, z: q.z, y: 2.4, r: 0.8, w: q.k === lk ? -2 : 1.5, say: `Pick up the ${bare(q.k)} off the grass`, obj: q.g });
+      if (atTruck(true) && KINDS.some((k) => onTruck[k] > 0)) { const k0 = manual && lastE ? KINDS[pick] : nextNeed() || KINDS[pick], k = onTruck[k0] > 0 ? k0 : KINDS.find((q) => onTruck[q] > 0), [x, z] = edgeAt(); if (lastE || k !== KINDS[pick]) { if (!manual) pick = KINDS.indexOf(k); } O.push({ key: 'strip', x, z, y: 5, w: lk && onTruck[lk] > 0 ? 0 : 2, say: onTruck[KINDS[pick]] > 0 ? `Take ${bare(KINDS[pick])} off the truck` : `No ${bare(KINDS[pick])} left. Pick another`, more: [['wheel', 'other material'], ['hold E', 'pile on more']], obj: cargo?.objs?.(KINDS[pick]) || null, bare: true }); }
+      const sp = inSpot(st.x, st.z, 1), sk = sp && (lk && spare(sp, lk) > 0 ? lk : KINDS.find((q) => spare(sp, q) > 0)); if (sk) O.push({ key: 'spare', x: sp.x, z: sp.z, y: 3.4, r: 3, w: sk === lk ? -2 : 5, say: `Take the spare ${bare(sk)} out of the box`, obj: sp.kit?.[sk] || null });
+      return O;
+    },
+    hint(K) {
+      if (!helperOn || calm) return null; const P = job(), lack = yard.lacking;
+      if (arm) { const sp = wantsMost(arm.k), d = hypot(sp.x - st.x, sp.z - st.z), inn = inSpot(st.x, st.z); if (inn && !roomFor(inn, arm.k)) return { h: `This box has enough ${WORD[arm.k].replace('the ', '')}`, mark: inn === sp ? null : [sp.x, 3, sp.z, 'Drop here'], loud: true }; return { h: inn ? K('E', 'Drop it in the box') : arm.n > ARM[arm.k][0] ? 'Piled high! Into the orange box' : `${WORD[arm.k][0].toUpperCase()}${WORD[arm.k].slice(1)}: into the orange box`, mark: d > 6 ? [sp.x, 3, sp.z, 'Drop here'] : null, loud: !!inn };  }
+      const nl = nearLoose(); if (nl && !yard.working) return { h: K('E', `Pick up the ${WORD[nl.k].replace('the ', '')}`), loud: true };
+      if (strip.style.opacity === '1') return { h: `${K('E', 'Grab')} &nbsp; ${K('hold E', 'pile on more')} &nbsp; ${K('wheel', 'change')}`, loud: false };
+      const pk = lack && L.pal?.(); if (pk && pk.k === lack) return { h: `${pk.name} is bringing the ${WORD[lack]}`, loud: false };
+      if (lack && P && !onTruck[lack] && spareAt(lack, spots[spotOf[P.side.i]])) { const q = spareAt(lack, spots[spotOf[P.side.i]]), inn = inSpot(st.x, st.z, 1) === q; return { h: inn ? K('E', `Pick up the spare ${WORD[lack]}`) : `Bring ${WORD[lack]} from the other orange box`, mark: inn ? null : [q.x, 3, q.z, `Spare ${WORD[lack]}`], loud: true }; }
+      const ly = lack && !onTruck[lack] && loose.find((q) => q.k === lack); if (ly) return { h: `Go and pick up the ${WORD[lack].replace('the ', '')}`, mark: [ly.x, 3, ly.z, 'On the grass'], loud: true };
+      if (lack && P) { const r = trailer.rear(); return { h: me.on ? `${K('E', 'Get off')} and bring ${WORD[lack]} to the orange box` : `Bring ${WORD[lack]} to the orange box`, mark: [r.x, 5, r.z, 'Truck'], loud: true }; }
+      // two players, nothing ready for you: you're the one who hauls (never what the other one is already carrying)
+      if (duo && !P && !me.on) { const k = nextNeed(), pk = L.pal?.(); if (k && (!pk || pk.k !== k)) { const r = trailer.rear(); return { h: `Bring ${WORD[k]} to the orange box`, mark: [r.x, 5, r.z, 'Truck'], loud: false }; } }
+      return null;
+    },
+    /** On the skid steer: what the forks can do here. */
+    forkHint(K) {
+      const m = me.on; if (m?.kind !== 'loader' || !helperOn || calm) return null; const F = m.forks, t = F.tip(), UD = K('Space', F.up ? 'forks down' : 'forks up');
+      if (F.load) { const k = F.load.k, w = WORD[k].replace('the ', ''), sp = wantsMost(k), inn = inSpot(t.x, t.z, 2.5) || inSpot(st.x, st.z, 1); if (inn) return roomFor(inn, k) ? { h: K('E', `Set the ${w} down in the box`), loud: true } : { h: `This box has enough ${w}`, mark: inn === sp ? null : [sp.x, 3, sp.z, 'Drop here'], loud: true }; return { h: forkAtTruck(m) ? K('E', 'Put it back on the truck') : `${(T ? T.count : count)(k, F.load.n)} on the forks. Easy on the turns`, mark: [sp.x, 3, sp.z, 'Drop here'], loud: false }; }
+      if (forkAtTruck(m)) { const k = KINDS[pick]; return { h: onTruck[k] > 0 ? `${K('E', `Fork a bundle of ${WORD[k].replace('the ', '')}`)} &nbsp; ${K('wheel', 'change')}` : 'None of that left on the truck', loud: true }; }
+      const q = loose.find((o) => hypot(o.x - t.x, o.z - t.z) < 5.5); if (q) return { h: K('E', `Scoop up the ${WORD[q.k].replace('the ', '')}`), loud: true };
+      if (nextNeed()) { const r = trailer.rear(); return { h: `Fork a bundle off the truck &nbsp; ${UD}`, mark: [r.x, 5, r.z, 'Truck'], loud: false }; }
+      return { h: `${K('E', 'Get off')} &nbsp; ${UD}`, loud: false };
+    },
+    /** The helper: always the next thing you will need, slowly, dropping some now and then. */
+    get helper() { return help?.hauler || null; },
+    /** For the pretend player: the picture to pick. */
+    pickKind(k) { pick = max(0, KINDS.indexOf(k)); manual = true; },
+    /** Host: what the friend did with the load. */
+    apply(d) { if (!host || !d) return; if (d.t && KINDS.includes(d.t)) { onTruck[d.t] = max(0, onTruck[d.t] + d.n); L.refresh(); } else if (d.s != null && spots[d.s] && KINDS.includes(d.k)) { const sp = spots[d.s]; sp.have[d.k] = max(0, sp.have[d.k] + d.n); show(sp); if (d.n > 0) { trips.pal = (trips.pal || 0) + 1; emit('stack', { x: sp.x, y: 1, z: sp.z, kind: d.k, n: d.n, who: 'pal', far: 1 }); } } else if (d.p && KINDS.includes(d.p[0])) lay(...d.p); else if (d.g) { const q = loose.find((o) => o.id === d.g); if (q) { loose = loose.filter((o) => o !== q); q.g.removeFromParent(); } } else if (d.b) { const [kind, i, r] = d.b; L.begin({ kind, side: { i }, run: r >= 0 ? { id: r } : null }); } },
+    /** The whole count, flat, for the link. */
+    pack() { const a = KINDS.map((k) => onTruck[k]); for (const sp of spots) a.push(...KINDS.map((k) => sp.have[k]), ...KINDS.map((k) => sp.used[k])); a.push(L.extra); return a; },
+    /** Friend: the host's count. */
+    unpack(a) { if (host || !Array.isArray(a)) return; let i = 0; for (const k of KINDS) onTruck[k] = a[i++] ?? onTruck[k]; for (const sp of spots) { for (const k of KINDS) sp.have[k] = a[i++] ?? sp.have[k]; for (const k of KINDS) sp.used[k] = a[i++] ?? sp.used[k]; show(sp); } L.extra = a[i++] ?? 0; L.refresh(); },
+    /** What has been begun, and what lies on the grass: short words for the link. */
+    packGround() { const r = (v) => Math.round(v * 10) / 10; return { hb: [...did].join(), hp: loose.map((q) => [q.id, q.k, q.n, r(q.x), r(q.z), r(q.h)].join(':')).join() }; },
+    unpackGround(hb, hp) {
+      if (host) return; if (hb != null && hb !== L.hb) { L.hb = hb; for (const k of hb.split(',')) if (k) did.add(k); } if (hp == null || hp === L.hp) return; L.hp = hp; const now = new Map(hp.split(',').filter(Boolean).map((s) => { const [id, k, ...v] = s.split(':'); return [+id, [k, ...v.map(Number)]]; }));
+      for (const q of [...loose]) if (!now.has(q.id)) { loose = loose.filter((o) => o !== q); q.g.removeFromParent(); } for (const [id, v] of now) if (!picked.has(id) && !loose.some((q) => q.id === id)) lay(...v, id);
+    },
+    spareAt,
+    /** The trailer shows what is on it again (after something fell off or went back on). */
+    refresh() { carrying(); },
+    dispose() { unkit(); strip.remove(); for (const sp of spots) sp.g.removeFromParent(); },
+  };
+  // The helper's way round the house: a 2 ft grid over the yard and the street, open where a man fits, looked at only as the search gets there.
+  function walk(ax, az, bx, bz) {
+    const C = 2, x0 = min(ax, bx) - 70, z0 = min(az, bz) - 70, W = ceil((abs(bx - ax) + 140) / C), H = ceil((abs(bz - az) + 140) / C), N = W * H, ok = new Uint8Array(N);
+    const cx = (k) => x0 + ((k % W) + 0.5) * C, cz = (k) => z0 + (((k / W) | 0) + 0.5) * C, at = (x, z) => min(H - 1, max(0, ((z - z0) / C) | 0)) * W + min(W - 1, max(0, ((x - x0) / C) | 0));
+    const open = (k) => { if (!ok[k]) { const x = cx(k), z = cz(k); ok[k] = hypot(x - ax, z - az) < 4 || hypot(x - bx, z - bz) < 4 || world.free(x, z, 1.1) ? 1 : 2; } return ok[k] === 1; };
+    const s = at(ax, az), t = at(bx, bz), g = new Float32Array(N).fill(1e9), from = new Int32Array(N).fill(-1), shut = new Uint8Array(N), heap = [];
+    const est = (k) => hypot(cx(k) - bx, cz(k) - bz) / C, push = (k, f) => { heap.push([f, k]); let i = heap.length - 1; while (i) { const q = (i - 1) >> 1; if (heap[q][0] <= f) break; [heap[q], heap[i]] = [heap[i], heap[q]]; i = q; } };
+    const pop = () => { const top = heap[0], end = heap.pop(); if (heap.length) { heap[0] = end; let i = 0; for (;;) { let c = i * 2 + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[c][0] >= heap[i][0]) break; [heap[c], heap[i]] = [heap[i], heap[c]]; i = c; } } return top[1]; };
+    g[s] = 0; push(s, est(s)); let n = 0;
+    while (heap.length && n++ < 40000) {
+      const k = pop(); if (k === t) break; if (shut[k]) continue; shut[k] = 1; const i = k % W, j = (k / W) | 0;
+      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const p = i + a, q = j + b, m = q * W + p; if ((!a && !b) || p < 0 || q < 0 || p >= W || q >= H || shut[m] || !open(m) || (a && b && (!open(j * W + p) || !open(q * W + i)))) continue; const c = g[k] + (a && b ? 1.414 : 1); if (c < g[m]) { g[m] = c; from[m] = k; push(m, c + est(m)); } }
+    }
+    if (from[t] < 0) return [[bx, bz]];
+    const pts = []; for (let k = t; k >= 0; k = from[k]) pts.push([cx(k), cz(k)]); pts.reverse(); pts[0] = [ax, az]; pts[pts.length - 1] = [bx, bz];
+    const sight = (p, q) => { const d = hypot(q[0] - p[0], q[1] - p[1]), m = ceil(d); for (let i = 0; i <= m; i++) if (!open(at(p[0] + (q[0] - p[0]) * i / m, p[1] + (q[1] - p[1]) * i / m))) return false; return true; };
+    const out = []; let i = 0; while (i < pts.length - 1) { let j = i + 1; for (let k = min(pts.length - 1, i + 80); k > i + 1; k--) if (sight(pts[i], pts[k])) { j = k; break; } out.push(pts[j]); i = j; }
+    return out;
+  }
+  function helper() {
+    const c = help?.hauler; if (!c) return; const p = c.state; hT -= 1 / 60;
+    const go = (to, carry, face) => { const w = walk(p.x, p.z, to[0], to[1]); trip.end = w.at(-1); trip.moved = [p.x, p.z]; trip.still = 0; c.give([...w.map((q) => ({ go: q, carry, run: true })), { do: 'idle', secs: 99, carry, face }]); };
+    if (!trip) {
+      if (hT > 0) return; let k = nextNeed(), src = null; const P = job(), lk = yard.lacking;
+      if (!k && lk && P) { src = spareAt(lk, spots[spotOf[P.side.i]]); if (src) k = lk; }      // none on the truck: from the box that has too many
+      const ly = !k && lk && P ? loose.find((q) => q.k === lk) : null; if (ly) k = lk;      // dropped on the grass: he tidies up after you
+      if (!k) return; const at = src || ly, sp = at ? spots[spotOf[P.side.i]] : wantsMost(k), r = at ? { x: at.x, z: at.z } : trailer.rear(); trip = { k, sp, src, ly, n: 0, leg: 'truck', r }; help.hauling = true; go([r.x, r.z], null, at ? [at.x, at.z] : [trailer.state.x, trailer.state.z]); return;
+    }
+    // stuck behind something the grid didn't see: he finds his own way
+    if (hypot(p.x - trip.moved[0], p.z - trip.moved[1]) > 2) { trip.moved = [p.x, p.z]; trip.still = 0; } else if ((trip.still += 1 / 60) > 6) { p.x = trip.end[0]; p.z = trip.end[1]; trip.still = 0; }
+    const there = hypot(p.x - trip.end[0], p.z - trip.end[1]) < 2.5, hold = CARRY[trip.k] === 'gate' ? 'mesh' : CARRY[trip.k];
+    // at the truck (or the box with too many): just what that box still wants
+    if (trip.leg === 'truck' && there) { const q = trip.src; const want = max(1, min(ARM[trip.k][1], left(trip.sp, trip.k) || ARM[trip.k][1])); if (trip.ly) { trip.n = loose.includes(trip.ly) ? trip.ly.n : 0; if (trip.n) { loose = loose.filter((o) => o !== trip.ly); trip.ly.g.removeFromParent(); } } else trip.n = q ? min(spare(q, trip.k), want) : takeOff(trip.k, want); if (q) { q.have[trip.k] -= trip.n; show(q); } if (!trip.n) { trip = null; return; } trip.leg = 'spot'; go([trip.sp.x, trip.sp.z], hold, [trip.sp.x, trip.sp.z]); }
+    else if (trip.leg === 'spot' && there) { const slip = trip.n > 1 && Math.random() < 0.15 ? ceil(trip.n / 3) : 0; drop(trip.sp, trip.k, trip.n - slip, 'helper'); if (slip) onTruck[trip.k] += slip; c.give([{ do: 'set', secs: 1.2, face: [trip.sp.x, trip.sp.z] }, { do: 'idle', secs: 99 }]); trip = null; hT = 1.2; }
+  }
+  return L;
+}

@@ -1,0 +1,259 @@
+// play/main.js — the game page: one street, you, a truck, an auger and a back yard that needs a fence.
+// Address options: ?seed=123  &gfx=low  &stats=1  &go=1 (skip the first card)  &bot=good (plays itself, for checking)  &auto=1 (work starts without E)
+import * as THREE from 'three';
+import { makeStreet, fits, hidden } from '../gen/street.js';
+import { newSeed } from '../gen/rand.js';
+import { World } from '../view/world.js';
+import { Sky } from '../view/sky.js';
+import { U, dress } from '../view/paint.js';
+import { createInput } from '../actors/input.js';
+import { makeCollider } from '../actors/collide.js';
+import { makePerson } from '../actors/person.js';
+import { makePlayer } from '../actors/player.js';
+import { makeCamera } from '../actors/camera.js';
+import { SEE } from '../view/leaves.js';
+import { load as loadModels } from '../shared/models.js';
+import { makeTruck } from '../actors/truck.js';
+import { makeAuger } from '../actors/auger.js';
+import { makeLoader } from '../actors/loader.js';
+import { makeExcavator } from '../actors/excavator.js';
+import { makeFx } from '../view/fx.js';
+import { makeMarks } from '../view/marks.js';
+import { SOILS } from '../fence/ground.js';
+import { mats, setSky, FINISH } from '../actors/mats.js';
+import { createFenceView } from '../fence/view.js';
+import { makeTear } from './tear.js';
+import { createFx } from '../fence/fx.js';
+import { SUN } from '../fence/steel.js';
+import { makeBot } from '../fence/bots.js';
+import { on, emit } from '../shared/bus.js';
+import { createSound } from '../sound/index.js';
+import { makeLife } from '../life/index.js';
+import { makePlace } from './place.js';
+import { makeYard, ask } from './yard.js';
+import { makeHaul } from './haul.js';
+import { makeTemp } from './temp.js';
+import { clearBehind } from './curb.js';
+import { planRoute } from './route.js';
+import { dressProject } from '../gen/project.js';
+import { offers, projectAt, jobSeed, unpack, fenceUp, townBook, lastTown, closeTown } from './town.js';
+import { makeStanding } from './standing.js';
+import { makeShots } from './shots.js';
+import { makeHud } from './hud.js';
+import { makeBeacon } from './whereto.js';
+import { makeHelp, wireNoise, LEVELS } from './crew.js';
+import { castFor } from './cast.js';
+import { lotToWorld } from '../gen/lot.js';
+import { makeMayhem } from '../mayhem/index.js';
+import { makeWrap } from './wrap.js';
+import { makeGates } from './gates.js';
+import { makePick } from './pick.js';
+import { E } from '../shared/press.js';
+import { startKit } from '../shared/kit.js';
+import { loadPhysics } from '../mayhem/world.js';
+import { makeCrash } from '../mayhem/crash.js';
+import { makeStreetKnocks } from '../mayhem/street.js';
+import { offWork } from '../mayhem/small.js';
+import { makeSpill } from '../mayhem/spill.js';
+import { makeToolView } from './toolview.js';
+import { makeDriveView } from './driveview.js';
+import { MACH } from '../fence/passes/drive.js';
+import { makePullRig } from './pullrig.js';
+import { makeHotWire } from './hotwire.js';
+import { makeTools } from './tools.js';
+import { levelsOf, STEPPED } from './toolrules.js';
+import '../mayhem/poses.js';                                                    // windmill and getting up: thrown off the pull, on every level
+
+const TUTS = ['Is that one meant to be over there?', 'My dog could line up posts better than that', 'Is it modern art?', 'Did you measure that, or just feel it?', 'I think that post wants to live next door', 'Good thing I am not paying for it'];
+const $ = (id) => document.getElementById(id), Q = new URLSearchParams(location.search), H = 1 / 60, clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+await new Promise((r) => setTimeout(r, 30));                                    // let the cover paint first
+const models = loadModels(['truck', 'trailer']);                                 // models/*.glb; one that will not come is drawn the old way
+
+const duo = Q.get('duo') && parent !== window && parent.PHLINK ? (await import('../duo/game.js')).makeDuo(Q.get('duo')) : null, guest = !!duo?.guest;          // two players: duo/
+
+// ── The town, and which address on its street this time. ?seed= the town, ?at= the address; neither: back to the street you were fencing ──
+// What fence they want: not too like the last three you built. Two players: the town and the address decide, so both get the same one.
+// ── Career (play/careerplay.js): ?career=1, or the Career button on the first card. One player for now. A day at the shop, its board of calls ──
+const CAREER = !duo && Q.get('career') === '1' ? await import('./careerplay.js') : null, CB = CAREER ? CAREER.boot() : null;
+const want = ask(), lastThree = () => { if (duo) return null; try { const m = JSON.parse(localStorage.getItem('ph3d.projects') || '[]'); return Array.isArray(m) ? m.filter((q) => q && typeof q === 'object') : []; } catch { return []; } }, memory = lastThree();
+let seed = CB ? CB.seed : Q.get('seed') ? Number(Q.get('seed')) >>> 0 : lastTown()?.seed ?? newSeed() % 1000000, S = CB?.S || null, book = CB?.book || null, project = CB?.project || null;
+for (let i = 0, at = Q.get('at'); i < 60 && !project; i++, at = null) {
+  S = makeStreet(seed, at); book = townBook(seed, duo ? parent.PHLINK : null); const ok = (l) => { const J = projectAt(S, seed, l, want, memory); return J && (!want.shape || J.shape === want.shape); };
+  const open = (at && S.at === at) || duo ? S.sites : S.sites.filter((l) => book.done[l.key] === undefined), l = [S.customer, ...open].find((q) => open.includes(q) && ok(q));
+  if (!l) { seed++; continue; } if (l.shop && Q.get('at') !== l.key) { Q.set('seed', seed); Q.set('at', l.key); location.replace(`?${Q}`); await new Promise(() => {}); }      // the shop's pipe is longer: start over knowing that
+  if (l !== S.customer) S = makeStreet(seed, l.key); project = projectAt(S, seed, S.customer, want, memory);
+}
+if (!CB) { Q.set('seed', seed); Q.set('at', S.at); history.replaceState(null, '', `?${Q}`); dressProject(S, project); }      // Career dresses every call on the board before the town is drawn
+let job = jobSeed(S, seed); const up = Object.entries(book.done).filter(([k]) => k !== S.at).map(([k, t]) => [k, unpack(t)]).filter(([, f]) => f); for (const [k, f] of up) fenceUp(S, k, f);      // the ones already built stay up
+
+const phone = matchMedia('(pointer: coarse)').matches, set = { high: Q.get('gfx') ? Q.get('gfx') !== 'low' : !phone };
+// The canvas has no see-through channel, so the page behind never shows in soft leaf edges (white sparkle along the far skyline). three always asks for one, so the context is made here.
+const view3d = document.createElement('canvas'), ctx3d = view3d.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' });
+const gl = new THREE.WebGLRenderer({ canvas: view3d, context: ctx3d, antialias: true, powerPreference: 'high-performance', reversedDepthBuffer: true }); $('view').append(gl.domElement); gl.domElement.tabIndex = 0;
+// With no see-through channel a canvas nothing has drawn on yet is black: keep it hidden until the first frame, so the loading screen stays sky blue.
+view3d.style.visibility = 'hidden';
+gl.toneMapping = THREE.AgXToneMapping; gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFShadowMap; gl.info.autoReset = false;
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(58, 1, 0.3, 16000), sky = new Sky(scene, S); sky.setHour(15, gl);
+
+// ── Everything that moves gets the street's haze and cloud shade ──
+dress(mats.cloth, { light: 'outgoingLight += diffuseColor.rgb * 0.17;' }); for (const k of ['paint', 'metal', 'glass', 'wire', ...FINISH]) dress(mats[k], k === 'gold' ? { light: 'outgoingLight += diffuseColor.rgb * 0.2;' } : undefined);
+const town = new World(scene, S, { birds: false }), place = makePlace(S), world = makeCollider(S.solids, place.y), { surface } = place;
+await models;
+clearBehind(S, world); const home = CB ? CAREER.parkAt(CB, world) : null, truck = makeTruck({ ...(home || S.truck), world, surface }), auger = makeAuger({ x: 0, z: 0, world, surface }); let C = S.customer; const hx = (home ? CB.shop : C).side > 0 ? Math.PI : 0, SH = CB ? CB.shop : C.shop ? C : null;      // Career: the morning starts at the shop
+// the shop keeps a skid steer with forks on its apron, nose to the drive
+const loader = SH ? (() => { const hs = SH.house, [x, z] = lotToWorld(SH, hs.x0 + 29, -11), [fx, fz] = lotToWorld(SH, hs.x0 + 34, -11); return makeLoader({ x, z, heading: Math.atan2(-(fx - x), -(fz - z)), world, surface }); })() : null, ex = SH ? (() => { const hs = SH.house, [x, z] = lotToWorld(SH, hs.x0 + 19.5, -13), [fx, fz] = lotToWorld(SH, hs.x0 + 19.5, -8); return makeExcavator({ x, z, heading: Math.atan2(-(fx - x), -(fz - z)), world, surface }); })() : null, rigs = [truck, auger, loader, ex].filter(Boolean);
+const person = makePerson(duo ? duo.look : { seed: 7, role: 'foreman' }), beside = guest ? [5, -5, 8, -8].find((d) => world.free(S.truck.x + C.side * 3 + d, C.side * 25.5, 1.2)) ?? 3 : 0, me = makePlayer({ x: (home || S.truck).x + (home ? CB.shop : C).side * 3 + beside, z: (home ? CB.shop : C).side * 25.5, heading: hx, world, surface, person, machines: rigs });
+let yard = makeYard({ S, world, me, auger, loader, ex, seed: job, duo, project, keep: !!CB }), { build, fence } = yard; const haul = makeHaul({ S, truck, auger, loader, ex, world, surface, yard, me, scene, duo, career: !!CB, route: CB || duo?.guest || Q.get('drive') === '0' ? null : planRoute(S, world, job) }), { trailer } = haul;
+scene.add(truck.obj, trailer.obj, auger.obj, person.obj); if (loader) scene.add(loader.obj); if (ex) scene.add(ex.obj);
+const sun = () => { SUN.uSunDir.value.copy(U.uSunDir.value); SUN.uSunCol.value.copy(U.uSunCol.value); }; sun();
+let steel = createFenceView({ scene, renderer: gl, fence, ground: yard.ground, dress, seed: job }); const standing = makeStanding({ list: up.map(([, f]) => f), scene, gl, env: steel.envMap, dress });
+const dust = makeFx({ scene, place, fence, build, soil: (x, z) => SOILS[yard.ground.soilAt(x, z)]?.dirt, machines: rigs, others: () => duo?.others }), fx = createFx({ scene, air: dust });      // everything in the air (view/fx.js); fence/fx.js throws its bits through it
+const marks = makeMarks({ scene, S, place, surface, yard, fence, machines: rigs, trailer, me, pal: () => duo?.body, air: dust, mine: guest ? 1 : 0 });      // ruts, boot prints, drag marks (view/marks.js); marks.feet is the lawn rutted
+const CROWN = { maple: [38, 14.5, 14], oak: [42, 18, 13], birch: [36, 8.5, 13.5], small: [17, 7.6, 5.6] };          // height and half sizes of the leaves, as in view/leaves.js
+/** The first look: straight ahead, or turned just enough that no pole, trunk or fir stands in front of the camera. */
+function opening() {
+  const p = me.state; for (const o of [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.3, -1.3]) { let ok = true; for (let d = 3; d < 19 && ok; d += 1) { const x = p.x + Math.sin(hx + o) * d, z = p.z + Math.cos(hx + o) * d; ok = world.free(x, z, 1.5) && !S.trees.some((t) => !CROWN[t.kind] && Math.hypot(t.x - x, t.z - z) < (t.kind === 'cedar' ? 4.5 : 10.5) * (t.s || 1)); } if (ok) return hx + o; } return hx;
+}
+const input = createInput(gl.domElement, { host: $('view') }); let shots = null; const view = makeCamera(cam, { world, see: SEE, yaw: opening(), poles: S.poles, trees: S.trees, crowns: S.trees.filter((t) => CROWN[t.kind]).map((t) => { const [h, rx, ry] = CROWN[t.kind], s = t.s || 1; return { x: t.x, z: t.z, r: rx * s * 1.12, h: ry * s, y: (h - ry) * s }; }) }), bot = Q.get('bot') ? makeBot(Q.get('bot'), seed + 3) : null;
+on('bump', (d) => !d.far && d.who !== 'car' && view.shake(0.12 + d.q * 0.68));
+const sound = createSound(), wake = () => sound.unlock(); addEventListener('keydown', wake); addEventListener('pointerdown', wake); addEventListener('touchend', wake);
+const life = makeLife({ street: S, seed, player: me.state, truck, sound, dress, low: !set.high, hidden }); life.set({ time: 15, fence }); scene.add(life.obj);
+const crash = life.crash = makeCrash({ S, world, town, life, sound, me, machines: rigs, seed, guest, trailer, roomFor: offWork(fence, yard.lay.spots) }), spill = makeSpill({ scene, y: place.y, seed });
+let help = makeHelp({ S, yard, world, truck, auger, seed: job }); scene.add(...help.crew.map((c) => c.person.obj)); marks.crew(help.crew); wireNoise(sound); shots = makeShots({ cam, view, world, build, me, folk: () => [me.state, ...help.crew.map((c) => c.state || c.st).filter(Boolean)] });
+const toolview = makeToolView({ scene, me: { get state() { return me.state; }, person }, duo, crew: () => help.crew, place }); dust.tip = toolview.tip; const driveview = makeDriveView({ scene, me: { get state() { return me.state; }, person }, duo, air: dust, place, world, soil: (x, z) => SOILS[yard.ground.soilAt(x, z)]?.dirt });      // the tools at work (play/toolview.js)
+const pullrig = makePullRig({ scene, world, place, folk: () => [me.state, duo?.body?.state, ...help.crew.map((c) => c.state || c.st), life.state.dog?.d, ...(life.state.herd?.cows || [])].filter((o) => o && o.x !== undefined).map((o) => [o.x, o.z]) }), hotwire = makeHotWire({ me, emit, free: () => you.mode === 'free' && !yard.working, drop: () => kit.drop() });      // what stretches the page wire, and what a live wire does (farm fence)
+const hud = makeHud({ S, yard, me, auger, truck, input, cam, phone, duo }); hud.haul = haul.hint; hud.haulRows = haul.rows; haul.say = hud.say; haul.look = (h) => { view.yaw = h; view.snap(); }; if (haul.drive.on) haul.look(truck.state.heading);
+const beacon = makeBeacon({ scene, y: place.y }); hud.beacon = (m) => beacon.set(m);
+on('digNote', (d) => !d.far && hud.say(d.text, 3.2)); let tuts = 0;
+on('crooked', (d) => { if (tuts++ % 2 === 0 || d.q < 0.2) hud.say(`Neighbour: "${TUTS[(tuts + seed) % TUTS.length]}"`, 4); });
+duo?.wire({ S, me, truck, auger, loader, ex, yard, build, fence, life, help, world, place, scene, hud, view, cam, haul });
+
+sound.onmute = (m) => hud.say(m ? 'Sound off' : 'Sound on', 1.5);
+
+// ── How much of it falls over ──
+let wrap = null, mh = await makeMayhem({ level: 0 }), you = mh.you(me), how = LEVELS.find((l) => l.id === (Q.get('mayhem') || localStorage.getItem('ph3d.mayhem'))) || LEVELS[1]; help.crew.forEach((c) => mh.crew(c));
+const knocks = life.knocks = makeStreetKnocks({ life: life.state, crash, me, machines: rigs, trailer, crew: () => help.crew, mh: () => mh, duo, guest, level: () => (playing ? how.level : 0), fine: (n) => { build.money -= n; }, say: (s) => hud.say(s, 2.2) });      // things and people you can hit (mayhem/knock.js)
+let tear = makeTear({ scene, gl, fence, dress, env: steel.envMap, seed: job, me, trailer, world, mh: () => mh, you: () => you, duo, build });      // tear out and replace: the old fence and its scrap (play/tear.js)
+async function stir() {
+  if (!how.level && !guest) { duo?.begin(mh, you, 0); return; } const near = 260, c = C, cast = castFor(job, how.level, yard.room.tight), bounds = [c.x - near, -near, c.x + near, near].map(Math.round), openHoles = () => [...fence.posts.filter((p) => p.state === 'hole' && p.hole?.open).map((p) => ({ id: p.id, x: p.x, z: p.z, r: p.terminal ? 0.55 : 0.45, depth: p.hole.depth || 3, wet: p.fill > 0.1 || p.ground?.soil === 'wet' })), ...fence.strays.flatMap((h, i) => (h.depth > 1.5 && (h.open || h.part) ? [{ id: 1000 + i, x: h.x, z: h.z, r: 0.45, depth: h.depth, wet: h.soil === 'wet' }] : []))], m = await makeMayhem({ level: how.level, scene, world, solids: S.solids.filter((s) => s.x > bounds[0] && s.x < bounds[2] && s.z > bounds[1] && s.z < bounds[3]), ground: place.y, tilt: false, bounds, machines: [...rigs, trailer], seed, dust, remote: duo?.mirror || null, holes: openHoles, yard: { inside: yard.room.mid, tight: yard.room.tight, cast: cast.trouble, boxes: yard.lay.spots, street: () => lotToWorld(C, (Math.random() < 0.5 ? -1 : 1) * (25 + Math.random() * 50), 30), path: (ax, az, bx, bz) => life.T?.nav.path(ax, az, bx, bz, 'dog') || null, pay: (n, x, z) => { build.money += n; emit('money', { amount: n, x, y: 3, z }); }, fine: (n) => { build.money -= n; }, pour: (x, z, who) => haul.load?.barrow(x, z, who) || 0, inBox: (x, z) => !!haul.load?.inBox(x, z), dock: yard.dock, tap: help.tap, roam: help.roam, fence, dog: life.dog, dogObj: life.dogObj, pile: help.pile, side: () => build.pass?.side?.i ?? Math.max(0, fence.sides.findIndex((s) => s.posts.some((i) => fence.posts[i].state !== 'set'))), going: () => yard.clock > 0 && build.progress < 0.93 && fence.posts.some((p) => p.state !== 'mark' && p.state !== 'stake'), done: () => build.done } });
+  you = m.you(me); if (cast.third) scene.add(help.third().person.obj); (guest ? duo.mirror.crew() : help.crew).forEach((q, i) => m.crew(q, `crew${i + 1}`)); if (!guest) help.scatter(m, how.level === 1, cast.clutter); duo?.begin(m, you, how.level); wrap?.dispose(); wrap = !how.level ? null : makeWrap({ scene, fence, mh: m, world, tap: help.tap, load: () => haul.load, me, you: () => you, fine: (n) => { build.money -= n; }, seed, full: how.level === 1 }); m.draw(1 / 60, 1); await gl.compileAsync(scene, cam); mh = m;
+}
+const onWall = (side) => { for (const r of side.runs.map((k) => fence.runs[k])) { const k = r.s0 + r.len / 2; r.phys = mh.wall({ x: side.ax + side.ux * k, z: side.az + side.uz * k, hx: r.len / 2, hz: 0.15, rot: -Math.atan2(side.uz, side.ux), top: 5 }); } }; const offWall = (r) => { if (r.phys) mh.unwall?.(r.phys); r.phys = null; }; yard.onWall = onWall; yard.offWall = offWall;
+hud.onIntro = (row) => { for (const l of LEVELS) { const b = document.createElement('button'); b.className = 'pick'; b.innerHTML = `${l.name}<small>${l.note}</small>`; b.onclick = () => { how = l; if (duo) parent.PHLINK.yard.level = l.id; localStorage.setItem('ph3d.mayhem', l.id); for (const q of row.children) q.classList.toggle('on', q === b); }; b.classList.toggle('on', l === how); row.append(b); } };
+const atFeet = (K) => (!how.level || !mh.prompt ? '' : wrap?.hint(K) || mh.prompt(you, K)), plain = (k, w) => w;      // a gate comes after whatever is at your feet
+let gates = makeGates({ fence, me, yard, redo: (r) => yard.redo(r), can: () => !duo || !build.done }); build.auto = !!bot || Q.get('auto') === '1';      // a page that plays itself starts its own work
+let temp = makeTemp({ fence, yard, haul, trailer: haul.trailer, mh: () => mh, level: () => how.level, me, duo, seed: job });      // temp fence panels: the trailer load and the wind (play/temp.js)
+const tryLevels = Q.get('levels'), levels = CB ? () => levelsOf(CB.co.tools) : /^[0-5]+$/.test(tryLevels || '') ? () => Object.fromEntries(STEPPED.map((id, i) => [id, +(tryLevels[i] ?? tryLevels.at(-1))])) : null;      // the company's tools. ?levels=5 or ?levels=012345 outside Career: to look at them (dev/levels-look.mjs)
+let kit = makeTools({ scene, me, yard, haul, truck, place, duo, loaded: CB ? () => CB.co.tools.loaded : null, levels, byHand: () => !!yard.byHand?.(), say: (s) => hud.say(s, 3) }); hud.tools = (K) => kit.hint(K); hud.toolTouch = () => kit.touch(); haul.toolNear = () => !!kit.near();      // the big tools you fetch (play/tools.js)
+// What E will do is chosen in one place and said before you press it (play/pick.js)
+const RIDE = { truck: 'Drive the truck', loader: 'Drive the skid steer', auger: 'Get on the auger', ex: 'Get on the mini excavator' }, digsNow = () => !build.pass && !build.hands && build.plan?.kind === 'dig' && !build.cut?.has(build.plan.side.i);
+const doors = () => me.doors().map(({ m, d }) => { const k = m.kind, off = build.stop === m; const big = k === 'truck'; return { key: `in:${k}`, x: big ? d.x : m.state.x, z: big ? d.z : m.state.z, y: big ? 6 : 5, r: big ? 1 : 4, w: off ? -3 : k !== 'truck' && digsNow() ? 0 : 1, say: off ? `Get on the ${m.name || 'auger'} and move it off the fence line` : RIDE[k] || `Get on the ${m.name || k}`, obj: m.obj, soft: true }; });
+const pick = makePick({ scene, cam, me, y: place.y, free: () => { const s = me.state; if (playing && build.done && !shots.glided && !me.on && !build.auto) return 'hush'; return playing && !build.auto && !me.on && !me.hopping && s.mode === 'walk' && !s.busy && !s.carry && !yard.working && you.mode === 'free' && !you.barrow && !you.pair; }, sources: () => [yard.choices?.(), kit.choices(), gates.choices(), haul.choices(), wrap?.choices(), how.level ? mh.offers?.(you) : null, doors()] });
+hud.picking = () => (E.on ? pick : null);
+hud.gate = () => (atFeet(plain) || !gates.near() ? '' : gates.fix ? 'fix' : 'gate');
+hud.hands = (K) => {                                                             // what E / Space do when there's something at your feet or you're in a hole
+  return atFeet(K) || gates.hint(K);
+};
+on('concreteWarn', (d) => { if (d.who === 'you') hud.say('Concrete is starting to set!', 3.2); });
+on('concreteSet', (d) => { if (!d.who || d.who === 'you') hud.say('Concrete set solid! Press Space to chip it out', 4); });
+// trouble: a few words, gone in a moment. What to press shows at the bottom once you're close, and the red arrow says where
+let ghSaid = -99; const trouble = (t, where = true) => { hud.say(t, 2.2); if (where) hud.trouble(7); };
+// a cow of the farm fence Project (life/herd.js). COW_TIP: dollars for walking one home, a guess
+const COW_TIP = 15;
+on('cowOut', () => hud.say('A cow got out. Walk behind it and it goes home', 5)); on('cowStuck', () => hud.say('A cow is behind the new fence. Open the gate and walk it out', 5)); on('cowHome', (d) => { if (!guest && !build.done) build.money += COW_TIP; hud.say(`${d.who === 'you' ? 'You walked the cow home' : 'The cow is home'}. The farmer adds $${COW_TIP}`, 3); }); life.set({ herdHold: () => !playing || !fence.spec.farm });
+on('ghPop', () => { if (time - ghSaid > 70) { ghSaid = time; trouble('Groundhog!'); } });
+on('sprinklerOn', () => trouble('Sprinkler! Shut the tap'));
+on('gloveSteal', (d) => (d.who === 'you' ? trouble('Hey! My glove!') : hud.say('Dog stole a glove', 2)));
+on('gloveBack', (d) => { if (d.who === 'you') hud.say(d.bored ? 'He dropped your glove' : d.traded ? 'Good trade' : 'Got it back!', 2); });
+on('gooseHit', (d) => { if (d.who === 'you') hud.say('Goosed!', 1.6); });
+on('ghOut', (d) => { if (d.who === 'you') hud.say(d.bonk ? 'Right on the head!' : 'Evicted!', 1.8); });
+hud.troubleAt = () => mh.troubles?.mark(you) || null; if (yard.dock) yard.dock.traffic = (x, z, r) => life.state.cars.cars.some((k) => k.mode !== 'away' && k.mode !== 'parked' && !k.gone && Math.hypot(k.x - x, k.z - z) < r); life.set({ movers: () => { const d = mh?.troubles?.state.dv; return d?.active ? [{ x: d.x, z: d.z, h: d.h, v: Math.abs(d.v), back: d.v < 0, W: 8.2, L: 24.5 }] : []; } }); hud.goose = () => !!mh.troubles?.shooHint(you); hud.hail = () => mh.troubles?.waveHint?.(you) || null;
+hud.extra = () => { const n = mh.count; const rows = [...knocks.rows(), ['Knocked down', n.knocks], ['Fell in a hole', n.holes], ['Concrete spilled', n.spills], ['Carries tipped', n.tips], ['Groundhogs plugged', n.groundhogs], ['Sprinklers shut off', n.taps], ['Gloves rescued', n.gloves], ['Goose attacks', n.gooseHits], ['Gnomes on the bill', n.gnomes ? `${n.gnomes}, -$${n.gnomes * 10}` : 0], ['Cans sent flying', n.cans], ['Wound round the auger', n.wraps]].filter((r) => r[1]); if (n.longest.ft > 8) rows.push(['Longest flight', `${Math.round(n.longest.ft)} ft`]); return rows.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join(''); };
+
+// ── Light: mid afternoon when you pull up, low sun when the last tie goes on ──
+let hour = 15, lit = -9;
+function daylight(dt) {
+  const want = CR ? CR.hour() : build.done ? 18.9 : 15 + build.progress * 3.2; hour += (want - hour) * Math.min(1, dt * (CR ? 2 : 0.5)); sky.setHour(hour, gl); sun(); life.set({ time: hour });
+  if (Math.abs(hour - lit) > 0.7) { lit = hour; const w = clamp((hour - 16) / 3), m = (a, b) => '#' + new THREE.Color(a).lerp(new THREE.Color(b), w).getHexString(), d = U.uSunDir.value; setSky(gl, { top: m('#5b8fc9', '#6a7fb0'), horizon: m('#f4e6cc', '#ffbf85'), ground: m('#6d7a48', '#5c5639'), sun: m('#fff1d0', '#ffb870'), sunDir: [d.x, d.y, d.z], strength: 0.75 }); steel.relight(gl, w); standing.relight(steel.steel.envMap); }
+}
+function size() { const w = innerWidth, h = innerHeight; gl.setPixelRatio(Math.min(devicePixelRatio || 1, set.high ? 1.5 : devicePixelRatio > 1 ? 1 : 0.75)); gl.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); cam.userData.h = gl.domElement.height; dust.size(gl.domElement.height, cam.fov); }
+function quality() { sky.shadows(set.high ? 2048 : 1024, set.high ? 330 : 150); town.quality(set.high); dust.low(!set.high); size(); }
+addEventListener('resize', size); quality();
+
+// ── The loop: game in fixed steps, picture as often as the screen wants ──
+let acc = 0, last = 0, time = 0, playing = false, finished = 0, kicked = 0;
+// The camera on a machine (actors/machineview.js): how close the work is, and the machine with the post pounder, which is not one of the rigs
+const onMast = { kind: 'mast', state: { speed: 0 }, get obj() { return driveview.mast.machine.obj; }, tip() { const o = this.obj, h = o.rotation.y, r = MACH[fence.rig.kind].reach; return { x: o.position.x - Math.sin(h) * r, y: 1, z: o.position.z - Math.cos(h) * r }; } };
+view.rig = () => (me.state.pose === 'ride' && me.state.mode === 'walk' && fence.rig && driveview.mast.machine ? onMast : null);
+view.task = () => { const P = yard.working ? build.pass : null, near = (a, b) => 1 - clamp((P.near - a) / (b - a)); if (P?.kind === 'drivem') return P.phase === 'walk' ? { work: near(5, 11) } : { work: 1, busy: true }; if (P?.kind === 'dig' && me.on) return P.phase === 'drive' ? { work: P.post ? near(6, 13) : 0 } : { work: 1, busy: true }; return { busy: me.on?.bit?.depth > 0.05 }; };
+const toldView = new Set(); let seatT = 0;
+/** How to move the camera, once for the machines and once for the mini excavator. */
+function tellView(dt) {
+  const m = view.rig() || (me.on !== truck && me.on); if (!m || bot) { seatT = 0; return; } const k = m.boom ? 'boom' : 'plain', dv = input.device, L = dv === 'pad' ? 'right stick' : 'mouse'; seatT += dt; if (toldView.has(k) || seatT < 1 || hud.saying) return; toldView.add(k);
+  hud.say(dv === 'touch' ? (m.boom ? 'Drag on the right to swing the boom, up and down reaches. While it digs, that looks around' : 'Drag on the right to look around') : m.boom ? `The ${L} swings the boom, up and down reaches. ${dv === 'pad' ? 'Press it in' : 'Hold C'} to look around` : `Use the ${L} to look around. It comes back when you drive off`, 6);
+}
+/** How the work in hand wants to be looked at. The camera stays the one that follows you (actors/camera.js): this only leans it. */
+const shotOf = (P) => { const c = P.cam?.(), L = P.lane; if (!c || c.pos) return { dist: 12, height: 6.5, yaw: L ? -0.4 * L.st : 0, look: null, k: 2.4, line: L ? Math.atan2(-L.ux, -L.uz) : undefined }; c.line = L && !me.on ? Math.atan2(-L.ux, -L.uz) : undefined; return c; };
+const carBox = new Map();                                                       // the neighbours' cars are solid, wherever they are now
+function cars() {
+  const p = me.state, q = duo?.body?.state; for (const c of life.state.cars.cars) { let b = carBox.get(c); const near = c.mode !== 'away' && !c.gone && Math.min(Math.hypot(c.x - p.x, c.z - p.z), q ? Math.hypot(c.x - q.x, c.z - q.z) : 999) < 90; if (b) { world.remove(b); if (!near) { carBox.delete(c); continue; } } else if (near) carBox.set(c, b = { hx: c.W / 2, hz: c.L / 2, top: 5, tag: 'traffic' }); else continue; b.x = c.x; b.z = c.z; b.rot = c.h; crash.box(b, c); world.add(b); }
+  for (const [c, b] of carBox) if (!life.state.cars.cars.includes(c)) { world.remove(b); carBox.delete(c); }
+}
+function step() {
+  // i.yaw is which way the picture faces: a push on a post follows it. (This note sat mid-line from 499c0fa to 2026-12-21 and hid the rest of the line: the game stepped before Start and passing cars were not solid.)
+  const i = input.step(H); i.yaw = bot ? undefined : Math.atan2(cam.matrixWorld.elements[8], cam.matrixWorld.elements[10]); duo?.pre(H); if (!playing) return; cars();
+  if (bot && build.pass && yard.working) { const b = bot(H, build, me.state); i.mx = b.mx; i.my = b.my; i.act.pressed = b.act && !i.act.down; i.act.down = b.act; if (b.alt !== undefined) { i.alt.pressed = b.alt && !i.alt.down; i.alt.down = b.alt; } }
+  pick.step(i, i.yaw); { const bad = yard.working && !me.on && you.mode === 'free' ? mh.troubles?.mark(you) : null; pick.note = bad && Math.hypot(bad[0] - me.state.x, bad[2] - me.state.z) < 10 ? { x: bad[0], y: bad[1], z: bad[2], say: 'Step off the work first. It waits for you' } : null; }
+  wrap?.step(i); haul.step(i); yard.step(H, i); temp?.step(); kit.step(i); if (E.on || !atFeet(plain)) gates.step(i); kit.last(i, !!atFeet(plain)); haul.after(); help.update(); if (!guest) help.slip(H, mh, cam, how.level); mh.busy = yard.working && !build.pass?.free; mh.step(H, i, view.yaw); crash.level = how.level; crash.step(H, mh, duo, Math.hypot(i.mx, i.my) > 0.3); knocks.step(H); duo?.post(H);
+  if (i.honk.pressed && !me.on) emit('horn', { who: 'player', x: me.state.x, y: 5, z: me.state.z }); CR?.step(H, i); hotwire.step(H, i, fence, build);
+}
+function frame(real) {
+  const dt = mh.warp(real);
+  acc = Math.min(acc + dt, 0.1); while (acc >= H - 1e-7) { step(); acc -= H; } const a = clamp(acc / H); time += dt; U.uTime.value += dt;
+  driveview.aim({ fence, pass: yard.working ? build.pass : null, others: duo?.others }); toolview.aim({ fence, pass: build.pass, others: duo?.others, grip: steel.grip }); const kick = mh.draw(dt, a); if (kick) view.shake(kick); const L = mh.lens(real, view.yaw, cam.aspect), look = input.takeLook(); if (me.on?.boom && !input.eye && !(me.on.bit.depth > 0.05)) look.x = look.y = 0; look.hand = !!(look.x || look.y); tellView(real); view.zoom = L.zoom; look.x += L.x; look.y += L.y; if (build.done) finished += dt;
+  const framed = yard.working && !!build.pass && !build.pass.free && !build.going && (!duo || you.mode === 'free') && !me.on && !build.done; view.hint = framed ? shotOf(build.pass) : null; if (framed && build.kickNow > kicked + 0.04) view.shake(build.kickNow * 0.7); kicked = build.kickNow;
+  shots.update(dt, look, { pass: false, aim: yard.aim, finish: build.done && !shots.glided && finished > 0.2 });
+  crash.draw(); spill.update(dt); standing.update(cam); steel.update(dt, { player: me.state, pass: build.pass, others: duo?.others }); tear?.update(dt); duo?.draw(cam); kit.draw(dt); toolview.update(dt, { fence, pass: build.pass, others: duo?.others, strung: steel.strung }); driveview.update(dt, { fence, pass: yard.working ? build.pass : null, others: duo?.others }); pullrig.update(dt, fence); fx.update(dt, cam, build.pass); marks.update(dt); dust.update(dt); beacon.update(dt, me.state); daylight(dt); cam.updateMatrixWorld(); town.update(cam); life.listen((cam.position.x + me.state.x) / 2, (cam.position.z + me.state.z) / 2, Math.atan2(cam.matrixWorld.elements[8], cam.matrixWorld.elements[10])); life.update(dt, cam); pick.draw(dt, input.device === 'touch'); hud.update(dt, { playing, finished, glided: shots.glided });
+  gl.info.reset(); gl.render(scene, cam);
+}
+let raf = 0, n = 0, ft = 0, worst = 0, slow = 0;
+const loop = (now) => { raf = requestAnimationFrame(loop); const real = now - last, dt = Math.min(0.1, real / 1000 || 0.016); last = now; frame(dt); n++; ft += real; worst = Math.max(worst, real); if (ft > 500) { const r = gl.info.render; G.fps = n * 1000 / ft; slow = playing && set.high && !set.mine && G.fps < 40 ? slow + 1 : 0; if (slow > 11) { slow = 0; set.high = false; quality(); hud.say('Graphics set to low to keep it smooth. G sets it back', 5); } if (!$('stats').hidden) $('stats').textContent = `${G.fps.toFixed(0)} frames a second\n${worst.toFixed(0)} ms slowest\n${r.calls} draws, ${(r.triangles / 1000).toFixed(0)}k triangles`; n = ft = worst = 0; } };
+const go = () => { cancelAnimationFrame(raf); if (!document.hidden && !Q.has('still')) { last = performance.now(); raf = requestAnimationFrame(loop); } }; document.addEventListener('visibilitychange', go);
+
+const another = () => { closeTown(); Q.set('seed', newSeed() % 1000000); for (const k of ['go', 'at']) Q.delete(k); location.href = `?${Q}`; }; hud.another = duo ? () => duo.next() : another;
+hud.standing = Object.keys(book.done).length;
+/** The fence is finished: it goes in the town's book, and here is who is left on the street. */
+hud.street = () => { book.save(S.at, fence, build.money, project); const done = Object.keys(book.done); return { done: done.length, money: book.money, left: offers(S, seed, done, lastThree()) }; };
+hud.pick = (at) => { if (duo) return duo.next(at, seed); for (const k of ['shape', 'height', 'colour', 'weight', 'kind', 'style', 'stain', 'old', 'posts', 'gate', 'hot']) Q.delete(k); Q.set('at', at); Q.set('go', '1'); location.href = `?${Q}`; };
+addEventListener('keydown', (e) => { if (e.repeat || e.ctrlKey) return; if (e.code === 'KeyG') { set.high = !set.high; set.mine = true; quality(); hud.say(`Graphics: ${set.high ? 'high' : 'low'}`, 1.6); } else if (e.code === 'KeyF') $('stats').hidden = !$('stats').hidden; else if (CR && (e.code === 'KeyN' || e.code === 'KeyB')) CR.key(); else if (e.code === 'KeyN') { if (!hud.again()) hud.askNew(hud.another); } });
+$('stats').hidden = Q.get('stats') !== '1';
+const start = async () => {
+  gl.domElement.focus(); if (!bot) { try { gl.domElement.requestPointerLock()?.catch?.(() => {}); } catch { /* drag to look instead */ } }
+  fence.hard = how.level; haul.attach({ help, calm: !how.level, scene, level: how.level, you: () => you }); haul.toss = (v, up) => mh.toss?.(you, v, up); if (haul.load) haul.load.goose = hud.goose; try { await stir(); } catch (e) { console.warn('Knockdowns are off:', e); } playing = true; hud.start();
+};
+
+// ── Career: the next Project in the same page. The old fence stays standing; everything that belonged to its yard is put away ──
+async function switchTo(lot, J, R) {
+  const kept = build.done; if (kept) standing.keep(fence, steel); else steel.dispose(); tear?.dispose(); temp?.dispose(); gates.dispose?.(); wrap?.dispose(); wrap = null; yard.dispose?.();
+  for (const c of help.crew) c.person.obj.removeFromParent(); haul.load?.dispose(); haul.shed?.dispose?.(); haul.load = null; haul.shed = null; if (mh.dispose) mh.dispose(); mh = await makeMayhem({ level: 0 }); you = mh.you(me);
+  crash.makeRoom(() => false); CAREER.aim(S, lot, world); C = S.customer; project = J; job = jobSeed(S, seed);
+  yard = makeYard({ S, world, me, auger, loader, ex, seed: job, project: J, keep: true, digger: CR.digger(J) }); build = yard.build; fence = yard.fence;
+  haul.retarget(yard, R?.(S.truck)); steel = createFenceView({ scene, renderer: gl, fence, ground: yard.ground, dress, seed: job }); life.set({ fence });
+  help = makeHelp({ S, yard, world, truck, auger, seed: job }); scene.add(...help.crew.map((c) => c.person.obj)); help.crew.forEach((c) => mh.crew(c)); shots = makeShots({ cam, view, world, build, me, folk: () => [me.state, ...help.crew.map((c) => c.state || c.st).filter(Boolean)] });
+  kit.dispose(); kit = makeTools({ scene, me, yard, haul, truck, place, duo, loaded: CB ? () => CB.co.tools.loaded : null, levels, byHand: () => !!yard.byHand?.(), say: (s) => hud.say(s, 3) }); toolview.clear(); driveview.clear(); pullrig.clear(); dust.retarget({ fence, build }); marks.retarget({ yard, fence }); marks.crew(help.crew); crash.makeRoom(offWork(fence, yard.lay.spots)); knocks.reset();
+  hud.retarget(yard); tear = makeTear({ scene, gl, fence, dress, env: steel.envMap, seed: job, me, trailer, world, mh: () => mh, you: () => you, duo, build }); yard.onWall = onWall; yard.offWall = offWall; finished = 0; kicked = 0;
+  gates = makeGates({ fence, me, yard, redo: (r) => yard.redo(r), can: () => true }); build.auto = !!bot || Q.get('auto') === '1'; temp = makeTemp({ fence, yard, haul, trailer: haul.trailer, mh: () => mh, level: () => how.level, me, duo, seed: job });
+  if (playing) { fence.hard = how.level; haul.attach({ help, calm: !how.level, scene, level: how.level, you: () => you }); haul.toss = (v, up) => mh.toss?.(you, v, up); if (haul.load) haul.load.goose = hud.goose; try { await stir(); } catch (e) { console.warn('Knockdowns are off:', e); } }
+  steel.relight(gl, clamp((hour - 16) / 3)); lit = -9; return kept;
+}
+const CR = CAREER ? CAREER.makeCareer({ boot: CB, gl, S, world, scene, truck, auger, loader, ex, me, haul, hud, view, input, life, get kit() { return kit; }, get yard() { return yard; }, get build() { return build; }, get fence() { return fence; }, get how() { return how; }, get playing() { return playing; }, get mh() { return mh; }, switchTo, bot }) : null;
+const G = window.PH = { driveview, pullrig, hotwire, get tools() { return kit; }, get temp() { return temp; }, get gates() { return gates; }, duo, book, standing, THREE, S, scene, cam, gl, me, truck, auger, loader, ex, trailer, haul, get yard() { return yard; }, get build() { return build; }, get fence() { return fence; }, view, get shots() { return shots; }, input, world, town, sky, hud, life, sound, get help() { return help; }, crash, knocks, spill, beacon, dust, marks, get steel() { return steel; }, toolview, get tear() { return tear; }, get career() { return CR; }, get wrap() { return wrap; }, get mh() { return mh; }, get you() { return you; }, pick, frame, step, set, fps: 0, start, another, get hour() { return hour; },
+  key(code, down = true) { dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, key: code, bubbles: true })); },
+  run(sec, keys = [], each = null) { for (const k of keys) G.key(k); for (let i = 0; i < sec * 60; i++) { frame(H); if (each?.(i / 60)) break; } for (const k of keys) G.key(k, false); } };
+await gl.compileAsync(scene, cam); frame(1 / 60); frame(1 / 60); view3d.style.visibility = ''; go(); setTimeout(startKit, 60);      // the kit comes in behind the start card (shared/kit.js)
+  if (how.level && !guest) setTimeout(loadPhysics, 600);
+if (duo) {
+  const mate = () => { const e = document.querySelector('.mate'); if (e) e.textContent = duo.mateReady ? `${duo.pal.name} is here and ready.` : `${duo.pal.name} is still loading. You can start now, they will drop in.`; }; duo.onMate = mate;
+  duo.onGo = async (level, at) => { how = LEVELS.find((l) => l.id === level) || LEVELS[1]; if (at) me.jump(...at); duo.restore(); hud.hideCard(); await start(); if (!input.locked) hud.say('Click the picture to look around with the mouse', 5); };
+  duo.whileHidden((dt) => { acc = Math.min(acc + dt, 0.5); while (acc >= H - 1e-7) { step(); acc -= H; } life.state.update(dt); }); if (guest) hud.wait(duo.pal.name); else hud.intro(start); duo.ready(); mate();
+} else if (CR) CR.intro(start); else if (Q.get('go') === '1') { hud.hideCard(); start().then(() => { if (!input.locked && !bot) hud.say('Click the picture to look around with the mouse', 5); }); } else hud.intro(start);

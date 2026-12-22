@@ -1,0 +1,105 @@
+// actors/player.js — you. Walks, runs, gets in and out of machines, and keeps beside a line when a pass asks.
+//
+//   const me = makePlayer({ x, z, heading, world, surface, person, machines: [truck, auger] });
+//   me.step(dt, input.state, camera.yaw)   fixed step (it steps the machines too)
+//   me.draw(dt, alpha)                     once per drawn frame (it draws the machines too)
+// me.state is the agreed player: { x, z, heading, speed, mode, pose, carry, path, facing }, plus
+//   near: 'truck' | 'auger' | null   what E would get into      busy: getting in or out      slow: 0..1, a pass can hold him back
+//   along: ft along the path.
+// path = { ax, az, bx, bz, side, max, auto }: side is feet to the right of a to b. forward/back moves along it, up to max.
+//   auto: he walks it by himself. facing: -1 makes him face the other way.
+// A pass may set state.mode itself; he hops on or off to match.
+import { emit } from '../shared/bus.js';
+import { E as EP, mine as myE } from '../shared/press.js';
+import { stool } from './poses.js';
+
+const { sin, cos, abs, min, max, hypot, PI, exp } = Math;
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v, near = (v, to, s) => v < to ? min(to, v + s) : max(to, v - s), lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => Math.atan2(sin(a), cos(a)), smooth = (t) => t * t * (3 - 2 * t);
+export const WALK = 8.2, RUN = 16.5, BODY = 0.85;
+const LOAD = { posts: 0.8, mesh: 0.72, bag: 0.82, rail: 0.85, sticks: 0.85, post: 0.92, teepost: 0.95, roundpost: 0.88, barrow: 0.88, mixbarrow: 0.88, bandsaw: 0.96, winch: 0.94, pounder: 0.88, gate: 0.45, pair: 0.88, pairPipe: 0.88, pairGate: 0.88 };
+const CARRIED = { mixbarrow: 'barrow', clamshell: 'carry', bandsaw: 'carry', winch: 'carry', pounder: 'carry' };      // a big tool in hand between two pieces of work (play/tools.js)
+const AUTO = new Set(['idle', 'walk', 'run', 'carry', null, undefined]);
+
+export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = () => 'grass', person, machines = [] } = {}) {
+  const st = { x, z, heading, speed: 0, mode: 'walk', pose: 'idle', carry: null, path: null, facing: 0, near: null, busy: false, slow: 1, along: 0, vx: 0, vz: 0 };
+  const prev = { x, z, heading }, find = (k) => machines.find((m) => m.kind === k) || null;
+  let on = null, hop = null, spinV = 0;                                         // on: the machine he is in. hop: getting in or out
+  person.obj.rotation.order = 'YXZ';
+  person.onStep = (side, sx, sz, v) => { if (!on) emit('step', { surface: surface(sx, sz), x: sx, y: 0, z: sz, q: clamp(v / 16, 0.1, 1), side }); };
+
+  // ── On foot ──
+  function walk(dt, input, yaw) {
+    const load = LOAD[st.carry || st.prop] ?? 1, s = sin(yaw), c = cos(yaw), dx = -s * input.my + c * input.mx, dz = -c * input.my - s * input.mx, mag = min(1, hypot(dx, dz)), topV = (input.run ? lerp(WALK, RUN, 1) : WALK) * load * st.slow;
+    const want = mag > 0.05 ? Math.atan2(-dx, -dz) : null, off = want === null ? 0 : wrap(want - st.heading), v0 = hypot(st.vx, st.vz);
+    if (want !== null) {                                                        // turn: snappy at a walk, wider at a run
+      const quick = lerp(15, 8.5, clamp((v0 - 6) / 10, 0, 1)); spinV += (clamp(off * 13, -quick, quick) - spinV) * (1 - exp(-dt * 30)); st.heading = wrap(st.heading + spinV * dt);
+    } else spinV = near(spinV, 0, 60 * dt);
+    if (want !== null && spinV) st.heading = abs(off) < 0.01 ? want : st.heading;
+    const face = max(0.12, cos(off * 0.62) ** 2), tv = mag * topV * (abs(off) > 0.5 ? face : 1), tx = mag > 0.05 ? dx / hypot(dx, dz) * tv : 0, tz = mag > 0.05 ? dz / hypot(dx, dz) * tv : 0;
+    const ex = tx - st.vx, ez = tz - st.vz, e = hypot(ex, ez), a = (mag > 0.05 ? (st.vx * tx + st.vz * tz < 0 ? 78 : 46) : 52) * dt, k = e > a ? a / e : 1; st.vx += ex * k; st.vz += ez * k;
+    let nx = st.x + st.vx * dt, nz = st.z + st.vz * dt;
+    if (world) { const r = world.slide(nx, nz, BODY); if (r.hit) { nx = r.x; nz = r.z; const into = st.vx * r.nx + st.vz * r.nz; if (into < 0) { st.vx -= into * r.nx; st.vz -= into * r.nz; } } }
+    st.x = nx; st.z = nz; st.speed = hypot(st.x - prev.x, st.z - prev.z) / dt;
+  }
+  function follow(dt, input) {                                                  // beside the line
+    const p = st.path, L = hypot(p.bx - p.ax, p.bz - p.az) || 1, ux = (p.bx - p.ax) / L, uz = (p.bz - p.az) / L, rx = -uz, rz = ux, want = (p.auto ? 1 : input.my > 0 ? input.my : input.my * 0.6) * p.max * st.slow;
+    let s = (st.x - p.ax) * ux + (st.z - p.az) * uz, r = (st.x - p.ax) * rx + (st.z - p.az) * rz, v = st.vx * ux + st.vz * uz;
+    v = near(v, want, dt * (p.max === 0 ? 46 : abs(want) < abs(v) ? 30 : 26)); const s1 = clamp(s + v * dt, min(s, 0), max(s, L)); if (s1 - s !== v * dt) v = (s1 - s) / dt; s = s1;
+    const gap = p.side - r, go = clamp(gap * 5, -9, 9); r += clamp(go * dt, -abs(gap), abs(gap)); st.x = p.ax + ux * s + rx * r; st.z = p.az + uz * s + rz * r; st.vx = ux * v; st.vz = uz * v; st.speed = v; st.along = s;
+    const ahead = Math.atan2(-ux, -uz) + (st.facing < 0 ? PI : 0), wide = abs(gap) > 1.5 ? Math.atan2(-(ux * v + rx * go), -(uz * v + rz * go)) : ahead, d = wrap(wide - st.heading); st.heading = wrap(st.heading + clamp(d * min(1, dt * 11), -9 * dt, 9 * dt));
+  }
+
+  // ── In and out ──
+  /** Every machine whose door you are at, for play/pick.js. */
+  function doors() { const L = []; for (const m of machines) if (!m.taken) { let b = null, bd = m.reach; for (const d of m.doorsAt()) { const l = hypot(d.x - st.x, d.z - st.z); if (l < bd) { bd = l; b = d; } } if (b) L.push({ m, d: b, l: bd }); } return L; }
+  function nearest() { let best = null, bd = 99; for (const m of machines) if (!m.taken) for (const d of m.doorsAt()) { const l = hypot(d.x - st.x, d.z - st.z); if (l < m.reach && l < bd) { bd = l; best = { m, d }; } } return best; }
+  function getIn(m, d) { const l = hypot(d.x - st.x, d.z - st.z); hop = { m, d, dir: 1, t: 0, walk: clamp(l / 11, 0.02, 0.45), climb: m.kind === 'truck' ? 0.5 : 0.34, fx: st.x, fz: st.z, fh: st.heading }; st.busy = true; st.mode = m.kind; st.near = null; on = m; st.vx = st.vz = 0; if (m.kind === 'truck') emit('door', { x: d.x, y: 3, z: d.z, open: true }); }
+  function getOut(quick = false) {
+    const m = on; let d = m.doorsAt().find((q) => !world || world.free(q.x, q.z, BODY)) || null;
+    if (!d) { for (let i = 0; i < 24 && !d; i++) { const a = i / 24 * PI * 2, q = { side: 0, x: m.state.x + sin(a) * 12, z: m.state.z + cos(a) * 12 }; if (world.free(q.x, q.z, BODY)) d = q; } d ||= m.doorsAt()[0]; }
+    st.x = d.x; st.z = d.z; st.heading = m.state.heading + (m.kind === 'truck' ? -d.side * PI / 2 : 0); st.mode = 'walk'; st.speed = st.vx = st.vz = 0; if (quick) { on = null; hop = null; st.busy = false; prev.x = st.x; prev.z = st.z; prev.heading = st.heading; person.jump(st.x, st.z, st.heading); return; }
+    hop = { m, d, dir: -1, t: 0, walk: 0, climb: m.kind === 'truck' ? 0.46 : 0.32, fx: d.x, fz: d.z, fh: st.heading }; st.busy = true; if (m.kind === 'truck') emit('door', { x: d.x, y: 3, z: d.z, open: true });
+  }
+
+  /** The whole fixed step: him, whatever he is driving, and the parked ones. */
+  function step(dt, input, yaw = 0) {
+    prev.x = st.x; prev.z = st.z; prev.heading = st.heading; let drive = null;
+    const should = st.mode === 'walk' ? null : find(st.mode); if (should !== on && !(hop && hop.dir < 0)) { if (on) { if (!should && st.path) on.clear?.(st.path); getOut(!!should); } if (should) { on = should; hop = null; st.busy = false; } st.mode = should ? should.kind : 'walk'; } // a pass changed the mode
+    if (hop) {
+      hop.t += dt; const T = hop.walk + hop.climb; hop.m.door(hop.d.side, hop.t > hop.walk - 0.15 && hop.t < T - 0.06);
+      if (hop.t >= T) { if (hop.dir < 0) { on = null; } else emit(hop.m.kind === 'truck' ? 'door' : 'step', { surface: 'concrete', x: hop.d.x, y: 3, z: hop.d.z, open: false, q: 0.7 }); hop.m.door(hop.d.side, false); hop = null; st.busy = false; }
+    } else if (on) { if (input.use.pressed && !st.path && abs(on.state.speed) < 14) { if (on.bit?.depth > 0) later = 1.5; else if (abs(on.state.speed) < 2) getOut(); else leaving = true; } else if (later > 0) { later -= dt; if (!st.path && !(on.bit?.depth > 0)) { later = 0; getOut(); } } if (on) drive = input; }
+    else {
+      if (st.path) follow(dt, input); else walk(dt, input, yaw);
+      const n = st.path ? null : nearest(); st.near = n ? n.m.kind : null; if (n && input.use.pressed) { const c = EP.on ? doors().find((q) => myE('in:' + q.m.kind)) : n; if (c) getIn(c.m, c.d); }
+      if (st.pose === 'drive' || st.pose === 'operate') st.pose = 'idle';           // off the machine any way at all (E, hopped, knocked, walked out): never seated on foot
+      if (AUTO.has(st.pose) || (st.pose === 'barrow' && !st.carry)) st.pose = st.carry ? 'carry' : st.prop && CARRIED[st.prop] ? CARRIED[st.prop] : st.speed > 11 ? 'run' : st.speed > 0.6 ? 'walk' : 'idle';
+    }
+    if (leaving && on && !hop) { drive = { ...input, mx: input.mx, my: -Math.sign(on.state.speed) }; if (abs(on.state.speed) < 1.5) { leaving = false, later = 0; on.state.speed = 0; getOut(); drive = null; } } if (!on) leaving = false;   // pressing E while rolling brakes first
+    for (const m of machines) if (m.puppet && m !== on) m.puppet(dt); else m.update(dt, m === on && !hop ? drive : null, st);       // puppet: the other player has it
+    if (on && !(hop && hop.dir < 0)) { const m = on.state; st.x = m.x; st.z = m.z; st.heading = m.heading; st.speed = m.speed; st.along = m.along || 0; st.near = null; }
+  }
+  let leaving = false, later = 0;
+
+  // ── Picture ──
+  const P = person.obj.position, seatAt = P.clone(), seatQ = person.obj.quaternion.clone(), q0 = seatQ.clone(); let wasIn = false, lift = world?.y ? world.y(x, z) : 0;
+  function draw(dt, a = 1) {
+    for (const m of machines) m.draw(dt, a);
+    const O = person.obj;
+    if (on) {
+      on.obj.updateMatrixWorld(true); on.seat.getWorldPosition(seatAt); on.seat.getWorldQuaternion(seatQ); const s = on.state, act = { pose: on.pose, carry: 'none', steer: on.kind === 'truck' ? clamp(s.steer * 2.6, -1, 1) : s.steer, gas: s.gas || 0, shake: 0 };
+      if (hop) {
+        const t = hop.t + dt * a * 0, d = hop.d, h0 = on.state.heading, face = on.kind === 'truck' ? h0 - (d.side || -1) * -PI / 2 : h0; let k, hx, hz, hh;
+        if (t < hop.walk) { const u = t / hop.walk; hx = lerp(hop.fx, d.x, u); hz = lerp(hop.fz, d.z, u); hh = hop.fh + wrap(Math.atan2(-(d.x - hop.fx), -(d.z - hop.fz)) - hop.fh) * min(1, u * 2); k = 0; } else { k = smooth(clamp((t - hop.walk) / hop.climb, 0, 1)); if (hop.dir < 0) k = 1 - k; hx = d.x; hz = d.z; hh = face; }
+        P.set(lerp(hx, seatAt.x, k), lerp(world?.y ? world.y(hx, hz) : 0, seatAt.y, min(1, k * 1.25)) + sin(k * PI) * 0.25, lerp(hz, seatAt.z, k)); O.rotation.set(0, hh, 0); q0.copy(O.quaternion); O.quaternion.copy(q0).slerp(seatQ, k);
+        person.update(dt, k > 0.45 ? act : { pose: 'idle', carry: 'none' }); wasIn = true; return;
+      }
+      P.copy(seatAt); O.quaternion.copy(seatQ); person.update(dt, act); wasIn = true; return;
+    }
+    if (wasIn) { wasIn = false; person.jump(st.x, st.z, st.heading); prev.x = st.x; prev.z = st.z; prev.heading = st.heading; }
+    const px = lerp(prev.x, st.x, a), pz = lerp(prev.z, st.z, a), gy = world?.y ? world.y(px, pz) : 0; lift += (gy - lift) * min(1, dt * 14); P.set(px, lift + (st.fly || 0) + stool(st.pose), pz); O.rotation.set(st.tip || 0, prev.heading + wrap(st.heading - prev.heading) * a, 0);
+    person.update(dt, { pose: st.pose || 'idle', carry: st.carry || st.prop, speed: st.speed, steer: st.steer || 0, gas: st.gas || 0 });
+  }
+  return { state: st, step, draw, person, machines, doors, /** Out of the seat, now. */ eject() { if (on) getOut(true); later = 0; leaving = false; }, get on() { return on; }, get hopping() { return !!hop; },
+    jump(nx, nz, h = st.heading) { st.x = prev.x = nx; st.z = prev.z = nz; st.heading = prev.heading = h; st.vx = st.vz = st.speed = 0; person.jump(nx, nz, h); } };
+}
