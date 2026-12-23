@@ -31,7 +31,8 @@ function build(k) {
   else { const f = new THREE.Group(); for (const y of [0, 4]) { const m = new THREE.Mesh(G.bar, G.m); m.position.set(0, y, 0); f.add(m); } for (const z of [-2, 0, 2]) { const m = new THREE.Mesh(G.up, G.m); m.position.set(0, 2, z); f.add(m); } for (let z = -1.7; z < 2; z += 0.34) { const m = new THREE.Mesh(G.wire, G.w); m.position.set(0, 2, z); f.add(m); } f.position.set(0.15, 2.3, 0.75); f.rotation.set(0.1, PI / 2, 0); g.add(f); }      // across his back
   return g;
 }
-export function pileOn(person, kind, n) {
+export function pileOn(person, kind, n) {
+  if (kind === 'gate' && themeKey().startsWith('temp')) kind = null;      // a temp panel is twelve feet long: fence/tempview.js draws the real one in his arms
   if (kind && kind !== 'pipe' && kind !== 'gate' && themeKey() === 'farm') kind = null;      // farm fence: what he holds is all of it, only T-posts and the gate have more on top
   if (!person) return; const now = `${kitHere()} ${themeKey()}`; if (person.pilesAs !== now) { for (const k in person.piles) person.piles[k].removeFromParent(); person.piles = null; person.pilesAs = now; }      // the kit came in, or it is another kind of fence now
   const P = person.piles ||= {}; for (const k in P) if (k !== kind || !n) P[k].visible = false; if (!kind || !n) return;

@@ -11,7 +11,7 @@
 //   fplug    a tap on the ring plugs it in at the energizer, funplug pulls it out again (what a live one does to you: play/hotwire.js)
 //   gate     fence/passes/gate.js with a chain at the end of it
 // For the pretend players (fence/farmbots.js) every pass says P.mode: walk, hold (let go at 1), beat (tap on 0), fill, twist, roll, pull, none.
-import { clamp, lerp, near, ramp, wob, lane } from './common.js';
+import { clamp, lerp, near, ramp, wob, lane, pullTo, AWAY } from './common.js'; import { standOn } from '../route.js';
 import { beatQ, fallQ, beatBands, fallBands, row, note as say, LETGO } from '../grade.js';
 import { pullQ, pullWord, PULL } from './mesh.js';
 import { makeFling, flingOf } from './fling.js';
@@ -32,18 +32,23 @@ const PAY = { tip: 10, big: 34, brace: 24, rail: 14, spike: 5, twist: 26, tie: 5
 
 /** What every farm pass shares: walking up to things, standing at them, holding to lift. */
 function core(ctx, kind, side, more) {
-  const f = ctx.fence, P = { kind, side, progress: 0, done: false, phase: 'walk', mode: 'walk', t: 0, err: null, lift: 0, help: 0, near: 99, lane: lane(f, side), ...more }; let leg = null;
+  const f = ctx.fence, foot = !!ctx.foot?.(), P = { kind, side, progress: 0, done: false, phase: 'walk', mode: 'walk', t: 0, err: null, lift: 0, help: 0, near: 99, lane: lane(f, side), foot, walks: false, ...more }; let leg = null, grab = 9.5, best = 1e9, slid = 0, last = 0;
   /** Walk to (x, z). by himself when auto, else W. True when he is there. */
   P.walk = (player, x, z, auto = false, v = WORK.back) => {
-    const d = hypot(x - player.x, z - player.z); P.near = d; P.mode = 'walk'; player.mode = 'walk'; player.facing = 0;
+    const d = hypot(x - player.x, z - player.z); P.near = d; if (foot) {      // he goes there himself, and it takes hold of him for the last few feet
+      P.mode = 'walk'; player.mode = 'walk'; player.facing = 0; slid = d < grab ? slid + max(0, P.t - last) : 0; last = P.t;
+      if (d < NEAR || slid > 1.4) { player.path = { ax: player.x, az: player.z, bx: x, bz: z, side: 0, max: 0 }; P.walks = false; leg = null; grab = 4.6; best = 1e9; slid = 0; return true; }
+      if (d > grab) { leg = null; player.path = null; player.top = 14; P.walks = true; P.want = () => ({ x, z }); best = min(best, d); if (d > best + 16) P.quit = true; return false; }
+      P.walks = false; auto = true; v = 8;
+    } P.near = d; P.mode = 'walk'; player.mode = 'walk'; player.facing = 0;
     if (d < NEAR) { player.path = { ax: player.x, az: player.z, bx: x, bz: z, side: 0, max: 0 }; leg = null; return true; }
     if (!leg || hypot(leg.bx - x, leg.bz - z) > 0.5) leg = { ax: player.x, az: player.z, bx: x, bz: z };
     player.path = { ...leg, side: 0, to: 1, max: min(v * (0.9 + 0.2 * ctx.flow()), sqrt(26 * d) + 0.6), auto }; return false;
   };
   /** Face the work and stand still. */
-  P.stand = (player, x, z) => { leg = null; player.path = { ax: player.x, az: player.z, bx: x, bz: z, side: 0, max: 0 }; player.mode = 'walk'; };
+  P.stand = (player, x, z) => { leg = null; P.walks = false; player.path = { ax: player.x, az: player.z, bx: x, bz: z, side: 0, max: 0 }; player.mode = 'walk'; };
   P.pause = () => true;
-  P.cam = () => ({ dist: 11, height: 5.6, yaw: -0.5 * P.lane.inR, look: P.look || null, k: 2.3 });
+  P.cam = () => ({ dist: 11, height: 5.6, yaw: -0.5 * P.lane.st, look: P.look || null, k: 2.3 });
   return P;
 }
 /** Hold to lift, let go when the ring closes. Returns how good it was, or null while it is still going on. */
@@ -55,17 +60,21 @@ function beats(P, act, dt, every = WORK.beat, w = 0.23) {
   P.beat = (P.beat ?? 0) + dt; P.err = (P.beat - every) * 2.2; P.mode = 'beat';
   if (act.pressed && P.err > -0.7) { const q = beatQ(P.err, w + 0.1 * P.help); P.beat = 0; return q; } if (act.pressed || P.err > 0.8) P.beat = P.err > 0.8 ? 0 : P.beat; return null;
 }
+/** Where he is to go. When he does his own walking the words only show while he has to. */
+const to = (P, w) => (P.foot ? { label: P.walks ? w[0].toUpperCase() + w.slice(1) : '' } : { key: ['W', w] });
+/** Which side of the fence he walked up on: he works from there. 1 is the inside. */
+const sideOf = (sd, st) => (st && (st.x - sd.ax) * sd.nx + (st.z - sd.az) * sd.nz < -0.3 ? -1 : 1);
 const inside = (sd, x, z, d = 1.9) => [x + sd.nx * d, z + sd.nz * d], Y = (y) => max(0.6, y);
 
 // ── 1. The big posts and the brace posts: in the hole first, then the dirt back, tamped ──
 export function makeFSet(ctx, side, taken = null) {
-  const f = ctx.fence, all = dugOnes(f, side), open = () => all.filter((p) => (p.state === 'hole' || p.state === 'post') && !taken?.(p)), count = all.filter((p) => p.state !== 'set').length;
+  const f = ctx.fence, only = ctx.aim?.post || null, all = dugOnes(f, side), open = () => all.filter((p) => (p.state === 'hole' || p.state === 'post') && !taken?.(p) && (!only || p === only)), count = all.filter((p) => p.state !== 'set').length;
   const P = core(ctx, 'fset', side, { count, post: open()[0] || null, lean: 0, fill: 0 }), L = P.lane; P.done = !P.post; P.progress = P.done ? 1 : 0;
   let leanV = 0, q0 = 0.8, qs = [], wait = 0, spade = 0, first = true, drop = 0; const layers = (p) => WORK.layers[p.ft] || 3;
   /** The nearest one still to do. */
   const next = (st) => { const o = open(); let b = null, bd = 1e9; for (const p of o) { const d = hypot(p.x - st.x, p.z - st.z); if (d < bd) { bd = d; b = p; } } P.post = b; P.progress = 1 - all.filter((p) => p.state !== 'set').length / max(1, count); P.phase = 'walk'; P.lift = 0; if (!b) { P.done = true; P.progress = 1; } };
-  const spot = (p) => { const s = clamp(L.ofPost(p) - 1.6, 0.4, max(0.5, L.len - 0.4)); return L.at(s, L.inR * 1.9); };
-  P.enter = () => (P.post ? spot(P.post) : L.at(2, L.inR * 2));
+  const spot = (p) => { const s = clamp(L.ofPost(p) - 1.6, 0.4, max(0.5, L.len - 0.4)); return L.at(s, L.st * 1.9); };
+  P.enter = (st) => { if (P.foot) standOn(f, L, st, 1.9); return P.post ? spot(P.post) : L.at(2, L.inR * 2); };
   const start = (p) => { P.lean = p.state === 'post' ? leanRight(p, L.ux, L.uz) : 0; leanV = 0; qs = p.firmQ || (p.firmQ = p.firm != null ? [p.firm] : []); P.beat = 0; P.n = 0; P.fill = (p.fill || 0) * layers(p) - (p.lay || 0); P.lift = p.tip != null && p.state === 'post' ? 1 - p.tip : 0; P.phase = p.state === 'post' && !(p.tip > 0) ? (P.fill >= 1 ? 'tamp' : 'fill') : 'tip'; };
   const finish = (p) => {
     const plumb = 1 - ramp(abs(P.lean), 0.7, 6), firm = qs.length ? qs.reduce((a, b) => a + b, 0) / qs.length : 0.5, q = clamp(0.5 * plumb + 0.36 * firm + 0.14 * q0); setLeanRight(p, abs(P.lean) < 0.3 ? 0 : P.lean, L.ux, L.uz);
@@ -102,7 +111,7 @@ export function makeFSet(ctx, side, taken = null) {
   const worth = () => clamp(0.5 * (1 - ramp(abs(P.lean), 0.7, 6)) + 0.36 * (qs.length ? qs.reduce((a, b) => a + b, 0) / qs.length : 1) + 0.14 * q0), scale = () => ({ live: [row('Plumb', P.lean, PLUMB)], sofar: worth() });
   P.guide = () => {
     const p = P.post; if (!p) return { x: 0, z: 0, label: '' }; const at = { x: p.x, y: 0.4, z: p.z }, lean = P.lean, N = layers(p), or = abs(lean) > 1.6 ? { or: ['A D', lean > 0 ? 'push it left, it is leaning' : 'push it right, it is leaning'] } : {};
-    if (P.phase === 'walk') return { ...at, key: ['W', p.ft === 'big' ? 'to the next big post' : 'to the next brace post'], mark: [p.x, 3, p.z, p.ft === 'big' ? 'Big post' : 'Brace post'] };
+    if (P.phase === 'walk') return { ...at, ...to(P, p.ft === 'big' ? 'to the next big post' : 'to the next brace post'), mark: [p.x, 3, p.z, p.ft === 'big' ? 'Big post' : 'Brace post'] };
     if (P.phase === 'tip') return { ...at, y: 3, ring: true, err: P.err, bands: LIFT(P), hold: true, ...(P.lift >= 0.7 && abs(P.lift - 1) < 0.08 ? { label: 'Let go!' } : { key: ['Space', 'hold to walk the post up. Let go when the ring closes'] }) };
     if (P.phase === 'fill') return { ...at, fill: p.fill, lean, on: true, ...scale(), key: ['Space', `hold to shovel the dirt back in (layer ${min(N, (p.lay || 0) + 1)} of ${N})`], ...or };
     return { ...at, ring: true, err: P.err, bands: BEAT(P), lean, on: true, ...scale(), key: ['Space', `tamp it with the bar, tap on the ring (${P.n + 1} of ${WORK.tamps})`], ...or };
@@ -123,17 +132,18 @@ const TWIST = PULL.map((l) => l.map((v) => v * 2.2)), twistWords = (P) => (P.T >
 
 // ── 3. The braces ──
 export function makeFBrace(ctx, side) {
-  const f = ctx.fence, all = bracesOf(f, side), can = (b) => openBrace(b) && f.posts[b.a].state === 'set' && f.posts[b.b].state === 'set', count = all.filter(openBrace).length;
+  const f = ctx.fence, only = ctx.aim?.brace || null, all = bracesOf(f, side), can = (b) => openBrace(b) && (!only || b === only) && f.posts[b.a].state === 'set' && f.posts[b.b].state === 'set', count = all.filter(openBrace).length;
   const P = core(ctx, 'fbrace', side, { count, brace: all.find(can) || null, T: 0, k: 0 }), L = P.lane; P.done = !P.brace; P.progress = P.done ? 1 : 0; let wait = 0, first = true;
   const A = (b) => f.posts[b.a], Bp = (b) => f.posts[b.b], mid = (b) => [(A(b).x + Bp(b).x) / 2, (A(b).z + Bp(b).z) / 2];
   const next = (st) => { let n = null, bd = 1e9; for (const b of all) if (can(b)) { const [x, z] = mid(b), d = hypot(x - st.x, z - st.z); if (d < bd) { bd = d; n = b; } } P.brace = n; P.phase = 'walk'; P.lift = 0; P.progress = 1 - all.filter(openBrace).length / max(1, count); if (!n) { P.done = true; P.progress = 1; } };
   const skip = (b, st) => { b.state = 'skip'; b.lift = 0; ctx.miss(0.6, null); ctx.emit('digNote', { text: 'No brace on this end. Mind it when you stretch the wire' }); next(st); };
-  P.enter = () => { const [x, z] = P.brace ? mid(P.brace) : L.at(2); return inside(side, x, z, 2.2); };
+  let sg = 1; const ins = (x, z, d) => inside(side, x, z, d * sg);
+  P.enter = (st) => { if (P.foot) sg = sideOf(side, st); const [x, z] = P.brace ? mid(P.brace) : L.at(2); return ins(x, z, 2.2); };
   P.update = (dt, { input, player }) => {
     if (P.done) return; P.t += dt; P.err = null; P.help = ctx.help?.() || 0; if (first) { first = false; next(player); if (P.done) return; }
     const act = input.act || {}, b = P.brace, [mx, mz] = mid(b); player.carry = null; if (!openBrace(b)) return next(player); P.look = { x: mx, y: 2.2, z: mz };
     if (P.phase === 'walk') {
-      const [x, z] = inside(side, mx, mz, 2.1); player.pose = 'walk'; if (P.near < 9 && input.alt?.pressed && b.state === 'none') return skip(b, player);
+      const [x, z] = ins(mx, mz, 2.1); player.pose = 'walk'; if (P.near < 9 && input.alt?.pressed && b.state === 'none') return skip(b, player);
       if (P.walk(player, x, z)) { P.T = 0; P.beat = 0; P.k = b.sp || 0; P.lift = b.state === 'none' ? b.lift || 0 : 1; P.phase = b.state === 'none' ? 'lift' : b.sp < 2 && b.state !== 'pop' ? 'spike' : 'wrap'; P.wrap = 0; wait = 0.12; } return;
     }
     if (P.phase === 'lift') {
@@ -141,20 +151,20 @@ export function makeFBrace(ctx, side) {
       if (q !== null) { b.lift = 1; b.state = 'rail'; b.sq = q; b.sp = 0; P.k = 0; P.beat = 0; ctx.hit(q, PAY.rail, { x: mx, y: 5, z: mz }); ctx.emit('postDrop', { x: mx, y: FARM.braceY, z: mz, q, gate: true }); ctx.kick(0.25); P.phase = 'spike'; wait = 0.15; } return;
     }
     if (P.phase === 'spike') {                                   // two spikes an end, the big post first
-      const o = P.k < 1 ? A(b) : Bp(b), n = P.k < 1 ? Bp(b) : A(b), d = hypot(n.x - o.x, n.z - o.z) || 1, [x, z] = inside(side, o.x + (n.x - o.x) / d * 1.1, o.z + (n.z - o.z) / d * 1.1, 1.8); player.pose = 'tie'; player.carry = 'hammer';
+      const o = P.k < 1 ? A(b) : Bp(b), n = P.k < 1 ? Bp(b) : A(b), d = hypot(n.x - o.x, n.z - o.z) || 1, [x, z] = ins(o.x + (n.x - o.x) / d * 1.1, o.z + (n.z - o.z) / d * 1.1, 1.8); player.pose = 'tie'; player.carry = 'hammer';
       if (!P.walk(player, x, z, true)) return; P.stand(player, o.x, o.z); if (wait > 0) { wait -= dt; P.mode = 'none'; return; } const q = beats(P, act, dt, 0.55);
       if (q !== null) { P.k += 0.5; b.sp = P.k; b.sq = (b.sq * (P.k * 2) + q) / (P.k * 2 + 1); ctx.hit(q, PAY.spike, { x: o.x, y: FARM.braceY + 1.2, z: o.z }); ctx.emit('knockNail', { x: o.x, y: FARM.braceY, z: o.z, q }); ctx.kick(0.1); if (P.k >= 2) { P.phase = 'wrap'; P.wrap = 0; } else if (P.k === 1) wait = 0.1; } return;
     }
-    const [x, z] = inside(side, mx, mz, 1.7); player.carry = null;
+    const [x, z] = ins(mx, mz, 1.7); player.carry = null;
     if (P.phase === 'wrap') { player.pose = 'stoop'; if (!P.walk(player, x, z, true)) return; P.stand(player, mx, mz); P.mode = 'none'; P.wrap += dt * (1 + 0.6 * P.help); b.tw = min(0.04, P.wrap * 0.04); if (P.wrap > 1.1) { P.phase = 'twist'; P.T = 0.02; ctx.emit('railStep', { x: mx, y: 2, z: mz, q: 0.6 }); } return; }      // the wire goes round both posts, top of the one to the foot of the other
     P.stand(player, mx, mz); player.pose = 'tie'; player.carry = 'twiststick'; const q = twisting(ctx, P, b, act, dt, { x: mx, y: 2, z: mz }); if (q === -1) { P.phase = 'wrap'; P.wrap = 0; return; }
     if (q !== null) { b.state = 'done'; b.q = clamp(0.35 * b.sq + 0.65 * q); ctx.hit(q, PAY.twist, { x: mx, y: 5, z: mz }); ctx.emit('railJoin', { x: mx, y: 2, z: mz, q }); ctx.kick(0.3); next(player); }
   };
   P.guide = () => {
     const b = P.brace; if (!b) return { x: 0, z: 0, label: '' }; const [x, z] = mid(b), at = { x, y: 2.2, z };
-    if (P.phase === 'walk') return { ...at, key: ['W', b.state === 'pop' ? 'back to the brace that let go' : 'to the brace'], mark: [x, 4.6, z, 'Brace'], ...(P.near < 9 && b.state === 'none' ? { or: ['Q', 'leave this one off'] } : {}) };
+    if (P.phase === 'walk') return { ...at, ...to(P, b.state === 'pop' ? 'back to the brace that let go' : 'to the brace'), mark: [x, 4.6, z, 'Brace'], ...(P.near < 9 && b.state === 'none' ? { or: ['Q', 'leave this one off'] } : {}) };
     if (P.phase === 'lift') return { ...at, y: 3.2, ring: true, err: P.err, bands: LIFT(P), hold: true, ...(P.lift >= 0.7 && abs(P.lift - 1) < 0.08 ? { label: 'Let go!' } : { key: ['Space', 'hold to lift the brace rail. Let go when the ring closes'], ...(P.lift < 0.3 ? { or: ['Q', 'leave this one off'] } : {}) }) };
-    if (P.phase === 'spike') { const o = P.k < 1 ? A(b) : Bp(b); return P.err == null ? { x: o.x, y: 3.3, z: o.z, label: '' } : { x: o.x, y: FARM.braceY, z: o.z, ring: true, err: P.err, bands: BEAT(P), key: ['Space', 'spike the rail to the post, tap on the ring'] }; }
+    if (P.phase === 'spike') { const o = P.k < 1 ? A(b) : Bp(b); return P.err == null ? { x: o.x, y: 3.3, z: o.z, label: P.walks ? 'Now the other end of the brace' : '', ...(P.walks ? { mark: [o.x, 4.6, o.z, 'Spike it here'] } : {}) } : { x: o.x, y: FARM.braceY, z: o.z, ring: true, err: P.err, bands: BEAT(P), key: ['Space', 'spike the rail to the post, tap on the ring'] }; }
     if (P.phase === 'wrap') return { ...at, label: 'The brace wire goes on' }; return { ...at, y: 1.9, ring: true, err: P.err, bands: TWIST, hold: true, live: [row('Tight', P.T - 1, PULL, { fill: true })], ...twistWords(P) };
   };
   return P;
@@ -187,25 +197,35 @@ export function makeFWire(ctx, run, rev = false) {
       if (P.phase === 'tie0') { Object.assign(M, { state: 'rolling', from: back ? 1 : 0, rolled: 0, slack: 0.9 + run.len * 0.006, drift: [0], T: 0, front: 0, snapT: 0, tremble: 0, up: 0, tied: mean, off: 0, over: 0, rollD: 0 }); P.phase = 'roll'; P.m = 0; P.v = 0; }
       else { M.state = 'tight'; M.front = run.len; P.done = true; P.progress = 1; player.facing = 0; } return;
     }
+    if (P.phase === 'roll' && P.foot) {                          // he walks behind it and pushes: it picks up speed. Let off and he holds it back. Too fast and it is gone
+      P.mode = 'roll'; player.pose = 'pull'; if (!P.on1) { if (!pullTo(P, player, ...L.at(clamp(P.m - 2.4, 0.5, L.len), RL), dt)) return; P.on1 = true; P.v = 0; }
+      const side0 = (player.x - L.ox) * L.rx + (player.z - L.oz) * L.rz - RL, gap = P.m - 2.4 - s, on = gap < 2.4 && abs(side0) < 2.6, go = clamp(-(sin(player.heading) * L.ux + cos(player.heading) * L.uz), 0, 1) * (player.speed || 0), push = on && go > max(0.8, P.v * 0.6);
+      P.v = clamp(P.v + ((push ? WORK.push * (1 + 0.5 * P.help) : on ? -WORK.hold : -WORK.coast * 2) + 0.5 * wob(run.id + 9, P.m * 0.05) * (P.v > 1 ? 1 : 0)) * dt, 0, 14); P.m = min(L.len, max(P.m + P.v * dt, s + 1.4));
+      player.path = null; player.facing = 0; player.top = gap < 0 ? max(0.6, P.v * 0.9) : on ? P.v + 1.2 : max(9, P.v + 3); P.walks = true; P.want = () => { const [x, z] = L.at(L.len, RL); return { x, z, h: Math.atan2(-L.ux, -L.uz) }; };
+      while (bi < at.length - 1 && P.m > at[bi]) { P.dv += (wob(run.id * 3 + bi, 4.4) > 0 ? 1 : -1) * 1.3; bi++; } P.d = clamp(side0, -1.9, 1.9); P.dv -= P.dv * 2.4 * dt; const off = (P.dv + wob(run.id + 31, P.m * 0.13) * 1.1 * clamp(P.v / 5)) * dt; if (on) { player.x += L.rx * off; player.z += L.rz * off; }
+      if (abs(side0) > AWAY || gap > 34 || s < -AWAY) { P.quit = true; return; } rolling(player); return;
+    }
     if (P.phase === 'roll') {                                    // W pushes and it picks up speed. S holds it back. Let it get away and it goes without you
       P.mode = 'roll'; const my = input.my || 0, mx = input.mx || 0, two = P.help, top = WORK.away + 1.2 * two; player.pose = 'pull';
       P.v = clamp(P.v + ((my > 0.3 ? WORK.push * (1 + 0.5 * two) : my < -0.3 ? -WORK.hold : -WORK.coast) + 0.5 * wob(run.id + 9, P.m * 0.05) * (P.v > 1 ? 1 : 0)) * dt, 0, 14);
       P.m = min(L.len, P.m + P.v * dt); player.path = { ...L.path(-3, L.len + 3, RL, P.v < 0.05 ? 0 : clamp(P.v + (P.m - 2.4 - s) * 3, 0, 15)), auto: true };
       while (bi < at.length - 1 && P.m > at[bi]) { P.dv += (wob(run.id * 3 + bi, 4.4) > 0 ? 1 : -1) * 1.5; bi++; }
-      P.dv += (mx * 12 + wob(run.id + 31, P.m * 0.13) * 6 * clamp(P.v / 5)) * dt; P.dv -= P.dv * 2.4 * dt; P.d = clamp(P.d + P.dv * dt, -1.9, 1.9); if (abs(P.d) >= 1.9) P.dv *= -0.2;
+      P.dv += (mx * 12 + wob(run.id + 31, P.m * 0.13) * 6 * clamp(P.v / 5)) * dt; P.dv -= P.dv * 2.4 * dt; P.d = clamp(P.d + P.dv * dt, -1.9, 1.9); if (abs(P.d) >= 1.9) P.dv *= -0.2; rolling(player); return;
+    }
+    /** It went a bit further: where the wire lies now, how straight, and what that does. */
+    function rolling(player) { const top = WORK.away + 1.2 * P.help;
       while (M.drift.length <= P.m) { M.drift.push(P.d * r); sumD += abs(P.d); M.slack = min(4.6, M.slack + max(0, abs(P.d) - 0.3) * 0.05); } M.rolled = P.m; M.rollD = P.d * r;
       rustle -= dt * clamp(P.v / 5); if (rustle <= 0 && P.v > 1) { rustle = 0.34; const [x, z] = L.at(P.m, RL); ctx.emit('meshStep', { x, y: 0.5, z, q: 0.7 }); }
       bays.forEach((b, i) => { b.mesh = clamp((P.m - at[i]) / (at[i + 1] - at[i])); }); P.progress = 0.05 + 0.4 * P.m / L.len;
       if (P.m >= L.len - 0.02) { P.v = 0; P.rollQ = clamp(1.25 - sumD / M.drift.length * 0.8 - 0.12 * (P.lost || 0)); ctx.hit(P.rollQ, run.len * PAY.pull * ROLL, { x: end.x, y: 5, z: end.z }); M.state = 'limp'; M.up = 0; P.phase = 'up'; P.lift = 0; ctx.emit('railStep', { x: end.x, y: 1, z: end.z, q: 0.6, rig: true }); return; }
       if (P.v > top && L.len - P.m > 9) { P.far = min(L.len - P.m - 1.5, 16 + (P.v - top) * 4 + 8 * wob(run.id + 5, P.m) ** 2); P.phase = 'away'; P.go = 0; P.from = P.m; P.lost = (P.lost || 0) + 1; ctx.miss(0.4, 'too fast'); ctx.kick(0.4); ctx.emit('whoosh', { x: player.x, y: 2, z: player.z, q: 0.7 }); ctx.emit('rollAway', { x: player.x, y: 2, z: player.z, d: P.far }); ctx.emit('digNote', { text: 'It got away on you!' }); }
-      return;
     }
     if (P.phase === 'away') {                                    // off it goes, down the line, and falls over
-      P.mode = 'none'; P.stand(player, ...L.at(P.from + P.far, RL)); player.pose = 'idle'; P.go += dt / 1.7; const e = 1 - (1 - clamp(P.go)) ** 2; M.off = P.far * e; if (P.go >= 1) { M.off = P.far; M.over = 1; P.phase = 'fetch'; P.lift = 0; const [x, z] = L.at(P.from + P.far, RL); ctx.emit('thud', { x, y: 0.4, z, q: 0.8 }); } return;
+      P.mode = 'none'; if (P.foot) { player.path = null; player.top = 14; P.walks = true; const [x, z] = L.at(P.from + P.far - 2, RL); P.want = () => ({ x, z }); } else P.stand(player, ...L.at(P.from + P.far, RL)); player.pose = 'idle'; P.go += dt / 1.7; const e = 1 - (1 - clamp(P.go)) ** 2; M.off = P.far * e; if (P.go >= 1) { M.off = P.far; M.over = 1; P.phase = 'fetch'; P.lift = 0; const [x, z] = L.at(P.from + P.far, RL); ctx.emit('thud', { x, y: 0.4, z, q: 0.8 }); } return;
     }
     if (P.phase === 'fetch') {                                   // walk after it, and stand it up on its edge again. The wire it left behind lies loose
       const to = min(L.len - 0.5, (M.rolled || 0) + (M.off || 0)), [x, z] = L.at(clamp(to - 2, 0.5, L.len), RL), c = L.at(to, RL); P.look = { x: c[0], y: 1, z: c[1] }; player.pose = 'walk'; if (P.lift === 0 && !P.walk(player, x, z)) return; P.stand(player, ...c); player.pose = 'set';
-      const q = lifting(P, act, dt, 0.8); if (q === null) return; P.m = to; while (M.drift.length <= P.m) { const v = wob(run.id + 3, M.drift.length * 0.2) * 1.3; M.drift.push(v); sumD += abs(v); } M.rolled = P.m; M.slack = min(4.6, M.slack + 0.5); M.off = 0; M.over = 0; P.v = 0; P.d = 0; P.dv = 0; while (bi < at.length - 1 && P.m > at[bi]) bi++; P.lift = 0; P.phase = 'roll'; ctx.kick(0.2); return;
+      const q = lifting(P, act, dt, 0.8); if (q === null) return; P.m = to; while (M.drift.length <= P.m) { const v = wob(run.id + 3, M.drift.length * 0.2) * 1.3; M.drift.push(v); sumD += abs(v); } M.rolled = P.m; M.slack = min(4.6, M.slack + 0.5); M.off = 0; M.over = 0; P.v = 0; P.d = 0; P.dv = 0; P.on1 = false; while (bi < at.length - 1 && P.m > at[bi]) bi++; P.lift = 0; P.phase = 'roll'; ctx.kick(0.2); return;
     }
     if (P.phase === 'up') {                                      // the whole length up off the grass and against the posts, from this end back
       P.look = { x: end.x, y: 1.6, z: end.z }; player.pose = 'rail'; if (P.lift === 0 && !P.walk(player, ...spotE, true)) return; P.stand(player, ...L.at(L.len - 6, 0)); const q = lifting(P, act, dt, 0.75); P.progress = 0.48; M.lift = min(1, P.lift);
@@ -249,14 +269,14 @@ export function makeFWire(ctx, run, rev = false) {
     switch (P.phase) {
       case 'tie0': return P.err == null ? { x: start.x, y: 2, z: start.z, label: 'To the first post' } : { x: start.x, y: P.y ?? 2.3, z: start.z, ring: true, err: P.err, bands: BEAT(P), key: ['Space', `staple the wire to the post, top first, tap on the ring (${P.k + 1} of 3)`] };
       case 'tie1': return P.err == null ? { ...E, label: '' } : { ...E, y: P.y ?? 2.3, ring: true, err: P.err, bands: BEAT(P), key: ['Space', `staple it off, tap on the ring (${P.k + 1} of 3)`] };
-      case 'roll': return { x: rx, z: rz, err: P.d, live: [row('Straight', P.d, ROLLED), row('Speed', P.v, [6.6, 7.4, 8, 8.5], { one: true })], ...(P.v > WORK.away - 1.4 ? { label: 'Too fast! Hold it back with S' } : abs(P.d) > 0.8 ? { label: P.d > 0 ? 'Steer left' : 'Steer right' } : { key: ['W', 'push the roll. Ease off, it picks up speed'] }) };
+      case 'roll': return { x: rx, z: rz, err: P.d, live: [row('Straight', P.d, ROLLED), row('Speed', P.v, [6.6, 7.4, 8, 8.5], { one: true })], ...(P.v > WORK.away - 1.4 ? { label: P.foot ? 'Too fast! Let off, he holds it back' : 'Too fast! Hold it back with S' } : abs(P.d) > 0.8 ? { label: P.d > 0 ? 'Steer left' : 'Steer right' } : P.foot ? { label: 'Push the roll. Ease off, it picks up speed' } : { key: ['W', 'push the roll. Ease off, it picks up speed'] }) };
       case 'away': return { x: rx, z: rz, label: 'Whoa!' };
-      case 'fetch': { const [x, z] = L.at((M.rolled || 0) + (M.off || 0), RL); return P.err == null ? { x, y: 1, z, key: ['W', 'go and get it'], mark: [x, 3, z, 'The roll'] } : { x, y: 1, z, ring: true, err: P.err, bands: LIFT(P), hold: true, ...(P.lift >= 0.7 && abs(P.lift - 1) < 0.08 ? { label: 'Let go!' } : { key: ['Space', 'hold to stand the roll up. Let go when the ring closes'] }) }; }
+      case 'fetch': { const [x, z] = L.at((M.rolled || 0) + (M.off || 0), RL); return P.err == null ? { x, y: 1, z, ...to(P, 'go and get it'), mark: [x, 3, z, 'The roll'] } : { x, y: 1, z, ring: true, err: P.err, bands: LIFT(P), hold: true, ...(P.lift >= 0.7 && abs(P.lift - 1) < 0.08 ? { label: 'Let go!' } : { key: ['Space', 'hold to stand the roll up. Let go when the ring closes'] }) }; }
       case 'up': return P.err == null ? { ...E, label: '' } : { ...E, y: 1.6, ring: true, err: P.err, bands: LIFT(P), hold: true, ...(P.lift >= 0.7 && abs(P.lift - 1) < 0.08 ? { label: 'Let go!' } : { key: ['Space', 'hold to stand the wire up. Let go when the ring closes'] }) };
       case 'rise': return { ...E, label: 'Up it comes' };
       case 'pick': return { ...E, y: 3.2, label: '', key: ['A D', `stretch it with: ${WAYS[P.way].name} (${WAYS[P.way].note})`], or: ['Space', 'use it'] };
       case 'rig': return { ...E, label: wayOf(M).back ? `The ${wayOf(M).name} backs up. Hook it to the stretcher bar` : 'Stretcher bar and come-along go on' };
-      case 'mend': { const [x, z] = midOf(P.pop); return P.on ? { x, y: 1.9, z, ring: true, err: (P.T - 1) * 2.2, bands: TWIST, hold: true, live: [row('Tight', P.T - 1, PULL, { fill: true })], ...twistWords(P) } : { x, y: 2, z, key: ['W', 'back to the brace that let go'], mark: [x, 4.6, z, 'Brace let go'] }; }
+      case 'mend': { const [x, z] = midOf(P.pop); return P.on ? { x, y: 1.9, z, ring: true, err: (P.T - 1) * 2.2, bands: TWIST, hold: true, live: [row('Tight', P.T - 1, PULL, { fill: true })], ...twistWords(P) } : { x, y: 2, z, ...to(P, 'back to the brace that let go'), mark: [x, 4.6, z, 'Brace let go'] }; }
       case 'pull': return { ...E, T: P.T, gap: P.gap, on: true, live: P.T > 0.05 ? [row('Pull', P.T - 1, PULL, { fill: true })] : null, label: P.T < 0.05 ? (wayOf(M).back ? `Hold: the ${wayOf(M).name} pulls. It takes a moment to stop` : 'Hold to stretch the wire') : P.T > 1.045 ? 'Let go! Too tight!' : P.T > 0.955 ? 'Now! Let go' : 'Keep going' };
       default: return { ...E, label: '' };
     }
@@ -272,22 +292,24 @@ export function makeFWire(ctx, run, rev = false) {
 const floor3 = (v) => Math.floor(v * 6);
 
 // ── 5. Staples and clips ──
+/** Every clip is on: what the bays are worth now. */
+export function wrapClips(f, run) { const ps = run.posts.map((i) => f.posts[i]); run.bays.forEach((id, j) => { const b = f.bays[id], q = ((ps[j].fq ?? 0.8) + (ps[j + 1].fq ?? 0.8)) / 2; b.tieQ = q; b.q = clamp(0.5 * (b.meshQ ?? 0.8) + 0.5 * q); }); run.tied = true; }
 export function makeFClip(ctx, run, rev = false) {
-  const f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), ps = run.posts.map((i) => f.posts[i]), todo = ps.slice(1, -1).filter((p) => !(p.fast >= 3)); if (rev) todo.reverse(); const P = core(ctx, 'fclip', side, { run, count: todo.length, post: todo[0] || null, k: 0, lane: L, rev });
-  let n = 0, qs = [], wait = 0; const wrap = () => { run.bays.forEach((id, j) => { const b = f.bays[id], q = ((ps[j].fq ?? 0.8) + (ps[j + 1].fq ?? 0.8)) / 2; b.tieQ = q; b.q = clamp(0.5 * (b.meshQ ?? 0.8) + 0.5 * q); }); run.tied = true; P.done = true; P.progress = 1; }, steel = (p) => p.ft === 'tee', need = (p) => (steel(p) ? 2 : 3), high = (p, k) => (steel(p) ? [3.5, 1.1] : [3.8, 2.2, 0.7])[min(k, need(p) - 1)];
+  const f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), ps = run.posts.map((i) => f.posts[i]), only = ctx.aim?.post || null, todo = ps.slice(1, -1).filter((p) => !(p.fast >= 3) && (!only || p === only)); if (rev) todo.reverse(); const P = core(ctx, 'fclip', side, { run, count: todo.length, post: todo[0] || null, k: 0, lane: L, rev });
+  let n = 0, qs = [], wait = 0; const wrap = () => { if (!only || ps.slice(1, -1).every((p) => p.fast >= 3)) wrapClips(f, run); P.done = true; P.progress = 1; }, steel = (p) => p.ft === 'tee', need = (p) => (steel(p) ? 2 : 3), high = (p, k) => (steel(p) ? [3.5, 1.1] : [3.8, 2.2, 0.7])[min(k, need(p) - 1)];
   const next = () => { n++; P.post = todo[n] || null; P.k = 0; qs = []; P.lift = 0; P.beat = 0; P.phase = 'walk'; P.progress = n / todo.length; if (!P.post) wrap(); };
-  P.enter = () => { const p = P.post || ps[0]; return inside(side, ...L.at(clamp(L.ofPost(p) - 1, 0.5, L.len - 0.5)), 1.7); };
+  let sg = 1; P.enter = (st) => { if (P.foot) sg = sideOf(side, st); const p = P.post || ps[0]; return inside(side, ...L.at(clamp(L.ofPost(p) - 1, 0.5, L.len - 0.5)), 1.7 * sg); };
   P.update = (dt, { input, player }) => {
     if (P.done) return; if (!P.post) return wrap(); P.t += dt; P.err = null; P.help = ctx.help?.() || 0; const act = input.act || {}, p = P.post; if (p.fast >= 3) return next(); P.look = { x: p.x, y: 2.3, z: p.z };
     player.carry = steel(p) ? 'pliers' : 'hammer';
-    if (P.phase === 'walk') { const [x, z] = inside(side, p.x, p.z, 1.6); player.pose = 'carry'; if (P.walk(player, x, z)) { P.phase = steel(p) ? 'clip' : 'staple'; wait = 0.1; P.k = p.fast ? Math.floor(p.fast / 3 * need(p)) : 0; P.beat = 0; P.lift = 0; } return; }
+    if (P.phase === 'walk') { const [x, z] = inside(side, p.x, p.z, 1.6 * sg); player.pose = 'carry'; if (P.walk(player, x, z)) { P.phase = steel(p) ? 'clip' : 'staple'; wait = 0.1; P.k = p.fast ? Math.floor(p.fast / 3 * need(p)) : 0; P.beat = 0; P.lift = 0; } return; }
     P.stand(player, p.x, p.z); P.y = high(p, P.k); player.pose = P.y < 1.4 ? 'stoop' : 'tie'; if (wait > 0) { wait -= dt; P.mode = 'none'; return; }
     const q = steel(p) ? lifting(P, act, dt, 1.7) : beats(P, act, dt, 0.5); if (q === null) return; P.lift = 0; qs.push(q); P.k++; p.fast = P.k / need(p) * 3; p.fq = qs.reduce((a, b) => a + b, 0) / qs.length; wait = 0.08;
     ctx.hit(q, steel(p) ? PAY.clip : PAY.staple, { x: p.x, y: 5, z: p.z }); ctx.emit(steel(p) ? 'tie' : 'knockNail', { x: p.x, y: P.y, z: p.z, q }); if (!steel(p)) ctx.kick(0.06); if (P.k >= need(p)) { p.fast = 3; next(); }
   };
   P.guide = () => {
     const p = P.post; if (!p) return { x: 0, z: 0, label: '' }; const at = { x: p.x, y: Y(P.y ?? 2.3), z: p.z };
-    if (P.phase === 'walk') return { ...at, y: 2.3, key: ['W', steel(p) ? 'to the next T-post' : 'to the next wood post'], mark: [p.x, 5.4, p.z, steel(p) ? 'Clip it' : 'Staple it'] }; if (P.err == null) return at;
+    if (P.phase === 'walk') return { ...at, y: 2.3, ...to(P, steel(p) ? 'to the next T-post' : 'to the next wood post'), mark: [p.x, 5.4, p.z, steel(p) ? 'Clip it' : 'Staple it'] }; if (P.err == null) return at;
     return steel(p) ? { ...at, ring: true, err: P.err, bands: LIFT(P), hold: true, ...(P.lift >= 0.7 && abs(P.lift - 1) < 0.1 ? { label: 'Let go!' } : { key: ['Space', `hold to twist the clip on, let go on the ring (${P.k + 1} of 2)`] }) } : { ...at, ring: true, err: P.err, bands: BEAT(P), key: ['Space', `hammer the staple in, tap on the ring (${P.k + 1} of 3)`] };
   };
   if (!todo.length) { P.post = null; if (ps.length) { if (run.mesh.state === 'tight') wrap(); } }
@@ -296,19 +318,19 @@ export function makeFClip(ctx, run, rev = false) {
 
 // ── 6. The hot wire: an insulator on every post, one wire, and on it goes ──
 export function makeFHot(ctx, run, rev = false) {
-  const f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), ps = run.posts.map((i) => f.posts[i]); if (rev) ps.reverse(); const open = () => ps.filter((p) => !p.ins), last = ps[ps.length - 1], steel = (p) => p.ft === 'tee';
+  const f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), ps = run.posts.map((i) => f.posts[i]); if (rev) ps.reverse(); const only = ctx.aim?.post || null, open = () => ps.filter((p) => !p.ins), last = only || ps[ps.length - 1], steel = (p) => p.ft === 'tee';
   const P = core(ctx, 'fhot', side, { run, count: open().length, post: open()[0] || null, lane: L, rev }); let wait = 0, qs = run.hotQs || (run.hotQs = []); P.done = run.hot === 2; P.progress = P.done ? 1 : 0;
-  const mean = () => (qs.length ? qs.reduce((a, b) => a + b, 0) / qs.length : 0.8), at = (p) => inside(side, p.x, p.z, 1.6);
-  P.enter = () => at(P.post || last);
+  const mean = () => (qs.length ? qs.reduce((a, b) => a + b, 0) / qs.length : 0.8), at = (p) => inside(side, p.x, p.z, 1.6 * sg); let sg = 1; if (only && !only.ins) P.post = only;
+  P.enter = (st) => { if (P.foot) sg = sideOf(side, st); return at(P.post || last); };
   P.update = (dt, { player, input }) => {
-    if (P.done) return; P.t += dt; P.err = null; P.help = ctx.help?.() || 0; const act = input.act || {}, p = open()[0] || null; if (P.post !== p) { P.post = p; P.beat = 0; } const q0 = p || last; P.look = { x: q0.x, y: 3.4, z: q0.z }; player.carry = p ? (steel(p) ? 'pliers' : 'hammer') : 'pliers'; player.pose = 'carry';
+    if (P.done) return; P.t += dt; P.err = null; P.help = ctx.help?.() || 0; if (only?.ins && open().length) { P.done = true; P.progress = 1; return; } const act = input.act || {}, p = only && !only.ins ? only : open()[0] || null; if (P.post !== p) { P.post = p; P.beat = 0; } const q0 = p || last; P.look = { x: q0.x, y: 3.4, z: q0.z }; player.carry = p ? (steel(p) ? 'pliers' : 'hammer') : 'pliers'; player.pose = 'carry';
     if (wait > 0) { wait -= dt; P.mode = 'none'; player.pose = 'idle'; return; } if (!P.walk(player, ...at(q0))) { P.phase = 'walk'; return; } P.stand(player, q0.x, q0.z); player.pose = 'tie';
-    if (p) { P.phase = steel(p) ? 'snapon' : 'nail'; const q = beats(P, act, dt, 0.5); if (q === null) return; p.ins = 1; qs.push(q); ctx.hit(q, PAY.ins, { x: p.x, y: 5.2, z: p.z }); ctx.emit(steel(p) ? 'tie' : 'knockNail', { x: p.x, y: HOT.y, z: p.z, q }); P.progress = 0.85 * (1 - open().length / ps.length); P.beat = 0; wait = 0.06; P.lift = 0; return; }
+    if (p) { P.phase = steel(p) ? 'snapon' : 'nail'; const q = beats(P, act, dt, 0.5); if (q === null) return; p.ins = 1; qs.push(q); ctx.hit(q, PAY.ins, { x: p.x, y: 5.2, z: p.z }); ctx.emit(steel(p) ? 'tie' : 'knockNail', { x: p.x, y: HOT.y, z: p.z, q }); P.progress = 0.85 * (1 - open().length / ps.length); P.beat = 0; wait = 0.06; P.lift = 0; if (only) P.done = true; return; }
     P.phase = 'wind'; const q = lifting(P, act, dt, 0.6); P.progress = 0.86; if (q === null) return; run.hot = 2; run.hotT = q; P.lift = 0; ctx.hit(q, PAY.wind, { x: last.x, y: 5.2, z: last.z }); ctx.emit('ratchet', { x: last.x, y: HOT.y, z: last.z, q });
     run.hotq = 0.7 * mean() + 0.3 * q; for (const i of run.bays) { const b = f.bays[i]; b.q = 0.92 * (b.q ?? 0.8) + 0.08 * run.hotq; } P.done = true; P.progress = 1; player.facing = 0;
   };
   P.guide = () => {
-    const p = P.post || last, at = { x: p.x, y: HOT.y, z: p.z, label: '' }; if (P.phase === 'walk') return { ...at, y: 3, key: ['W', P.post ? 'to the next post' : 'to the last post'], mark: [p.x, 5.6, p.z, P.post ? 'Insulator' : 'Wind it tight'] };
+    const p = P.post || last, at = { x: p.x, y: HOT.y, z: p.z, label: '' }; if (P.phase === 'walk') return { ...at, y: 3, ...to(P, P.post ? 'to the next post' : 'to the last post'), mark: [p.x, 5.6, p.z, P.post ? 'Insulator' : 'Wind it tight'] };
     if (P.err == null) return at;
     if (P.phase === 'wind') return { ...at, ring: true, err: P.err, bands: LIFT(P), hold: true, ...(P.lift >= 0.7 && abs(P.lift - 1) < 0.1 ? { label: 'Let go!' } : { key: ['Space', 'hold to wind the hot wire tight. Let go when the ring closes'] }) };
     return { ...at, ring: true, err: P.err, bands: BEAT(P), key: ['Space', 'put the insulator on, tap on the ring'] };

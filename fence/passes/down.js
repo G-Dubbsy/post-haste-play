@@ -7,7 +7,7 @@
 // already done, 2 = all of it }, read by makeCtx in fence/build.js. bay.kept is how good the bay was, so doing it over never makes the fence worse.
 // run.dn 1: coming down, 2: down. It only means something while the stretch is not up.
 // duo/work.js offers it, and only where the machine is shut out of holes that are left (play/yard.js works out which stretches help).
-import { clamp, lane, brake } from './common.js'; import { standOn } from '../route.js';
+import { clamp, lane, brake, stride, tapped, nextTo } from './common.js'; import { standOn } from '../route.js';
 import { beatQ, firstQ, beatBands } from '../grade.js';
 
 const LANE = 2, HAND = 0.7;
@@ -28,7 +28,7 @@ export const isDown = (r) => !!r.dn && !isUp(r);
 const gone = (o, ks) => { for (const k of ks) o[k] = undefined; };
 /** had: { kind: 0..2 } how much of each kind of work on it was done before it came down. */
 export function makeDown(ctx, run, had = {}) {
-  const f = ctx.fence, side = f.sides[run.side], H = f.spec.height, M = run.mesh, R = run.rail, posts = run.posts.map((i) => f.posts[i]), bays = run.bays.map((i) => f.bays[i]);
+  const f = ctx.fence, foot = !!ctx.foot?.(), side = f.sides[run.side], H = f.spec.height, M = run.mesh, R = run.rail, posts = run.posts.map((i) => f.posts[i]), bays = run.bays.map((i) => f.bays[i]);
   const P = { kind: 'down', run, side, progress: 0, done: false, phase: M ? 'roll' : 'bays', beats: [], i: 0, beat: null, hand: -2, t: 0 };
   let L = null, rev = false, m = 0, slow = 0, from = 0, n0 = 1, first = true;
   const lay = (s) => (rev ? run.len - s : s), mid = (j) => (run.at[j] + run.at[j + 1]) / 2, near = (st) => (st.x - side.ax) * side.ux + (st.z - side.az) * side.uz - run.s0 > run.len / 2;
@@ -56,15 +56,16 @@ export function makeDown(ctx, run, had = {}) {
     run.dn = 2; P.beat = null; P.done = true; P.progress = 1; const [x, z] = L.at(L.len / 2); ctx.emit('runDown', { run: run.id, x, y: 2, z }); ctx.emit('digNote', { text: 'That stretch is down. Drive the machine through, then put it back up', who: ctx.who ? 'pal' : 'you' });
   }
   P.update = (dt, { input, player }) => {
-    if (!L) setup(player); if (P.done) return; P.t += dt; slow = Math.max(0, slow - dt); P.hand = L.along(player) + HAND; const b = P.beat, v = 4.6 + 2.6 * ctx.flow(); if (!b) return;
+    if (!L) setup(player); if (P.done) return; P.t += dt; slow = Math.max(0, slow - dt); if (!foot) P.hand = L.along(player) + HAND; else if (P.phase !== 'roll') P.beat = nextTo(P.beats, P.hand > -2 ? P.hand : L.along(player), P.beat); const b = P.beat, v = 4.6 + 2.6 * ctx.flow(); if (!b) return;
     player.mode = 'walk'; player.pose = P.phase === 'roll' ? 'pull' : 'tie'; player.carry = P.phase === 'rail' ? 'hammer' : P.phase === 'roll' ? 'pliers' : 'hammer';
+    if (foot) P.hand = stride(P, L, player, v, HAND, b.s, P.phase === 'roll' ? P.beats[P.i - 1]?.s : undefined); else
     if (first && P.hand > from + 1.2) { player.path = { ...L.path(L.len + 2, 0.6, -L.st * LANE, 9), auto: true }; return; }      // past the first one: back to it
-    player.path = L.path(0.6, L.len - 0.6, L.st * LANE, first ? brake(from + 0.05 - P.hand, 8) : slow > 0 ? v * 0.5 : v);
+    if (!foot) player.path = L.path(0.6, L.len - 0.6, L.st * LANE, first ? brake(from + 0.05 - P.hand, 8) : slow > 0 ? v * 0.5 : v);
     if (P.phase === 'roll' && !first) { m = Math.max(m, clamp(P.hand - 0.4, 0, Math.min(run.len, b.s))); M.rolled = run.len - m; }
     const err = P.hand - b.s, [x, z] = L.at(b.s); P.err = err; let q = null;
-    if (input.act?.pressed) { if (err > -b.w * 1.3) q = first ? firstQ(err, b.w) : beatQ(err, b.w); else { slow = 0.2; ctx.miss(0.7, null); } } else if (!first && (err > b.w || (L.along(player) > L.len - 0.9 && (P.stuck = (P.stuck || 0) + dt) > 1.1))) q = 0;
+    if (foot) { if (tapped(ctx, P, input, err, b.w)) q = first ? firstQ(err, b.w) : beatQ(err, b.w); } else if (input.act?.pressed) { if (err > -b.w * 1.3) q = first ? firstQ(err, b.w) : beatQ(err, b.w); else { slow = 0.2; ctx.miss(0.7, null); } } else if (!first && (err > b.w || (L.along(player) > L.len - 0.9 && (P.stuck = (P.stuck || 0) + dt) > 1.1))) q = 0;
     if (q === null) return; begin(); first = false; P.stuck = 0; b.q = q; strip(b); ctx.grade(q, { x, y: H + 0.8, z }); ctx.kick(0.12);
-    ctx.emit(P.phase === 'rail' ? 'railJoin' : P.phase === 'roll' ? 'meshStep' : 'knockNail', { x, y: P.phase === 'roll' ? 1 : H, z, q: 0.6 }); P.i++; P.beat = P.beats[P.i] || null; const k = P.i / Math.max(1, n0); P.progress = R ? (P.phase === 'roll' ? k * 0.5 : 0.5 + k * 0.5) : k;
+    ctx.emit(P.phase === 'rail' ? 'railJoin' : P.phase === 'roll' ? 'meshStep' : 'knockNail', { x, y: P.phase === 'roll' ? 1 : H, z, q: 0.6 }); P.i++; P.beat = foot && P.phase !== 'roll' ? nextTo(P.beats, b.s) : P.beats[P.i] || null; const k = P.i / Math.max(1, n0); P.progress = R ? (P.phase === 'roll' ? k * 0.5 : 0.5 + k * 0.5) : k;
     if (!P.beat) { if (P.phase === 'roll') rolled(); else end(); }
   };
   P.pause = () => true;

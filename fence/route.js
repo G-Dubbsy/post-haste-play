@@ -55,7 +55,9 @@ export function route(f, a, b, free = null) {
  * does it from where he is, if there is room to walk the run out there. Sets L.st (fence/passes/common.js lane) and returns it.
  */
 export function standOn(f, L, p, off = 2) {
-  L.st = L.inR; if (!p) return L.st; const W = walls(f), k = clamp(((p.x - L.ox) * L.ux + (p.z - L.oz) * L.uz) / (L.len || 1)) * L.len, s = clamp(k, min(1, L.len / 2), max(L.len - 1, L.len / 2));
+  L.st = L.inR; if (!p) return L.st;
+  if (p.own) { const r = (p.x - L.ox) * L.rx + (p.z - L.oz) * L.rz, k0 = clamp(((p.x - L.ox) * L.ux + (p.z - L.oz) * L.uz) / (L.len || 1)) * L.len, d = r < 0 ? -1 : 1, [x, z] = L.at(k0, d * off); if (Math.abs(r) > 0.3 && (!f.freeAt || f.freeAt(x, z))) L.st = d; return L.st; }      // he walked up to it himself: he works from the side he is on
+  const W = walls(f), k = clamp(((p.x - L.ox) * L.ux + (p.z - L.oz) * L.uz) / (L.len || 1)) * L.len, s = clamp(k, min(1, L.len / 2), max(L.len - 1, L.len / 2));
   const straight = (d) => { const [x, z] = L.at(s, d * off); return !blocked(W, p.x, p.z, x, z); }, room = (d) => { for (let i = 0; i <= 5; i++) { const [x, z] = L.at(L.len * i / 5, d * off); if (f.freeAt && !f.freeAt(x, z)) return false; } return true; };
   if (!straight(L.inR) && room(-L.inR) && straight(-L.inR)) L.st = -L.inR; return L.st;
 }

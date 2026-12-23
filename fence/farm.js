@@ -117,7 +117,7 @@ export const FARM_TIPS = {
   // the driving work's own tip is too long with both kinds of posts named in it (play/hud.js)
   fdriven: 'No holes for the line posts: tap <b>Space</b>to stand one up, hold it to drive. <b>A</b><b>D</b>keep it plumb. Let go when the ring meets the grass',
   fset: 'The post goes in the hole first: hold <b>Space</b>and let go at the ring. Then shovel the dirt back and tamp every layer with the bar. <b>A</b><b>D</b>keep it plumb',
-  fbrace: 'Every end gets a brace: a rail, two spikes an end, and a wire twisted tight across it. Without one the end post goes over when the wire is stretched', fwire: 'Staple it to the first post, push the roll down the line, stand the wire up and stretch it. The roll picks up speed: <b>S</b>holds it back',
+  fbrace: 'Every end gets a brace: a rail, two spikes an end, and a wire twisted tight across it. Without one the end post goes over when the wire is stretched', fwire: 'Staple it to the first post, walk the roll down the line, stand the wire up and stretch it. The roll picks up speed: ease off to hold it back',
   fhot: 'An insulator on every post: tap <b>Space</b>on the ring. Then wind the wire tight. Somebody plugs it in at the very end',
   fplug: 'Tap <b>Space</b>as the ring closes. Once it is plugged in the fence is live: whoever is still working on it gets a zap',
   fclip: 'Start at the top. Wood posts take staples: tap <b>Space</b>on the ring. T-posts take clips: hold <b>Space</b>and let go on the ring',

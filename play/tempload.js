@@ -16,7 +16,7 @@ const FLUNG = { posts: 0, pipe: 0, mesh: 0, concrete: 0 };
 /** Trailer counts for play/temp.js: what is still on the truck. */
 export const TRUCK = { panel: 0, posts: 0, concrete: 0, pipe: 0, mesh: 0, gate: 0 };
 
-export function count(k, n) { return k === 'gate' ? 'The gate' : k === 'panel' ? `${n} ${n === 1 ? 'panel' : 'panels'}` : k === 'mesh' ? `${n} ${n === 1 ? 'bucket' : 'buckets'} of clamps` : k === 'concrete' ? `${n} sandbags` : k === 'pipe' ? `${n} ${n === 1 ? 'brace' : 'braces'}` : `${n} bases`; }
+export function count(k, n) { return k === 'gate' ? 'The gate' : k === 'panel' ? `${n} ${n === 1 ? 'panel' : 'panels'}` : k === 'mesh' ? `${n} ${n === 1 ? 'bucket' : 'buckets'} of clamps` : k === 'concrete' ? `${n} ${n === 1 ? 'sandbag' : 'sandbags'}` : k === 'pipe' ? `${n} ${n === 1 ? 'brace' : 'braces'}` : `${n} ${n === 1 ? 'base' : 'bases'}`; }
 /** The armful he carries from the truck (play/armful.js has no temp pictures: these are the nearest). */
 export const arm = (k) => (k === 'posts' || k === 'mesh' ? 'concrete' : k === 'panel' ? 'gate' : k);
 
@@ -52,6 +52,6 @@ function look(pile, mat) {
 export function dressLoad(tables, on) {
   const keys = { ARM, STEP, CARRY, WORD, FORKN, BACK, FLUNG };
   for (const [name, o] of Object.entries(tables)) { if (!SAVED.has(o)) SAVED.set(o, { ...o }); const was = SAVED.get(o); for (const k of Object.keys(o)) delete o[k]; Object.assign(o, was, on ? keys[name] : {}); }
-  return on ? { icon, count, arm, look, truck: (t) => { Object.assign(TRUCK, t); return { rolls: 0, gate: 0 }; } } : null;
+  return on ? { icon, count, arm, look, name: (k) => ({ posts: 'Bases', concrete: 'Sandbags', pipe: 'Braces', mesh: 'Clamps', gate: 'The gate', panel: 'Panels' })[k], truck: (t) => { Object.assign(TRUCK, t); return { rolls: 0, gate: 0 }; } } : null;
 }
 void min;

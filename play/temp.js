@@ -17,8 +17,6 @@ const { hypot, min, max, abs, sin, cos } = Math;
 export function makeTemp({ fence: f, yard, haul, trailer, mh, level, me, duo = null, seed = 1 }) {
   if (!f.spec.temp) return null;
   const host = !duo || duo.boss, L = () => haul.load, H = f.spec.height;
-  // the stuff waits in the orange box of its side: the passes fetch it from there (fence/temp.js pileFor)
-  f.tempBox = (i) => { const l = L(); if (!l?.spots?.length) return null; const sp = l.spots[l.spotOf[i]] || l.spots[0]; return [sp.x, sp.z]; };
   // ── on the trailer: a stack of panels lying flat, the feet, the sandbags, the bucket of clamps, the gate on top ──
   const g = new THREE.Group(), galv = new THREE.MeshLambertMaterial({ color: '#c3cace' }), t = meshTex(); t.repeat.set(18, H * 3 / 16);
   const pm = new THREE.MeshLambertMaterial({ color: '#cfd6d9', map: t, transparent: true, opacity: 0.95 }), sand = new THREE.MeshLambertMaterial({ color: '#c2a96f' }), orange = new THREE.MeshLambertMaterial({ color: '#e06a1c' });

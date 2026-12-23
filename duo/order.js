@@ -46,7 +46,7 @@ export function why(f, q, at = null) {
     case 'plate': case 'base': return ''; case 'drive': case 'drivem': return f.spec.farm ? '' : stand(sd.posts, false);
     case 'mesh': return stand(r.posts) || 'Hang the top rail here first'; case 'ties': return 'Roll out and pull the mesh here first'; case 'rings': return 'Tie the mesh here first'; case 'barb': return 'Hog ring the bottom wire here first';
     case 'board': return stand(r.posts) || 'Put the stringers up here first'; case 'tops': return 'Nail the boards on this side first';
-    case 'clamp': case 'bag': return 'Stand the panels up here first'; case 'tgate': return stand(r.posts) || 'Panels, clamps and sandbags on this side first';
+    case 'clamp': case 'bag': return 'Stand the panels up here first'; case 'tgate': return stand(r.posts) || 'Stand the panels on both sides of the opening first';
     case 'fplug': return 'Run some hot wire first, then plug it in'; case 'fhot': return 'Staple and clip the wire here first'; case 'fclip': return 'Stretch the wire here first'; case 'fbrace': return 'Stand the end post and the one next to it first';
     default: return stand(r ? r.posts : sd.posts);
   }

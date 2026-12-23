@@ -2,15 +2,17 @@
 //
 // Bent over, he goes back down the side: a ring every few feet along the bottom wire. Tap ACT on each. A miss leaves that one off.
 // What is done is on the run: ringQ (one per ring, in the order they went on), ringRev, ringed once the side is.
-import { clamp, lane, brake } from './common.js'; import { standOn } from '../route.js';
+import { clamp, lane, brake, stride, tapped } from './common.js'; import { standOn } from '../route.js';
 import { beatQ, firstQ, beatBands } from '../grade.js';
 
 const LANE = 1.9, HAND = 0.7, W = 0.62; export const RING_GAP = 3.4, RING_Y = 0.22;
 /** How many go on in a bay. */
+/** Where they all are, feet from the end he started at. */
+export const ringsAt = (f, run, rev) => { const a = run.bays.flatMap((i, j) => { const s0 = run.at[j], len = run.at[j + 1] - s0, n = ringsIn(len); return Array.from({ length: n }, (_, k) => s0 + len * (k + 0.5) / n); }); return rev ? a.map((s) => run.len - s).reverse() : a; };
 export const ringsIn = (len) => Math.max(1, Math.round(len / RING_GAP));
 
 export function makeRings(ctx, run, rev = false) {
-  const f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), bays = run.bays.map((i, j) => ({ b: f.bays[i], s0: run.at[j], len: run.at[j + 1] - run.at[j] })), beats = [];
+  const foot = !!ctx.foot?.(), f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), bays = run.bays.map((i, j) => ({ b: f.bays[i], s0: run.at[j], len: run.at[j + 1] - run.at[j] })), beats = [];
   for (const o of bays) { const n = ringsIn(o.len); for (let k = 0; k < n; k++) beats.push({ kind: 'ring', s: o.s0 + o.len * (k + 0.5) / n, bay: o.b, w: W, q: -1 }); }
   if (rev) { for (const b of beats) b.s = run.len - b.s; beats.reverse(); }
   const old = run.ringRev === rev && run.ringQ?.length ? run.ringQ : null, i0 = old ? old.length : 0; if (!old) { run.ringQ = []; run.ringRev = rev; } else old.forEach((q, i) => { if (beats[i]) beats[i].q = q; });
@@ -21,14 +23,14 @@ export function makeRings(ctx, run, rev = false) {
     if (mine.every((x) => x.q >= 0)) { const y = b.bay; y.q = clamp(0.92 * (y.q || 0) + 0.08 * mine.reduce((a, x) => a + x.q, 0) / mine.length); }
   };
   P.update = (dt, { input, player }) => {
-    if (P.done) return; P.t += dt; slow = Math.max(0, slow - dt); P.hand = L.along(player) + HAND; player.mode = 'walk'; player.pose = 'stoop'; player.carry = 'hogrings';
-    const b = P.beat, v = 4.4 + 2.8 * ctx.flow(); player.path = L.path(0.9, L.len - 0.9, L.st * LANE, P.i === i0 ? brake(from + 0.05 - P.hand, 8) : slow > 0 ? v * 0.5 : v);
-    if (P.i === i0 && P.hand > from + (from < 1.2 ? (P.back ? 1.9 : 4) : P.back ? 0.8 : 1)) { P.back = true; player.pose = 'idle'; player.path = { ...L.path(L.len + 2, 0.9, -L.st * LANE, 9), auto: true }; return; }
+    if (P.done) return; P.t += dt; slow = Math.max(0, slow - dt); if (!foot) P.hand = L.along(player) + HAND; player.mode = 'walk'; player.pose = 'stoop'; player.carry = 'hogrings';
+    const b = P.beat, v = 4.4 + 2.8 * ctx.flow(); if (foot) P.hand = stride(P, L, player, v, HAND, b.s, beats[P.i - 1]?.s); else player.path = L.path(0.9, L.len - 0.9, L.st * LANE, P.i === i0 ? brake(from + 0.05 - P.hand, 8) : slow > 0 ? v * 0.5 : v);
+    if (!foot && P.i === i0 && P.hand > from + (from < 1.2 ? (P.back ? 1.9 : 4) : P.back ? 0.8 : 1)) { P.back = true; player.pose = 'idle'; player.path = { ...L.path(L.len + 2, 0.9, -L.st * LANE, 9), auto: true }; return; }
     if (b) {
       const err = P.err = P.hand - b.s, [x, z] = L.at(b.s);
       if (input.act?.pressed) {
-        if (err > -b.w * 1.3) { const q = P.i > i0 ? beatQ(err, b.w) : firstQ(err, b.w); score(b, q); ctx.emit('tie', { x, y: RING_Y, z, q, ring: true }); ctx.hit(q, 3, { x, y: 1.6, z }); ctx.kick(0.05); } else { slow = 0.2; ctx.miss(0.5); }
-      } else if (P.i > i0 && (err > b.w || (L.along(player) > L.len - 1 && (P.end = (P.end || 0) + dt) > 0.9))) { score(b, 0); P.end = 0; ctx.miss(); }
+        if (foot ? tapped(ctx, P, input, err, b.w) : err > -b.w * 1.3) { const q = P.i > i0 ? beatQ(err, b.w) : firstQ(err, b.w); score(b, q); ctx.emit('tie', { x, y: RING_Y, z, q, ring: true }); ctx.hit(q, 3, { x, y: 1.6, z }); ctx.kick(0.05); } else if (!foot) { slow = 0.2; ctx.miss(0.5); }
+      } else if (!foot && P.i > i0 && (err > b.w || (L.along(player) > L.len - 1 && (P.end = (P.end || 0) + dt) > 0.9))) { score(b, 0); P.end = 0; ctx.miss(); }
     }
     if (!P.beat) { run.ringed = true; P.done = true; P.progress = 1; }
   };

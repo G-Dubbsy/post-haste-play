@@ -30,6 +30,8 @@ export function makeAround(f, machines) {
       for (const m of still()) { const q = span(m, sd.ax, sd.az, sd.ux, sd.uz, 0.3), r0 = min(q.r0, q.r1), r1 = max(q.r0, q.r1); if (q.s1 > a - 1.5 && q.s0 < b + (P.kind === 'mesh' ? 4.5 : 1.5) && r0 < 0.9 && r1 > -0.9) return m; }
       return null;
     },
+    /** The machine that stands right on this spot. */
+    on(x, z, g = 1.2) { for (const m of still()) { const s = m.state, c = cos(s.heading), n = sin(s.heading), dx = x - s.x, dz = z - s.z; if (abs(dx * c - dz * n) < (m.solid?.hx ?? HX) + g && abs(dx * n + dz * c) < (m.solid?.hz ?? HZ) + g) return m; } return null; },
     /** A walk to one spot (path.to, the farm passes) is no lane: he has to get there. Standing still at the work (no lane, no speed) is none either.
      *  Step the working lane out round the machine. Run after the pass has laid its path for this step. */
     adjust(st) {

@@ -6,7 +6,7 @@
 // A straight hole holds the post straight for you. A crooked one keeps shoving it back over.
 import { clamp, lerp, ramp, lane, brake } from './common.js';
 import { leanRight, setLeanRight, missOf, lineQ, refit } from '../model.js';
-import { inches } from './dig.js';
+import { inches } from './dig.js'; import { standOn } from '../route.js';
 import { fallBands, note, row } from '../grade.js';
 
 const LANE = 2.1, BEFORE = 2.3, CLOSE = [1.15, 0.95], { abs } = Math;
@@ -31,7 +31,7 @@ const FEEL = {
 
 /** live (two players): { taken(p) the other one has it, first() the post to start with, more() holes are still being dug, limit() feet along the side you can walk to while you wait }. */
 export function makeSet(ctx, side, rev = true, live = null) {
-  const f = ctx.fence, L = lane(f, side, rev), all = side.posts.map((i) => f.posts[i]), todo = all.filter((p) => !p.driven && (p.state === 'hole' || p.state === 'post'));      // a driven one that stands is not waiting for concrete
+  const foot = !!ctx.foot?.(), f = ctx.fence, L = lane(f, side, rev), all = side.posts.map((i) => f.posts[i]), todo = all.filter((p) => !p.driven && (p.state === 'hole' || p.state === 'post'));      // a driven one that stands is not waiting for concrete
   if (rev) todo.reverse();
   const P = { kind: 'set', side, progress: todo.length ? 0 : 1, done: !todo.length, phase: 'walk', post: todo[0] || null, live: !!live, count: todo.length, lean: 0, leanV: 0, fill: 0, cure: 0, bias: 0, grip: 0, near: 9, t: 0 };
   let redo = 0, spade = 0, F = FEEL.loam, way = 1, jolt = 0, k = 0, dropT = 0, away = 0, splash = 0, calm = 0, off = false; const hollow = !(f.spec.solid ?? f.spec.wood), ENOUGH = 0.8;
@@ -67,7 +67,7 @@ export function makeSet(ctx, side, rev = true, live = null) {
     h.depth = want * Math.min(1, (redo - 0.3) / 0.7); h.pile = h.depth; p.depth = h.depth; if (redo >= 1) { redo = 0; P.deep = null; p.digQ = 0.75; P.fix = ''; }
   }
 
-  P.enter = (st) => L.at(clamp(live || !P.post ? L.along(st) : L.ofPost(P.post) - BEFORE, 1.3, L.len - 1.3), L.inR * LANE);      // the digging can end anywhere: walk to the first one
+  P.enter = (st) => { if (foot) standOn(f, L, st, LANE); return L.at(clamp(live || !P.post ? L.along(st) : L.ofPost(P.post) - BEFORE, 1.3, L.len - 1.3), L.st * LANE); };      // the digging can end anywhere: walk to the first one
 
   /** Where it ends up if you let go now: a crooked hole pulls it back over. */
   const rests = () => (Math.abs(P.bias) > 3.2 ? P.lean + (P.bias - Math.sign(P.bias) * 3.2) * 0.75 : P.lean);
@@ -103,20 +103,21 @@ export function makeSet(ctx, side, rev = true, live = null) {
     const s = L.along(player), act = !!input.act?.down, mx = push(input), p = P.post;
     player.mode = 'walk'; at = s;
     if (P.first) { P.first = false; pick(); return; }
-    if (P.phase === 'wait') { pick(); if (P.phase === 'wait' && !P.done) { haul(player); player.path = L.path(-4, L.len + 3, L.inR * LANE, brake((rev ? L.len - live.limit() : live.limit()) - s, 8)); } return; }
+    if (P.phase === 'wait') { pick(); if (P.phase === 'wait' && !P.done) { haul(player); player.path = L.path(-4, L.len + 3, L.st * LANE, brake((rev ? L.len - live.limit() : live.limit()) - s, 8)); } return; }
     if (P.phase === 'walk') {
       if (live && p.state !== 'hole' && p.state !== 'post') { pick(); return; }                     // somebody filled it in again
       const d = L.ofPost(p) - BEFORE - s; P.near = d; P.fix = redo > 0 ? 'redig' : P.fix === 'ream' && input.alt?.down ? 'ream' : Math.abs(d) < 2.6 && p.state === 'hole' && !(p.fill > 0.02) ? wrong(p) : '';
-      if (P.fix && input.alt?.down) { player.pose = 'dig'; player.carry = 'shovel'; player.path = L.path(-4, L.len + 3, L.inR * LANE, 0); mend(dt, p); return; } if (redo > 0) { player.pose = 'idle'; player.path = L.path(-4, L.len + 3, L.inR * LANE, 0); return; }
+      if (P.fix && input.alt?.down) { player.pose = 'dig'; player.carry = 'shovel'; player.path = L.path(-4, L.len + 3, L.st * LANE, 0); mend(dt, p); return; } if (redo > 0) { player.pose = 'idle'; player.path = L.path(-4, L.len + 3, L.st * LANE, 0); return; }
       haul(player);
-      player.path = L.path(-4, L.len + 3, L.inR * LANE, brake(d + 0.2, (8.5 + 3 * ctx.flow()) * (0.5 + 0.5 * (ctx.pace?.('set') ?? 1))));      // a barrow that drags, or bags on his shoulder
+      player.path = L.path(-4, L.len + 3, L.st * LANE, brake(d + 0.2, (8.5 + 3 * ctx.flow()) * (0.5 + 0.5 * (ctx.pace?.('set') ?? 1))));      // a barrow that drags, or bags on his shoulder
       if (d < -1.2) { player.path.max = -8; player.path.auto = true; }                       // the open one is behind you
-      if (act && d > -3 && (d < 0.3 || (input.act.pressed && d < 2.2))) {
+      if (foot) player.path = d >= 0 ? { ...L.path(-4, L.len + 3, L.st * LANE, brake(d + 0.05, 8)), auto: true } : { ...L.path(L.len + 4, -4, -L.st * LANE, brake(0.05 - d, 8)), auto: true };      // he walked here himself: the last couple of feet, either way
+      if (foot ? Math.abs(d) < 0.35 && (act || !P.fix) : act && d > -3 && (d < 0.3 || (input.act.pressed && d < 2.2))) {
         start(p, p.state === 'post');
       }
       return;
     }
-    if (P.phase === 'pour') player.path = L.path(-4, L.len + 3, L.inR * LANE, 0); else { const d = L.ofPost(p) - CLOSE[0] - s; player.path = { ...L.path(-4, L.len + 3, L.inR * CLOSE[1], abs(d) < 0.12 ? 0 : clamp(d * 5, -5, 5)), auto: true }; }      // in close, both hands on the post (play/toolview.js)
+    if (P.phase === 'pour') player.path = L.path(-4, L.len + 3, L.st * LANE, 0); else { const d = L.ofPost(p) - CLOSE[0] - s; player.path = { ...L.path(-4, L.len + 3, L.st * CLOSE[1], abs(d) < 0.12 ? 0 : clamp(d * 5, -5, 5)), auto: true }; }      // in close, both hands on the post (play/toolview.js)
     player.carry = null; player.pose = 'set';
     if (P.phase === 'drop') {
       dropT -= dt; p.drop = clamp(dropT / (hollow ? STAND.hollow : STAND.solid)) ** 0.6;
@@ -128,7 +129,7 @@ export function makeSet(ctx, side, rev = true, live = null) {
     if (live && p.state !== 'hole' && p.state !== 'post') { pick(); return; }      // it is not there any more
     if (P.phase === 'pour') {
       if (act && P.fill < 1.36) {
-        player.pose = barrow() ? (L.inR > 0 ? 'scoopL' : 'scoopR') : 'pour'; player.carry = barrow() ? 'shovel' : 'bag'; P.fill += dt * (0.6 + 0.12 * ctx.flow()) * (F.flow || 1) * (ctx.pace?.('set') ?? 1) / (1 + p.hole.wide * 0.5) / (p.terminal ? 1.3 : 1);
+        player.pose = barrow() ? (L.st > 0 ? 'scoopL' : 'scoopR') : 'pour'; player.carry = barrow() ? 'shovel' : 'bag'; P.fill += dt * (0.6 + 0.12 * ctx.flow()) * (F.flow || 1) * (ctx.pace?.('set') ?? 1) / (1 + p.hole.wide * 0.5) / (p.terminal ? 1.3 : 1);
         splash -= dt; if (splash <= 0) { splash = 0.12; ctx.emit('pour', { x: p.x, y: 0.2, z: p.z, q: clamp(P.fill), over: P.fill > 1.1 }); }
       }
       p.fill = P.fill; if (P.fill >= 1.36 || (!act && P.fill >= ENOUGH) || (away > 0.5 && P.fill > 0.3)) { away = 0; if (p.state === 'post') { P.phase = 'plumb'; P.leanV = P.lean > 0 ? 10 : -10; } else { stand(p); P.short = P.fill < ENOUGH; } }
@@ -153,7 +154,7 @@ export function makeSet(ctx, side, rev = true, live = null) {
     if (P.fix) return { x: p.x, z: p.z, label: '', key: ['Q', redo > 0 ? `keep digging. ${Math.round(redo * 100)}%` : P.fix === 'ream' ? `hold to ream it over, ${missOf(p).d > 0.3 ? `${inches(missOf(p).d)} off` : 'it is crooked'}` : `hold to fill it and dig a new one, ${inches(missOf(p).d)} off`], or: redo > 0 ? null : ['Space', 'good enough'] };
     return { x: p.x, z: p.z, label: P.near < 3 ? !hollow || p.fill >= ENOUGH || p.state === 'post' ? 'Hold to set the post' : 'Hold to pour the concrete' : 'To the next hole' };
   };
-  P.cam = () => (P.phase === 'walk' || !P.post ? { dist: 12, height: 6.4, yaw: -0.3 * L.inR, look: null, k: 2.4 } : { dist: 9.5, height: 5, yaw: -0.42 * L.inR, look: { x: P.post.x, y: 2.7, z: P.post.z }, k: 3.2 });
+  P.cam = () => (P.phase === 'walk' || !P.post ? { dist: 12, height: 6.4, yaw: -0.3 * L.st, look: null, k: 2.4 } : { dist: 9.5, height: 5, yaw: -0.42 * L.st, look: { x: P.post.x, y: 2.7, z: P.post.z }, k: 3.2 });
   P.lane = L;
   return P;
 }

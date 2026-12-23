@@ -17,8 +17,8 @@ export const TEMP_WORDS = { base: 'Put out the bases', tpanel: 'Stand the panels
 export const TEMP_THE = { base: 'the bases', tpanel: 'the panels', clamp: 'the clamps', bag: 'the sandbags', tgate: 'the gate' };
 export const TEMP_DOING = { base: 'putting out bases', tpanel: 'on the panels', clamp: 'clamping', bag: 'bagging', tgate: 'hanging the gate' };
 export const TEMP_TIPS = {
-  base: 'At the orange box <b>Space</b>picks up bases. Carry them to the paint and tap <b>Space</b>when the base is on the line',
-  tpanel: 'Pick up a panel at the box, <b>W</b>carry it to its bases. Hold <b>Space</b>to stand it up, let go at the ring, then tap as the legs line up',
+  base: 'Take bases off the truck and run them to the paint. Tap <b>Space</b>when one sits on the line. Any mark, any order',
+  tpanel: 'Carry a panel to any two bases. Hold <b>Space</b>to stand it up, let go at the ring, then tap as the legs line up',
   clamp: 'At every joint, head high: tap <b>Space</b>three times as the ratchet comes round. A loose clamp rattles in the wind',
   bag: 'A sandbag on every base, a brace at each corner. Hold <b>Space</b>to lift, let go when the ring closes',
   tgate: 'The gate is a panel on a wheel: two hinge clamps, set the wheel down level, then the chain and lock',
@@ -54,29 +54,19 @@ export function bayQ(f, b) {
   return b.pan === 1 ? clamp(0.55 * (b.sq ?? 0.5) + 0.45 * held) : 0;
 }
 export function settle(f) { for (const b of f.bays) if (!b.gate && f.spec.temp) { b.q = bayQ(f, b); const done = b.pan === 1 && [f.posts[b.a], f.posts[b.b]].every((p) => p.bag === 1 || p.br === 1); b.rail = b.mesh = done ? 1 : 0; } }
-/** Where the stuff waits when there is no orange box (the checks): 7 ft in from the middle of the side. */
-export function pileFor(f, sd) { const b = f.tempBox?.(sd.i); if (b) return b; const k = sd.len / 2; return [sd.ax + sd.ux * k + sd.nx * 7, sd.az + sd.uz * k + sd.nz * 7]; }
-/** The running order for one side: bases out, then each run's panels up and clamped, bags and braces, then the gate. */
-export function tempOrder(f, sd, M) {
-  const rs = sd.runs.map((i) => f.runs[i]), out = [(c) => M.base(c, sd)];
-  for (const r of rs) if (!r.gate) out.push((c) => M.panel(c, r), (c) => M.clamp(c, sd));      // clamp each run as soon as its panels are up
-  out.push((c) => M.bag(c, sd));
-  for (const r of rs) if (r.gate) out.push((c) => M.gate(c, r));
-  return out;
-}
 /** Two players' list: is this piece of temp work done, and may it start. */
 export function tempDone(f, q) {
   const r = q.run, ps = q.side.posts.map((i) => f.posts[i]);
   switch (q.kind) { case 'base': return ps.every((p) => p.state === 'set'); case 'tpanel': return !!r.panel.fin; case 'clamp': return clampJoints(f, q.side).every((p) => p.cl === 1); case 'bag': return bagJoints(f, q.side).every((p) => p.bag === 1 || p.br === 1); default: return r.leaf.state === 'shut'; }
 }
-export function tempReady(f, q, done) {
-  const r = q.run, sd = q.side, rs = sd.runs.map((i) => f.runs[i]);
+export function tempReady(f, q) {
+  const r = q.run, sd = q.side;
   switch (q.kind) {
     case 'base': return true;
     case 'tpanel': return r.posts.every((i) => f.posts[i].state === 'set');
     case 'clamp': return clampJoints(f, sd).some((p) => p.cl !== 1 && panelsAt(f, p).every((b) => b.pan === 1));
     case 'bag': return bagJoints(f, sd).some((p) => p.bag !== 1 && p.br !== 1 && p.state === 'set' && panelsAt(f, p).some((b) => b.pan === 1));
-    default: return rs.filter((x) => !x.gate).every((x) => x.panel.fin) && done({ kind: 'bag', side: sd, run: null });
+    default: return [r.posts[0], r.posts.at(-1)].every((i) => f.posts[i].state === 'set' && panelsAt(f, f.posts[i]).every((b) => b.pan === 1));      // a panel standing on both sides of the opening
   }
 }
 /** The project card: plain words. */

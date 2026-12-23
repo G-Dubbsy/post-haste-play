@@ -6,7 +6,7 @@
 // What you did stays in the fence: b.wb holds [gap in inches (+ wider, - crowded), lean in degrees, top in inches (+ high)] for
 // each board of the bay, 99 where none is on yet. b.pan = 1 once a board is on (it is a wall then); b.q when the bay is full.
 // Two players can each take part of the same run (from, to: bays, in run order).
-import { clamp, lane, brake, wob } from './common.js';
+import { clamp, lane, brake, wob, stride, tapped } from './common.js';
 import { beatQ, beatBands, fallBands, note, row } from '../grade.js';
 import { standOn } from '../route.js';
 import { boardsIn } from '../wood.js';
@@ -20,7 +20,7 @@ export const bayFull = (b) => !!b.wb?.length && b.wb.every((v, i) => i % 3 || v 
 export function bayQ(b) { let a = 0, n = 0; for (let i = 0; i < b.wb.length; i += 3) { a += boardQ(b.wb[i], b.wb[i + 2]); n++; } return clamp(0.35 * (b.wsq ?? 0.7) + 0.65 * (n ? a / n : 0)); }
 
 export function makeBoard(ctx, run, rev = false, { from = 0, to = run.bays.length } = {}) {
-  const f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), ids = run.bays.slice(from, to);
+  const foot = !!ctx.foot?.(), f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), ids = run.bays.slice(from, to);
   // the beats: every board of the bays in hand, in the order you walk to them
   const beats = []; let pitch = 0;
   run.bays.forEach((id, j) => {
@@ -48,21 +48,21 @@ export function makeBoard(ctx, run, rev = false, { from = 0, to = run.bays.lengt
   P.update = (dt, { input, player }) => {
     if (P.done) return;
     P.t += dt; P.slow = Math.max(0, P.slow - dt);
-    const s = L.along(player); P.hand = s + HAND;
+    const s = L.along(player); if (!foot) P.hand = s + HAND;
     player.mode = 'walk'; player.pose = 'tie'; player.carry = ctx.has?.('nailer') === false ? 'hammer' : 'nailer';
     // the tops wander; W / S hold them on the string
-    const my = input.my || 0; P.lift += my * dt * 5.5; P.top = wob(seed, P.t * 0.5) * (1.4 + 1.6 * f.hard) + Math.sin(P.t * 0.37 + seed) * 0.6 + P.lift; P.lift = clamp(P.lift, -6, 6);
+    const my = foot ? 0 : input.my || 0; if (foot) P.top = 0; else { P.lift += my * dt * 5.5; P.top = wob(seed, P.t * 0.5) * (1.4 + 1.6 * f.hard) + Math.sin(P.t * 0.37 + seed) * 0.6 + P.lift; P.lift = clamp(P.lift, -6, 6); }
     const v = P.pitch * (2.2 + 0.8 * ctx.flow()) * (P.slow > 0 ? 0.4 : 1) * (ctx.pace?.('board') ?? 1);
     const b = P.beat; if (!b) return finish();
-    player.path = { ...L.path(-HAND - 0.3, L.len + 0.5, L.st * LANE, P.i > i0 ? v : brake(b.s + 0.02 - P.hand, 6)), auto: true };      // the first one waits for you
-    if (P.i === i0 && P.hand > b.s + 0.5) { player.path = { ...L.path(L.len + 2, -HAND - 0.3, -L.st * LANE, 6), auto: true }; return; }        // started past it: back up
+    if (foot) P.hand = stride(P, L, player, v * 1.25, HAND, b.s, beats[P.i - 1]?.s); else player.path = { ...L.path(-HAND - 0.3, L.len + 0.5, L.st * LANE, P.i > i0 ? v : brake(b.s + 0.02 - P.hand, 6)), auto: true };      // the first one waits for you
+    if (!foot && P.i === i0 && P.hand > b.s + 0.5) { player.path = { ...L.path(L.len + 2, -HAND - 0.3, -L.st * LANE, 6), auto: true }; return; }        // started past it: back up
     const err = P.hand - b.s; P.err = err;
-    if (input.act?.pressed && err > -P.pitch * 0.6) land(b, err, 'hit');
+    if (foot) { if (tapped(ctx, P, input, err, Math.max(W, 0.3))) land(b, err, 'hit'); } else if (input.act?.pressed && err > -P.pitch * 0.6) land(b, err, 'hit');
     else if (P.i > i0 && (err > W * 1.4 || (s > L.len + 0.3 && (P.end = (P.end || 0) + dt) > 0.6))) { note('late'); land(b, W * 1.4, 'late'); P.slow = 0.35; ctx.miss(); }      // went past it: the gun fires late and leaves a gap
   };
   P.guide = () => {
     const b = P.beat; if (!b) return { x: 0, z: 0, label: '' }; const [x, z] = L.at(b.s), off = Math.abs(P.top) > 0.7;
-    return { x, z, y: f.spec.height - 0.4, label: P.waits ? 'Nail the first board' : off ? (P.top > 0 ? 'Tops high: S' : 'Tops low: W') : 'Board', close: clamp(1 - Math.abs(P.err ?? 9) / 3), err: P.err, bands: beatBands(W), live: [row('Tops', P.top, fallBands(0.35, 1.6))], ring: true, on: true, key: ['Space', 'tap as the nailer reaches each board'], or: ['W S', off ? `tops ${P.top > 0 ? 'high' : 'low'}: back on the string` : 'keep the tops on the string'] };
+    return { x, z, y: f.spec.height - 0.4, label: P.waits ? 'Nail the first board' : off ? (P.top > 0 ? 'Tops high: S' : 'Tops low: W') : 'Board', close: clamp(1 - Math.abs(P.err ?? 9) / 3), err: P.err, bands: beatBands(W), live: foot ? null : [row('Tops', P.top, fallBands(0.35, 1.6))], ring: true, on: true, key: ['Space', 'tap as the nailer reaches each board'], or: foot ? null : ['W S', off ? `tops ${P.top > 0 ? 'high' : 'low'}: back on the string` : 'keep the tops on the string'] };
   };
   P.cam = () => ({ dist: 10, height: f.spec.height + 1.6, yaw: -0.5 * L.st, look: { x: L.at(P.hand + 2)[0], y: f.spec.height - 1.2, z: L.at(P.hand + 2)[1] }, k: 2.6 });
   Object.defineProperty(P, 'waits', { get: () => P.i === i0 });

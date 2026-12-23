@@ -23,8 +23,8 @@ import { makeHandDig } from './passes/handdig.js';
 import { makeDrive } from './passes/drive.js';
 import { byMachine } from './driven.js';
 import { tearOrder } from './old.js';
-import { TEMP_MAKERS as TM } from './passes/temp.js';
-import { tempOrder } from './temp.js';
+import { tempPass } from './passes/temp.js';
+import { tempOrder, gateAgain, fallen } from './temphands.js';
 import { farmOrder } from './farmbuild.js';
 import { makeFGate } from './passes/farm.js';
 
@@ -71,7 +71,7 @@ export function makeBuild(fence, { shout = emit, free = null } = {}) {
     const rs = sd.runs.map((i) => runs[i]), work = rs.filter((r) => !r.gate);
     const drives = [false, true].filter((m) => sd.posts.some((i) => fence.posts[i].driven && byMachine(fence, fence.posts[i]) === m)).map((m) => (c) => makeDrive(c, sd, false, m));      // driven posts: any that are dug and set go first (fence/passes/drive.js)
     if (fence.spec.wood) { const a = woodOrder(fence, sd); a.splice(2, 0, ...drives); order.push(...a); continue; }      // wood: fence/woodbuild.js
-    if (fence.spec.temp) { order.push(...tempOrder(fence, sd, TM)); continue; }      // temp fence panels: bases, panels, clamps, sandbags, the gate (fence/temp.js)
+    if (fence.spec.temp) { order.push(...tempOrder(fence, sd, tempPass)); continue; }      // temp fence panels: one spot after another (fence/temphands.js). The game itself takes them in any order: duo/tempwork.js
     if (fence.spec.farm) { order.push(...farmOrder(fence, sd, farmEnd)); continue; }      // farm fence: posts, line posts, braces, wire, staples, the tube gate (fence/farmbuild.js)
     order.push((c) => makeDig(c, sd, false), (c) => makeSet(c, sd, true));
     order.push(...drives);
@@ -98,7 +98,7 @@ export function makeBuild(fence, { shout = emit, free = null } = {}) {
   /** Walking round to the next piece of work: nothing to press, and the camera goes along. */
   Object.defineProperty(B, 'going', { get: () => walk.long });
   /** A gate that was hung badly is taken up again, now: levelled and latched once more. Whatever was next waits its turn. */
-  B.redo = (run) => { const mk = (c) => (run.leaf?.temp ? TM.gate : run.leaf?.farm ? makeFGate : run.leaf?.pool ? makePoolGate : makeGate)(c, run, false), add = run.temp && !run.gate ? [(c) => TM.panel(c, run), (c) => TM.clamp(c, fence.sides[run.side]), (c) => TM.bag(c, fence.sides[run.side])].map((m) => (c) => Object.assign(m(c), { redo: true })) : [mk]; if (B.done) { B.done = fence.done = false; B.index = order.length - 1; B.pass = null; } const at = B.pass ? B.index : B.index + 1; if (run.temp && !run.gate && B.pass && order[at]) { const cur = order[at]; order[at] = (c) => Object.assign(cur(c), { redo: true }); }      // blown over: up again at once, then back to what he was doing, no E
+  B.redo = (run) => { const mk = (c) => (run.leaf?.farm ? makeFGate : run.leaf?.pool ? makePoolGate : makeGate)(c, run, false), add = run.temp && !run.gate ? fallen(fence, run, tempPass).map((m) => (c) => Object.assign(m(c), { redo: true })) : run.leaf?.temp ? gateAgain(fence, run, tempPass) : [mk]; if (B.done) { B.done = fence.done = false; B.index = order.length - 1; B.pass = null; } const at = B.pass ? B.index : B.index + 1; if (run.temp && !run.gate && B.pass && order[at]) { const cur = order[at]; order[at] = (c) => Object.assign(cur(c), { redo: true }); }      // blown over: up again at once, then back to what he was doing, no E
     order.splice(at, 0, ...add); B.index = at - 1; B.pass = null; B.count = order.length; };
   /** No machine came along: this side's holes are dug by hand (on), or the machine is here again (off). Only while nobody is at it. */
   B.byHand = (on) => { const P = B.pass, o = P && { t0: P.t0, m0: P.m0, b0: P.b0 }; if (!P || (P.kind === 'handdig') === on || (P.kind !== 'dig' && P.kind !== 'handdig')) return; const N = (on ? makeHandDig : makeDig)(ctx, P.side, false); if (!N.done) B.pass = Object.assign(N, o); };
@@ -112,7 +112,7 @@ export function makeBuild(fence, { shout = emit, free = null } = {}) {
     if (rest > 0) { rest -= dt; world = { ...world, input: { ...world.input, act: NO_ACT } }; }   // a button still down from the last pass doesn't start this one
     if (fresh) { const to = fresh === B.pass && B.pass.enter ? B.pass.enter(st) : null; if (to) walk.go(st, to); fresh = null; }
     if (walk.step(dt, st)) { B.pass.carry?.(dt, st); return; }                            // round the end or through the gate, never through the fence
-    B.pass.update(dt, world);
+    B.pass.update(dt, world); if (fence.spec.temp && B.pass.soft) world.player.path = null;
     reach(world.player);
     B.progress = (B.index + B.pass.progress) / order.length;
     if (B.pass.done) {

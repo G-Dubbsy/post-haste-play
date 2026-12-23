@@ -79,6 +79,8 @@ export function makeGate(ctx, run, rev = false) {
     }
     player.pose = 'idle'; P.progress = 0.95 + 0.05 * clamp(age / 0.7); if (age > 0.7) { P.done = true; P.progress = 1; }
   };
+  /** Let go of, or knocked off his feet: it stays as far as it was. (Not when he is walked: then it is held to the end.) */
+  if (ctx.foot?.()) P.pause = () => { if (P.phase === 'shut') return false; if (P.phase === 'walk' && leaf.state === 'carried') leaf.state = 'none'; if (P.phase === 'lift') { P.lift = leaf.lift = 0; } if (P.phase === 'latch') { leaf.swing = 1; } return true; };
   /** The top corner of the open leaf at its latch end. */
   const tip = () => { const th = inS * OPEN, ex = side.ux * Math.cos(th) + side.uz * Math.sin(th), ez = side.uz * Math.cos(th) - side.ux * Math.sin(th); return [hp.x + side.ux * 0.35 + ex * wide, hp.z + side.uz * 0.35 + ez * wide]; };
   const step = (n, t) => `${t} (step ${n} of 4)`;

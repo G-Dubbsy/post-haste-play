@@ -12,8 +12,8 @@ export function woodBot(P, K, R, m, dt, player, level) {
   } else if (P.kind === 'board') {
     const b = P.beat, v = Math.max(0.5, player.speed);
     if (b !== m.target) { m.target = b; m.aim = R.bell() * K.hand * 0.9 + K.late * R.next() * 0.6; m.hit = false; if (level === 'bad' && R.chance(0.14)) m.aim = 9; }
-    if (b && P.waits && m.hit && m.tap < -0.5) m.hit = false;      // the first one is still waiting: that tap did not count
-    if (b && !m.hit && m.tap <= -0.03 && P.hand - b.s >= (P.waits ? -0.05 : m.aim * v * 0.5 - 0.02)) { m.tap = 0.05; m.hit = true; }
+    if (b && (P.waits || P.walks) && m.hit && m.tap < -0.5) m.hit = false;      // the first one is still waiting: that tap did not count
+    if (b && !m.hit && m.tap <= -0.03 && (P.walks ? Math.abs(P.hand - b.s) < 0.05 + Math.abs(m.aim > 3 ? 0.2 : m.aim) : P.hand - b.s >= (P.waits ? -0.05 : m.aim * v * 0.5 - 0.02))) { m.tap = 0.05; m.hit = true; }
     out.act = m.tap > 0; m.seen = (m.seen ?? P.top) + (P.top - (m.seen ?? P.top)) * Math.min(1, dt / Math.max(0.05, K.lag));      // what he sees of the tops, a little late
     out.my = Math.abs(m.seen) > 0.25 + K.hand * 5 ? -Math.sign(m.seen) * clamp(Math.abs(m.seen) / 1.5, 0.3, 1) : 0;
   } else if (P.kind === 'tops') { if (P.phase === 'cut') out.act = ring(1.2); }

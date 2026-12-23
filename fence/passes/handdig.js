@@ -12,7 +12,7 @@ const { hypot } = Math, BACK = 1.15, HOUSE = 13, BAR = new Set(['rock', 'brick',
 
 /** from: the mark to begin at (the one you stand at). After that it is always the nearest one left on this side. can(p): may this one be dug yet (the old fence is out of the way there). */
 export function makeHandDig(ctx, side, from = null, can = () => true) {
-  const f = ctx.fence, L = lane(f, side), mine = side.posts.map((i) => f.posts[i]), left = () => mine.filter((p) => p.state === 'mark' && can(p)), count = left().length;
+  const foot = !!ctx.foot?.(), f = ctx.fence, L = lane(f, side), mine = side.posts.map((i) => f.posts[i]), left = () => mine.filter((p) => p.state === 'mark' && can(p)), count = left().length;
   const P = { kind: 'handdig', side, lane: L, progress: count ? 0 : 1, done: !count, phase: 'walk', post: (from && left().includes(from) ? from : left()[0]) || null, count, t: 0, depth: 0, target: 1, bar: false };
   let round = false, beat = 0, first = P.post, last = from; const next = () => { const a = left(); return (from && last ? a.sort((p, q) => hypot(p.mx - last.mx, p.mz - last.mz) - hypot(q.mx - last.mx, q.mz - last.mz)) : a)[0] || null; };
   const along = (p) => (p.mx - L.ox) * L.ux + (p.mz - L.oz) * L.uz;
@@ -36,7 +36,7 @@ export function makeHandDig(ctx, side, from = null, can = () => true) {
     if (P.phase === 'walk') {
       player.pose = 'carry'; player.carry = 'clamshell'; player.facing = 1; const v = brake(Math.abs(d) + 0.05, 7);
       player.path = d >= 0 ? { ...L.path(-4, L.len + 4, 0, v), auto: true } : { ...L.path(L.len + 4, -4, 0, v), auto: true };
-      if (Math.abs(d) < 0.25) { player.facing = way; if (act || p !== first) start(p); } return;      // the first one waits for you
+      if (Math.abs(d) < 0.25) { player.facing = way; if (act || p !== first || foot) start(p); } return;      // the first one waits for you
     }
     player.path = L.path(-4, L.len + 4, 0, 0); player.facing = way; const g = p.ground, band = g.bands.find((b) => P.depth >= b.d0 && P.depth < b.d1), bar = P.bar = !!band && BAR.has(band.kind); player.carry = bar ? 'bar' : 'clamshell';
     if (!act) { player.pose = 'carry'; return; }

@@ -28,5 +28,32 @@ export function lane(f, side, rev = false, from = 0, to = side.len) {
     path: (a, b, right, max) => ({ ax: ox + ux * a, az: oz + uz * a, bx: ox + ux * b, bz: oz + uz * b, side: right, max }),
   };
 }
+/** Is this the one he has hold of? He walks from one to the next himself and Space takes hold of one (duo/points.js), so ctx.aim says which. No aim: all of them. */
+export const mine = (ctx, o) => !ctx.aim || ctx.aim.post === o || ctx.aim.bay === o || ctx.aim.brace === o;
 /** Top speed that still lets you stop dead in `d` feet. */
 export const brake = (d, vmax, dec = 13) => Math.min(vmax, d <= 0 ? 0 : Math.sqrt(2 * dec * d));
+
+/** How far off the line, or past the next thing on it, he can wander before the work lets go of him. */
+export const AWAY = 7;
+/**
+ * A stretch he walks himself: nobody moves him and nothing is missed by walking past it. Free to go where he likes, at the pace of the work close to
+ * the next thing on the line (next, feet along the lane) and quicker on the way there. Walk off and it lets go: P.quit, duo/work.js.
+ * Returns where his hands are along the lane. They reach out in front of him, whichever way he faces.
+ */
+export function stride(P, L, player, v, hand, next, last = next) {
+  const s = L.along(player), r = (player.x - L.ox) * L.rx + (player.z - L.oz) * L.rz, k = clamp((-Math.sin(player.heading) * L.ux - Math.cos(player.heading) * L.uz) * 1.5, -1, 1), h = s + hand * k, gap = Math.abs(next - h), off = Math.abs(k) < 0.9;      // off: he has turned away from the line, so nothing holds him back
+  player.path = null; player.facing = 0; player.top = off ? 12 : gap < 1.6 ? v : Math.min(12, v + (gap - 1.6) * 2.4); P.walks = true; P.reach = Math.abs(r) < 5; if (Math.abs(r) > 0.5) L.st = r < 0 ? -1 : 1;
+  P.want = () => { const [x, z] = L.at(next - hand, L.st * 1.9); return { x, z, h: Math.atan2(-L.ux, -L.uz) }; };
+  if (Math.abs(r) > AWAY || s < Math.min(last, next) - AWAY || s > Math.max(last, next) + AWAY) P.quit = true; return h;
+}
+/** Where the order doesn't matter: the one nearest to his hands. It stays the one it was until another is clearly closer. */
+export function nextTo(list, h, cur = null) { let b = null, bd = 1e9; for (const o of list) { if (o.q >= 0) continue; const d = Math.abs(o.s - h) - (o === cur ? 0.35 : 0); if (d < bd) { bd = d; b = o; } } return b; }
+/** He tapped: is it on the next thing? A tap nowhere near it is just a tap. The one that started the work is free. */
+export function tapped(ctx, P, input, err, w) {
+  if (!input.act?.pressed) return false; const e = Math.abs(err), first = !P.begun; P.begun = true; if (P.reach && e <= w * 1.3) return true; if (!first && P.reach && e < w * 1.3 + 0.9) ctx.miss(0.5); return false;
+}
+/** The last couple of feet, by itself: true when he is there. */
+export function pullTo(P, player, x, z, dt, v = 9) {
+  const dx = x - player.x, dz = z - player.z, d = Math.hypot(dx, dz); P.slid = (P.slid || 0) + dt; if (d < 0.35 || P.slid > 1.3) { P.slid = 0; return true; }
+  player.path = { ax: player.x - dx / d, az: player.z - dz / d, bx: x + dx / d * 0.02, bz: z + dz / d * 0.02, side: 0, max: brake(d + 0.05, v), auto: true }; player.facing = 1; return false;
+}

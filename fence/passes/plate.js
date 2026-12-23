@@ -7,7 +7,7 @@
 //   5 Plumb    A / D shim it plumb, ACT when the ring is gold.
 // Where a post was left is on the post (pl 0..4, ph holes or nuts done), so anybody can pick it up again.
 // Real sizes (src/reference/inventory.json): 4" x 4" x 1/4" base plate, black powder coat, four 3/8" x 3" wedge anchors.
-import { clamp, lane, brake } from './common.js';
+import { clamp, lane, brake, mine } from './common.js';
 import { beatQ, fallQ, beatBands, fallBands, row, LETGO } from '../grade.js';
 import { standOn } from '../route.js';
 import { setLeanRight, refit } from '../model.js';
@@ -16,7 +16,7 @@ const LANE = 2.2, BEFORE = 1.9, PAY = { mark: 6, hole: 3, nut: 3, plumb: 10 }, S
 export const PLATE_STEPS = ['Mark', 'Drill', 'Stand', 'Tighten', 'Plumb'];
 
 export function makePlate(ctx, side, rev = false) {
-  const f = ctx.fence, L = lane(f, side, rev), todo = side.posts.map((i) => f.posts[i]).filter((p) => p.plate && p.state === 'pad');
+  const f = ctx.fence, L = lane(f, side, rev), todo = side.posts.map((i) => f.posts[i]).filter((p) => p.plate && p.state === 'pad' && mine(ctx, p));
   if (rev) todo.reverse();
   const P = { kind: 'plate', side, progress: todo.length ? 0 : 1, done: !todo.length, phase: 'walk', post: todo[0] || null, count: todo.length, t: 0, err: null, k: 0, depth: 0, lean: 0, leanV: 0, slide: 0 };
   let n = 0, wait = 0, travel = 0, tries = 0, qs = [];

@@ -6,7 +6,7 @@
 // green: too hard for too long and it snaps the same way.
 // A post that comes out tips over away from you (fallStep, real swing under gravity) and knocks down whoever it lands on.
 // live (two players): { taken(p) the other one has hold of it }.
-import { clamp, lane, brake } from './common.js'; import { standOn } from '../route.js';
+import { clamp, lane, brake, pullTo } from './common.js'; import { standOn } from '../route.js';
 import { addScrap } from '../old.js'; import { fallQ, fallBands, row, rowQ } from '../grade.js';
 import { topH } from '../model.js';
 
@@ -29,15 +29,15 @@ export function fallStep(O, dt, emit, mine = null) {
 export function settle(O) { for (const p of O.scrap) if (p.st === 'fall') { p.st = 'lie'; p.th = 0; p.w = 0; } }
 
 export function makePull(ctx, O, side, live = null) {
-  const f = ctx.fence, H = O.spec.height, all = side.posts.map((i) => O.posts[i]);
-  const todo = () => all.filter((p) => p.state === 'set' || p.state === 'stub' || p.state === 'loose');
+  const f = ctx.fence, foot = !!ctx.foot?.(), only = ctx.aim?.post || null, H = O.spec.height, all = side.posts.map((i) => O.posts[i]);
+  const todo = () => all.filter((p) => (p.state === 'set' || p.state === 'stub' || p.state === 'loose') && (!only || p === only));
   const P = { kind: 'pull', side, old: O, progress: 0, done: !todo().length, phase: 'walk', post: null, near: 9, loose: 0, u: 0, strain: 0, key: 'A', t: 0, count: all.length, live: !!live, hits: [] };
   let L = null, rev = false, lastK = '', over = 0, tap = 0, swing = 0, me = null;
   function setup(st) { const k = st ? (st.x - side.ax) * side.ux + (st.z - side.az) * side.uz : 0; rev = k > side.len / 2; L = lane(O, side, rev); P.lane = L; pick(st); }
   function pick(st) {
-    const left = todo().filter((p) => !live?.taken?.(p)); if (!left.length) { P.post = null; P.phase = live && todo().length ? 'wait' : 'walk'; if (!todo().length) { settle(O); P.done = true; P.progress = 1; } return; }
+    const left = todo().filter((p) => !live?.taken?.(p)); if (!left.length) { P.post = null; P.phase = live && todo().length ? 'wait' : 'walk'; if (!todo().length) { if (!foot) settle(O); P.done = true; P.progress = 1; } return; }
     const at = st ? L.along(st) : 0; let b = null, bd = 1e9; for (const p of left) { const d = L.ofPost(p) - at, c = d < -2 ? 30 - d : d; if (c < bd) { bd = c; b = p; } }
-    P.post = b; P.phase = b.state === 'stub' ? 'stub' : 'walk'; P.loose = b.loose || 0; P.u = 0; P.strain = 0; over = 0; P.hits = []; P.key = 'A'; P.t = 0; swing = 0; P.progress = 1 - todo().length / all.length;
+    P.post = b; P.phase = b.state === 'stub' && !foot ? 'stub' : 'walk'; P.loose = b.loose || 0; P.u = 0; P.strain = 0; over = 0; P.hits = []; P.key = 'A'; P.t = 0; swing = 0; P.progress = 1 - todo().length / all.length;
   }
   P.enter = (st) => { if (!L) setup(st); standOn(f, L, st, LANE); return P.post ? L.at(clamp(L.ofPost(P.post) - BEFORE, 0.6, L.len - 0.6), L.st * LANE) : L.at(1, L.st * LANE); };
   /** The machine close enough to chain to: the one nobody is driving. */
@@ -64,6 +64,7 @@ export function makePull(ctx, O, side, live = null) {
     const p = P.post, s = L.along(player), act = !!input.act?.down; P.t += dt; player.mode = 'walk';
     if (P.phase === 'walk') {
       const d = L.ofPost(p) - BEFORE - s; P.near = d; player.pose = 'idle'; player.carry = null;
+      if (foot) { if (pullTo(P, player, ...L.at(clamp(L.ofPost(p) - BEFORE, 0.6, L.len - 0.6), L.st * LANE), dt)) { P.phase = p.state === 'stub' ? 'stub' : 'rock'; P.t = 0; lastK = ''; } return; }
       player.path = L.path(-3, L.len + 3, L.st * LANE, brake(d + 0.2, 8.5 + 3 * ctx.flow())); if (d < -1.2) { player.path.max = -8; player.path.auto = true; }
       if (d > -3 && (d < 0.3 || (input.act?.pressed && d < 2.4))) { P.phase = p.state === 'stub' ? 'stub' : 'rock'; P.t = 0; lastK = ''; }
       return;
@@ -113,13 +114,13 @@ export function makePull(ctx, O, side, live = null) {
       }
     }
   };
-  P.pause = () => P.phase === 'walk' || P.phase === 'wait';
+  P.pause = () => { if (P.phase === 'walk' || P.phase === 'wait') return true; if (!foot || P.phase === 'lift' || P.phase === 'chain') return false; if (P.post) P.post.pull = null; return true; };
   /** Loose enough to lift? Under OKAY it snaps. */
   const looseRow = () => { const l = clamp(P.loose); return rowQ('Loose', l < 0.6 ? l * 0.8 : 0.5 + (l - 0.6) * 1.15); };
   P.guide = () => {
     const p = P.post; if (!p || !L) return { x: 0, z: 0, label: P.phase === 'wait' ? 'Your friend has the last ones' : '' };
     const at = { x: p.x, z: p.z, y: 2.6 }, pct = Math.round(clamp(P.loose) * 100);
-    if (P.phase === 'walk') return { ...at, label: p.state === 'stub' ? 'To the stub' : 'To the next old post' };
+    if (P.phase === 'walk') return { ...at, label: foot ? '' : p.state === 'stub' ? 'To the stub' : 'To the next old post' };
     if (P.phase === 'rock') return { ...at, ring: true, err: P.err, bands: fallBands(0.06, 0.24, 4.5), live: [looseRow()], key: [P.key, `rock it loose, ${pct}%`], or: P.mach ? ['Q', 'hook the chain to the machine'] : P.loose > 0.15 ? ['hold Space', P.loose < 0.6 ? 'lift (it will snap!)' : 'lift it out'] : null };
     if (P.phase === 'lift') return { ...at, ring: true, err: P.err, hold: true, live: [looseRow()], key: ['Space', P.loose < 0.6 ? 'it will snap!' : 'hold to lift it out'] };
     if (P.phase === 'chain') return { ...at, T: P.strain, live: [row('Strain', P.strain - 0.69, [[0.19, 0.25, 0.35, 0.5], [0.19, 0.21, 0.24, 0.3]], { fill: true })], label: P.strain > 0.9 ? 'Ease off! It will snap' : P.strain > 0.5 ? 'Hold it there' : 'Hold Space: take up the strain', key: P.strain > 0.9 ? null : ['Space', P.strain > 0.5 ? 'hold it in the green' : 'take up the strain'] };

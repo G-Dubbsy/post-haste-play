@@ -94,7 +94,7 @@ export function makeTools({ scene, me, yard, haul, truck, place, duo = null, loa
     /** E at the start spot without it. The third time you mean it: true, and the work goes the slow way. So nothing can ever hold a Project up. */
     insist(id) {
       push = push.id === id && clock < push.t ? { id, n: push.n + 1, t: clock + 8 } : { id, n: 1, t: clock + 8 }; if (push.n > 2) { push.n = 0; return true; }
-      if (push.n === 2) emit('digNote', { text: !BIG[id].slow ? `E once more and ${BIG[id].the} is brought over` : `E once more starts it without ${BIG[id].the}, the slow way`, who: 'you' }); return false;
+      if (push.n === 2) emit('digNote', { text: !BIG[id].slow ? `Once more and ${BIG[id].the} is brought over` : `Once more starts it without ${BIG[id].the}, the slow way`, who: 'you' }); return false;
     },
     begin(kind) {
       const id = bigFor(kind); if (st.tool && st.tool !== id) drop({ x: st.x, z: st.z, h: st.heading }); if (id && kit.has(id) && lvOf(id) === 0 && !told.has(id)) { told.add(id); emit('digNote', { text: `The ${titleOf(id, 0).toLowerCase()} ${id === 'winch' ? 'grinds and slips' : 'wobbles and drags'}. The next one up is ${timesOf(LEVELS[0].speed, LEVELS[1].speed)}`, who: 'you' }); } if (!id || kit.has(id) || (BIG[id].slow && told.has(id))) return;
@@ -108,11 +108,11 @@ export function makeTools({ scene, me, yard, haul, truck, place, duo = null, loa
     step(input) {
       clock += 1 / 60; wanted = asked; asked = null;
       if (host) {
-        if (!out && !haul.drive.on && here() && haul.load && lay.spots.some((q) => Object.values(q.have || {}).some((n) => n > 0) || Object.values(q.used || {}).some((n) => n > 0))) { refresh(); unload(); }
+        if (!out && !haul.drive.on && here() && haul.load && (haul.load.armful || haul.load.loose.length || lay.spots.some((q) => Object.values(q.have || {}).some((n) => n > 0) || Object.values(q.used || {}).some((n) => n > 0)))) { refresh(); unload(); }
         if (duo && !duo.pal.on) for (const t of T.values()) if (t.s === 'g') { const b = duo.body?.state; down(t, b?.x ?? foot.x, b?.z ?? foot.z, b?.heading ?? 0); }
       }
       // both hands are wanted for something else, or you climbed on a machine: it stays where you stood
-      if (st.tool && (me.on || st.busy || st.carry || (st.mode !== 'walk' && st.mode !== 'floppy')) && !yard.working) drop(); if (st.mode === 'walk' && !me.on) Object.assign(foot, { x: st.x, z: st.z, h: st.heading });
+      if (st.tool && (me.on || st.busy || (st.carry && !build.armful?.()) || (st.mode !== 'walk' && st.mode !== 'floppy')) && !yard.working) drop(); if (st.mode === 'walk' && !me.on) Object.assign(foot, { x: st.x, z: st.z, h: st.heading });
       if (input.use.pressed) { const t = EP.on ? T.get(EP.key?.startsWith('tool:') ? EP.key.slice(5) : '') : near(); if (t?.s === 'd' && (EP.on || !yard.atStart)) { input.use.pressed = false; take(t.id); } }
       st.prop = st.tool && !st.carry && !yard.working && !me.on && st.mode === 'walk' ? (st.tool === 'mixbarrow' && !BARROW.here ? 'bucket' : st.tool) : null;      // no wheelbarrow model came: a bucket in his hand
     },

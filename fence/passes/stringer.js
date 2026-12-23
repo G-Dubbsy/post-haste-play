@@ -8,7 +8,7 @@
 // On the bay: ws = [tilt in degrees of each stringer nailed, bottom up], wt = the one in your hands (null: none), wf = which post
 // is the near end (1: the run's far post of the bay), wq = the bay's stringer quality. On the run: wood.st once all are up,
 // wood.at = the bay being worked (for the friend who holds it).
-import { clamp, lane, brake, wob } from './common.js';
+import { clamp, lane, brake, wob, mine } from './common.js';
 import { beatQ, fallQ, beatBands, fallBands, row } from '../grade.js';
 import { standOn } from '../route.js';
 import { rowsAt } from '../wood.js';
@@ -18,7 +18,7 @@ const LANE = 2.2, PAY = [3, 6], GUN = 0.65;
 export function makeStringer(ctx, run, rev = false) {
   const f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), rows = rowsAt(f.spec), R = rows.length;
   const bays = run.bays.map((id, j) => ({ b: f.bays[id], j })); if (rev) bays.reverse();
-  const todo = bays.filter((o) => (o.b.ws?.length || 0) < R), total = bays.length * R;
+  const todo = bays.filter((o) => (o.b.ws?.length || 0) < R && mine(ctx, o.b)), total = bays.length * R;
   const P = { kind: 'stringer', wood: true, run, side, progress: 0, done: !todo.length, phase: 'walk', bay: todo[0] || null, t: 0, err: null, tilt: 0, help: 0, row: 0 };
   let n = 0, wait = 0, travel = 0, tries = 0, vel = 0, seed = run.id * 31 + 7, nq = 0;
   const gun = () => (ctx.has?.('nailer') === false ? 'hammer' : 'nailer');
@@ -29,7 +29,7 @@ export function makeStringer(ctx, run, rev = false) {
   const ends = (o) => { const a = f.posts[run.posts[o.j]], c = f.posts[run.posts[o.j + 1]]; return rev ? [c, a] : [a, c]; };
   P.enter = (st) => { standOn(f, L, st, LANE); return L.at(clamp(P.bay ? mid(P.bay) : L.along(st), 0.8, L.len - 0.8), L.st * LANE); };
   P.progress = count() / total;
-  const next = () => { n++; P.bay = todo[n] || null; P.phase = 'walk'; run.wood.at = -1; if (!P.bay) { run.wood.st = true; P.done = true; P.progress = 1; } };
+  const next = () => { n++; P.bay = todo[n] || null; P.phase = 'walk'; run.wood.at = -1; if (!P.bay) { if (bays.every((o) => (o.b.ws?.length || 0) >= R)) run.wood.st = true; P.done = true; P.progress = 1; } };
   const start = (o) => { const b = o.b; b.ws ||= []; P.row = b.ws.length; b.wf = rev ? 1 : 0; P.phase = 'nail'; travel = 0; tries = 0; nq = 0; run.wood.at = b.i; };
   const near = (o, up) => { const [a] = ends(o), sg = 1; return { x: a.x + L.ux * sg * 0.2, z: a.z + L.uz * sg * 0.2, y: rows[P.row] ?? up }; };
   const far = (o) => { const [, c] = ends(o); return { x: c.x - L.ux * 0.2, z: c.z - L.uz * 0.2, y: rows[P.row] }; };

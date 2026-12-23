@@ -7,7 +7,7 @@
 // Real sizes (src/designer/catalog.js, src/reference/inventory.json): Ameristar Montage, black, 8 ft wide panels,
 // 49 lb for a 5 ft one, fastened with Montage line brackets (bag of 2).
 // Done is on the bay: pan 0 none, 1 set on the brackets, 2 level, 3 fastened. ptilt, pbr (brackets done), pq.
-import { clamp, lane, brake } from './common.js';
+import { clamp, lane, brake, mine } from './common.js';
 import { beatQ, fallQ, beatBands, fallBands, row, LETGO } from '../grade.js';
 import { standOn } from '../route.js';
 
@@ -17,7 +17,7 @@ export const BRACKETS = [[0, 0.15], [0, 0.85], [1, 0.85], [1, 0.15]];      // [w
 export function makePanel(ctx, run, rev = false) {
   const f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), H = f.spec.height;
   const bays = run.bays.map((id, j) => ({ b: f.bays[id], j })); if (rev) bays.reverse();
-  const todo = bays.filter((o) => o.b.pan < 3);
+  const todo = bays.filter((o) => o.b.pan < 3 && mine(ctx, o.b));
   const P = { kind: 'panel', run, side, progress: 1 - todo.length / bays.length, done: !todo.length, phase: 'walk', bay: todo[0] || null, count: todo.length, t: 0, err: null, lift: 0, tilt: 0, k: 0, help: 0 };
   let n = 0, wait = 0, travel = 0, tries = 0, vel = 0;
   /** Along the lane: where this bay's middle is, and its two posts. */
@@ -25,7 +25,7 @@ export function makePanel(ctx, run, rev = false) {
   const ends = (o) => { const a = f.posts[run.posts[o.j]], c = f.posts[run.posts[o.j + 1]]; return rev ? [c, a] : [a, c]; };
   P.enter = (st) => { standOn(f, L, st, LANE); return L.at(clamp(P.bay ? mid(P.bay) : L.along(st), 0.8, L.len - 0.8), L.st * LANE); };
   const resume = (o) => { const b = o.b; P.phase = ['lift', 'level', 'fasten'][b.pan] || 'lift'; P.k = b.pbr || 0; P.lift = 0; travel = 0; tries = 0; vel = 0; if (b.pan >= 1) P.tilt = b.ptilt || 0; };
-  const next = () => { n++; P.bay = todo[n] || null; P.progress = 1 - (todo.length - n) / bays.length; P.phase = 'walk'; if (!P.bay) { run.panel.fin = true; P.done = true; P.progress = 1; } };
+  const next = () => { n++; P.bay = todo[n] || null; P.progress = 1 - (todo.length - n) / bays.length; P.phase = 'walk'; if (!P.bay) { if (bays.every((o) => o.b.pan >= 3)) run.panel.fin = true; P.done = true; P.progress = 1; } };
   const at = (o, end, up) => { const [a, c] = ends(o), p = end ? c : a, sg = end ? -1 : 1; return { x: p.x + L.ux * sg * 0.25, z: p.z + L.uz * sg * 0.25, y: 0.25 + up * (H - 0.6) }; };
 
   P.update = (dt, { input, player }) => {

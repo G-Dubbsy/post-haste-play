@@ -5,7 +5,7 @@
 // At the other end the come-along goes on. Hold ACT: the slack comes out, the bar creeps up to the bands,
 // the end post starts to give. Let go right as the bar meets the post and the whole side snaps tight.
 // Hang on too long and you drag the post over, for good.
-import { clamp, lerp, near, ramp, wob, lane } from './common.js';
+import { clamp, lerp, near, ramp, wob, lane, pullTo, AWAY } from './common.js';
 import { leanRight } from '../model.js';
 import { note, row } from '../grade.js';
 import { makeFling, flingOf } from './fling.js';
@@ -20,7 +20,7 @@ const ROLL = 0.2, rolled = [0.41, 0.62, 0.92, 1.21];      // how much of the pay
 export const pullQ = (T) => (T <= 1 ? clamp(1 - (0.975 - T) / 0.36) : clamp(1 - (T - 1.03) / 0.2));
 
 export function makeMesh(ctx, run, rev = true) {
-  const f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), M = run.mesh, out = -L.inR;
+  const foot = !!ctx.foot?.(), f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), M = run.mesh, out = -L.inR;
   const posts = run.posts.map((i) => f.posts[i]), bays = run.bays.map((i) => f.bays[i]);
   if (rev) { posts.reverse(); bays.reverse(); }
   const at = rev ? run.at.map((s) => run.len - s).reverse() : [...run.at], end = posts[posts.length - 1];
@@ -46,7 +46,14 @@ export function makeMesh(ctx, run, rev = true) {
     P.t += dt;
     const s = L.along(player), act = !!input.act?.down, mx = input.mx || 0;
     player.mode = 'walk'; player.carry = null;
-    if (P.phase === 'roll') {
+    if (P.phase === 'roll' && foot) {                                             // he pushes it, and where he walks is where it goes: every post knocks it, and him, sideways
+      if (!P.on) { player.pose = 'pull'; P.onIt = true; if (!pullTo(P, player, ...L.at(clamp(P.m - PUSH, -1.2, L.len), out * LANE), dt)) return; P.on = true; P.onIt = false; }
+      const r = (player.x - L.ox) * L.rx + (player.z - L.oz) * L.rz - out * LANE; P.d = clamp(r, -1.9, 1.9); const straight = 1 - clamp(Math.abs(P.d) / 1.5), go = clamp((player.speed || 0) / 5), want = 3.1 + 4.2 * straight + 1.8 * ctx.flow();
+      P.v = near(P.v, want, dt * (want > P.v ? 5 : 9)); player.pose = 'pull'; player.path = null; player.facing = 0; player.top = P.v; P.walks = true; P.want = () => { const [x, z] = L.at(L.len, out * LANE); return { x, z, h: Math.atan2(-L.ux, -L.uz) }; };
+      if (Math.abs(r) > AWAY - 1 || s < P.m - PUSH - AWAY) { P.quit = true; return; }
+      if (s + PUSH > P.m) P.m = clamp(s + PUSH, 0, run.len); while (bi < bumps.length && P.m > bumps[bi].s) { P.dv += bumps[bi].k * 0.8; const [x, z] = L.at(P.m); ctx.emit('meshStep', { x, y: 0.3, z, q: straight, bump: true }); ctx.kick(0.12); bi++; }
+      P.dv -= P.dv * 2.4 * dt; const push = (P.dv + wob(run.id + 31, P.m * 0.16) * 1.1 * go) * dt; player.x += L.rx * push; player.z += L.rz * push;
+    } else if (P.phase === 'roll') {
       const straight = 1 - clamp(Math.abs(P.d) / 1.5), go = clamp((player.speed || 0) / 5);
       const want = 3.1 + 4.2 * straight + 1.8 * ctx.flow(); P.v = near(P.v, want, dt * (want > P.v ? 2.6 : 9));
       player.pose = 'pull'; player.path = L.path(-4, L.len + 4, out * LANE, P.v);
@@ -54,6 +61,9 @@ export function makeMesh(ctx, run, rev = true) {
       while (bi < bumps.length && P.m > bumps[bi].s) { P.dv += bumps[bi].k; const [x, z] = L.at(P.m); ctx.emit('meshStep', { x, y: 0.3, z, q: straight, bump: true }); ctx.kick(0.12); bi++; }
       P.dv += (mx * 12 + wob(run.id + 31, P.m * 0.16) * 5.5 * go) * dt; P.dv -= P.dv * 2.4 * dt; P.d = clamp(P.d + P.dv * dt, -1.9, 1.9);
       if (Math.abs(P.d) >= 1.9) P.dv *= -0.2;
+    }
+    if (P.phase === 'roll') {
+      const straight = 1 - clamp(Math.abs(P.d) / 1.5), go = clamp((player.speed || 0) / 5);
       while (M.drift.length <= P.m) { M.drift.push(P.d * L.inR); sumD += Math.abs(P.d); M.slack = Math.min(4.6, M.slack + Math.max(0, Math.abs(P.d) - 0.3) * 0.07); }
       M.rolled = P.m; M.rollD = P.d * L.inR;
       rustle -= go * dt; if (rustle <= 0 && go > 0.2) { rustle = 0.3; const [x, z] = L.at(P.m); ctx.emit('meshStep', { x, y: 0.5, z, q: straight }); }
@@ -62,7 +72,7 @@ export function makeMesh(ctx, run, rev = true) {
       if (P.m >= run.len - 0.02) { P.phase = 'rig'; M.state = 'limp'; P.rollQ = clamp(1.28 - sumD / M.drift.length * 0.85); ctx.hit(P.rollQ, run.len * 3.1 * ROLL, { x: end.x, y: 5, z: end.z }); ctx.emit('railStep', { x: end.x, y: 2.5, z: end.z, q: 0.6, rig: true }); }
       return;
     }
-    if (P.phase === 'fling') { if (fl.step(dt)) return; fl = null; P.phase = 'back'; }          // up again: walk back to the end post and pull again
+    if (P.phase === 'fling') { if (fl.step(dt)) return; fl = null; P.phase = 'back'; if (foot) { P.quit = true; return; } }          // up again: walk back to the end post and pull again
     if (P.phase === 'back') { player.pose = 'walk'; player.path = { ...L.path(-4, L.len + far, out * 1.4, 9), auto: true }; if (s >= L.len + far - 0.5) P.phase = 'pull'; return; }
     if (P.phase === 'rig') {                                                     // past the post, and the come-along goes on
       rigT += dt; player.pose = 'walk'; player.path = { ...L.path(-4, L.len + far, out * 1.4, 7.5), auto: true }; P.gap = M.gap = M.slack;

@@ -4,7 +4,7 @@
 import { undriven, rigName } from '../fence/passes/drive.js';
 import { byMachine, drivenNames } from '../fence/driven.js';
 
-const { hypot, atan2, min } = Math, REACH = 14, STAND = 1.35, HOLD = new Set(['stand', 'climb', 'hold', 'pound', 'deep']);
+const { hypot, atan2, min } = Math, REACH = 14, FAR = REACH, CLOSE = 6.5, STAND = 1.35, HOLD = new Set(['stand', 'climb', 'hold', 'pound', 'deep']);
 export const DRIVE_THE = { drive: 'the driven posts', drivem: 'the driven posts' }, DRIVE_WORDS = { drive: 'Drive the posts', drivem: 'Drive the posts with the machine' }, DRIVE_DOING = { drive: 'driving posts', drivem: 'driving posts with the machine' };
 export const DRIVE_KIND = new Set(['drive', 'drivem']);
 
@@ -30,14 +30,15 @@ export function makeDriveWork(fence) {
     /** He is driving one and you are free: hold Space near it, and you walk up to it and keep it plumb. null: he isn't driving. */
     hold(B, pal, st, out, hand, input, tidy) {
       if (!pal.on || !pal.c?.startsWith('drive')) { if (B.brace) { B.brace = B.help = false; tidy(); } return null; }      // he is done, or gone: you are let go of too
-      const p = post(pal), on = p && !out && pal.w && HOLD.has(pal.ph) && st.mode === 'walk' && !hand.full && !B.pass && input.act.down && hypot(p.x - st.x, p.z - st.z) < REACH;
+      const p = post(pal), on = p && !out && pal.w && HOLD.has(pal.ph) && st.mode === 'walk' && !hand.full && !B.pass && input.act.down && hypot(p.x - st.x, p.z - st.z) < (B.foot ? CLOSE : REACH);
       if (!on) { if (B.help || B.brace) { B.help = B.brace = false; tidy(); } return false; }
       // on his own side of the line, square to the post, out of the way of the one with the pounder
       const sd = by(p), s = (st.x - p.x) * sd.nx + (st.z - p.z) * sd.nz < 0 ? -1 : 1, x = p.x + sd.nx * s * STAND, z = p.z + sd.nz * s * STAND, d = hypot(x - st.x, z - st.z);
       B.brace = true; B.help = d < 1.1; st.carry = null; st.pose = d < 1.6 ? 'set' : 'idle'; if (d < 0.35) { st.path = null; st.facing = 0; st.heading = atan2(-(p.x - st.x), -(p.z - st.z)); }
       else { const k = 1 / d, dx = (x - st.x) * k, dz = (z - st.z) * k; st.path = { ax: x - dx * 8, az: z - dz * 8, bx: x, bz: z, side: 0, max: Math.min(8, 1.5 + d * 3), auto: true }; st.facing = 1; } return true;
     },
-    tell(pal, st, hand, out, K, n) {
+    tell(pal, st, hand, out, K, n, foot = false) {
+      const REACH = foot ? CLOSE : FAR;
       if (!pal.on || out || !pal.w || !HOLD.has(pal.ph) || !pal.c?.startsWith('drive') || hand.full || st.mode !== 'walk') return null; const p = post(pal); if (!p) return null; const d = hypot(p.x - st.x, p.z - st.z); if (d > 40) return null;
       return { text: d < REACH ? K('Space', `hold to keep the post plumb for ${n}`) : `Help ${n} keep the post plumb`, mark: [p.x, 5, p.z, 'Hold it plumb'], take: d < REACH };      // take: Space does it right here, so it is said before "you need a tool"
     },

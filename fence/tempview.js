@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { glue } from './steel.js';
 import { TEMP } from './temp.js';
 
-const V3 = THREE.Vector3, { PI, sin, cos, atan2, hypot, min, max } = Math;
+const V3 = THREE.Vector3, { PI, sin, cos, atan2, hypot, min, max, abs } = Math;
 
 /** The mesh: 2 x 4 in. welded wire, one tile of 4 x 16 openings. */
 function meshTex() {
@@ -27,7 +27,7 @@ export function createTempView({ root, fence: f, steel, zinc }) {
   const sand = new THREE.MeshStandardMaterial({ color: '#b89c62', roughness: 0.95 }), rubber = new THREE.MeshStandardMaterial({ color: '#1c1d1f', roughness: 0.8 }), lock = new THREE.MeshStandardMaterial({ color: '#c48a22', metalness: 0.7, roughness: 0.35 });
   const one = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; return m; };
   const panel = () => { const g = new THREE.Group(); g.add(one(frame, steel), one(wire, meshM)); g.visible = false; root.add(g); return g; };
-  const bays = f.bays.map((b) => (b.gate ? null : panel())), loose = panel();      // loose: the one in his arms, or coming up off the grass
+  const bays = f.bays.map((b) => (b.gate ? null : panel())), carried = [panel(), panel(), panel()];      // carried: in your arms (two when piled high), in your friend's
   // feet, sandbags, clamps, braces: one mesh each per joint, few enough
   const footG = glue([new THREE.BoxGeometry(TEMP.foot, 0.1, 0.34).translate(0, 0.05, 0), new THREE.CylinderGeometry(0.05, 0.05, 0.5, 6).translate(0, 0.3, -0.09), new THREE.CylinderGeometry(0.05, 0.05, 0.5, 6).translate(0, 0.3, 0.09)]);      // the two pins, 2 in. apart: one leg of each panel
   const bagG = new THREE.BoxGeometry(1.25, 0.32, 0.8), clampG = glue([new THREE.BoxGeometry(0.22, 0.42, 0.34), new THREE.CylinderGeometry(0.035, 0.035, 0.5, 6).rotateZ(PI / 2)]);
@@ -53,7 +53,7 @@ export function createTempView({ root, fence: f, steel, zinc }) {
   /** Which way local +z points at this side: +1 toward the yard. */
   const zIn = (sd) => (sd.uz * sd.nx - sd.ux * sd.nz > 0 ? -1 : 1);
   function update(player, others, mine) {
-    time += 1 / 60; const all = [mine, others?.pass].filter(Boolean), who = (P) => (P === mine ? player : others?.player);
+    time += 1 / 60; const all = [mine, others?.pass].filter(Boolean);
     const tp = all.find((P) => P.kind === 'tpanel'), base = all.find((P) => P.kind === 'base'), cp = all.find((P) => P.kind === 'clamp'), bp = all.find((P) => P.kind === 'bag'), gp = all.find((P) => P.kind === 'tgate');
     // the panels
     f.bays.forEach((b, i) => {
@@ -64,8 +64,9 @@ export function createTempView({ root, fence: f, steel, zinc }) {
       if (tp && tp.bay?.b === b && (tp.phase === 'lift' || tp.phase === 'sit')) { const up = tp.phase === 'sit' ? 1 : min(1.1, tp.lift || 0); place(g, a.x, a.z, c.x, c.z, zi * (b.fell ? (b.fdir || 1) : 1) * (1 - up) * PI / 2 * 0.985, tp.phase === 'sit' ? 0.3 : 0.1, tp.phase === 'sit' ? (tp.slide || 0) : 0); }
     });
     // the one in his arms
-    loose.visible = false; const carrier = (tp && tp.phase === 'carry' && tp.carry) ? tp : (gp && gp.phase === 'carry') ? gp : null;
-    if (carrier) { const pl = who(carrier); if (pl) { const h = pl.heading, fx = -sin(h), fz = -cos(h), rx = cos(h), rz = -sin(h), sw = sin(time * 2.4) * (carrier.help > 0.5 ? 0.02 : 0.08); loose.visible = true; loose.position.set(pl.x - fx * 5.5 + rx * 1.1, 0.6, pl.z - fz * 5.5 + rz * 1.1); loose.scale.x = 1; loose.rotation.order = 'YXZ'; loose.rotation.set(sw, h + PI / 2 + 0.3, 0); } }
+    const arms = (g, pl, n, two) => { g.visible = !!pl && pl.carry === 'gate' && n > 0; if (!g.visible) return; const h = pl.heading, k = g === carried[1] ? 0.55 : 0, rx = cos(h), rz = -sin(h), step = min(1, (pl.speed || 0) / 8), sw = sin(time * (2.4 + step * 3)) * (two ? 0.02 : 0.05 + 0.05 * step), off = 1.2 + k, ry = h + PI / 2 + 0.16; g.position.set(pl.x + rx * off - 5.4 * cos(ry), 0.75 + abs(sin(time * 7)) * 0.08 * step, pl.z + rz * off + 5.4 * sin(ry)); g.scale.x = 1; g.rotation.order = 'YXZ'; g.rotation.set(sw, ry, sw * 0.25);      // his hand near the middle of it, the front a little across him so it shows from behind
+    };
+    arms(carried[0], player, 1, player?.slow > 1.6); arms(carried[1], player, (player?.armful || 0) - 1, false); arms(carried[2], others?.player, 1, false);
     // feet, bags, clamps, braces
     for (const o of per) {
       const p = o.p, set = p.state === 'set', sliding = base?.post === p && base.phase === 'place';

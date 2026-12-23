@@ -4,7 +4,7 @@
 // line (the ring). The offcut drops, and he screws the cap on with the impact driver. Early and the post stands proud of its neighbours; late and it is cut low.
 // Too early (above the ring) or gone past it: the saw comes back up and you try again, for a little less.
 // On the post: wcut = 1 once cut and capped, wch = how far off the line in inches (+ high), wtq = how good.
-import { clamp, lane, brake } from './common.js';
+import { clamp, lane, brake, mine } from './common.js';
 import { beatQ, beatBands } from '../grade.js';
 import { standOn } from '../route.js';
 import { cutAt, rawTop } from '../wood.js';
@@ -13,7 +13,7 @@ const LANE = 1.9, SLIDE = 1.15, PAY = 8;
 
 export function makeTops(ctx, side, rev = false) {
   const f = ctx.fence, L = lane(f, side, rev), all = side.posts.map((i) => f.posts[i]); if (rev) all.reverse();
-  const todo = all.filter((p) => !p.wcut), H = f.spec.height, top = rawTop(f.spec), line = cutAt(f.spec);
+  const todo = all.filter((p) => !p.wcut && mine(ctx, p)), H = f.spec.height, top = rawTop(f.spec), line = cutAt(f.spec);
   const P = { kind: 'tops', wood: true, side, progress: 1 - todo.length / Math.max(1, all.length), done: !todo.length, phase: 'walk', post: todo[0] || null, t: 0, err: null, saw: top };
   let n = 0, wait = 0, travel = 0, tries = 0, off = 0; const sawIn = () => (ctx.has?.('saw') === false ? 'handsaw' : 'saw');
   const along = (p) => L.along(p);

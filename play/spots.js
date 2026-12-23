@@ -31,7 +31,7 @@ export function needs(fence) {
 
 /** One box for every 75 to 115 ft of fence: short returns share the neighbour's, and a tight yard (play/room.js) gets one, off to the
  *  side. spot(side, along, in) gives [x, z, heading]. */
-export function layout(fence, need, spot, clear, room = null) {
+export function layout(fence, need, spot, clear, room = null, from = null) {
   const spots = [], spotOf = []; let cur = null;
   fence.sides.forEach((s, i) => { if (!cur || (!room?.tight && (cur.feet >= 75 || (cur.feet + s.len > 115 && s.len > 25)))) { cur = { sides: [], feet: 0 }; spots.push(cur); } cur.sides.push(i); cur.feet += s.len; spotOf[i] = spots.length - 1; });
   if (spots.length > 1 && spots.at(-1).feet < 25) { const l = spots.pop(); for (const i of l.sides) { spots.at(-1).sides.push(i); spotOf[i] = spots.length - 1; } spots.at(-1).feet += l.feet; }
@@ -40,12 +40,22 @@ export function layout(fence, need, spot, clear, room = null) {
     // in a small dog run it may come closer to the line, and then stand along another side
     const order = [long, ...sp.sides.filter((i) => i !== long)];
     if (room?.tight) best = beside(fence, room, spot, sp);
+    if (from && fence.spec.temp) best = towards(fence, spot, clear, from, spots);
     for (const [gap, wide] of [[9, 7.5], [7, 6.5], [5.5, 5.5], [4, 5.5], [2.5, 5.5]]) for (const i of order) for (const r of [13, 11, 15, 18, 9, 21, 24, 8, 6.5, 5]) for (const k of along(fence, i)) { if (best) break; const [x, z, h] = spot(i, fence.sides[i].len * k, r); if (clear(x, z, wide) && insideBy(fence, x, z, gap)) best = [x, z, h]; }
     sp.open = !!best; best ||= spot(long, len / 2, 9);
     Object.assign(sp, { x: best[0], z: best[1], h: best[2], have: none(), used: none(), want: Object.fromEntries(KINDS.map((k) => [k, sp.sides.reduce((a, i) => a + need[i][k], 0)])) });
   }
   return { spots, spotOf };
 }
+/** Temp fence: nothing has to go through the box, so it is only worth having on the way: open grass between the truck (from) and the fence, inside the line or out, never round the back. */
+function towards(fence, spot, clear, from, spots) {
+  let best = null, bs = 1e9;
+  for (const s of fence.sides) for (const r of [13, 10, -12, -15]) for (const k of [0.5, 0.3, 0.7, 0.15, 0.85]) {
+    const [x, z, h] = spot(s.i, s.len * k, r), d = Math.hypot(x - from[0], z - from[1]); if (d >= bs || d < 16 || !clear(x, z, 7.5) || fence.sides.some((q) => segFar(q, x, z) < 8.5) || spots.some((q) => q.x !== undefined && Math.hypot(q.x - x, q.z - z) < 24)) continue; bs = d; best = [x, z, h];
+  }
+  return best;
+}
+const segFar = (s, x, z) => { const k = Math.max(0, Math.min(s.len, (x - s.ax) * s.ux + (z - s.az) * s.uz)); return Math.hypot(s.ax + s.ux * k - x, s.az + s.uz * k - z); };
 /** Where down the side to try, 0..1. A farm fence runs for hundreds of feet: its pile goes just past the gate, where the truck comes in, and the rest is hauled down the line. */
 function along(fence, i) {
   const s = fence.sides[i], g = fence.spec.farm && s.runs.map((k) => fence.runs[k]).find((r) => r.gate); if (!g) return [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8];

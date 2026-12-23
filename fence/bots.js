@@ -30,6 +30,7 @@ export function makeBot(level = 'good', seed = 7) {
   function driveBot(P, S, out, steer) {
     out.my = 0; out.alt = false; if (P.phase === 'climb') { out.my = 1; out.mx = steer(S.lean, 0.9); return; }
     if (P.phase === 'lset') { if (P.post !== stood) { stood = P.post; hit = false; aim = R.bell() * K.hand * 1.4 + K.late; } if (!hit && P.err !== null && P.err >= aim && P.err < 0.4) { hit = true; tap = 0.06; } tap -= 1 / 60; out.act = tap > 0; if (hit && tap < -0.8) hit = false; return; }
+    if (P.phase === 'ride') { out.act = !!P.can && Math.floor(t * 5) % 2 === 0; return; }
     if (P.phase === 'walk' || P.phase === 'stand' || P.phase === 'mount') { out.act = P.near < 0.3 && Math.floor(t * 6) % 2 === 0; if (P.post !== target) { target = P.post; aim = R.bell() * K.hand * 0.3; hit = false; if (level === 'bad') aim = R.range(-0.32, 0.14); } return; }
     if (P.phase === 'deep') { out.alt = level !== 'bad'; out.act = !out.alt && Math.floor(t * 6) % 2 === 0; return; }
     if (!(Math.abs(aim) < 0.4)) aim = R.bell() * K.hand * 0.3; const v = P.rock ? 0.05 : 0.2; out.act = P.deep < P.target + (aim || 0) - v * K.lag * 0.7; out.mx = steer(S.lean, 0.9); if (!out.act && P.deep < P.target - 0.1) out.my = 1;
@@ -58,8 +59,9 @@ export function makeBot(level = 'good', seed = 7) {
       if (P.zip) { out.act = level === 'good' || P.zip.k < (level === 'bad' ? 0.45 : 0.85); return out; }
       if (b !== target) { target = b; aim = R.bell() * K.hand * 1.6 + K.late * R.next(); hit = false; if (level === 'bad' && R.chance(0.16)) aim = 9; }
       tap -= dt;
-      if (b && !hit && tap <= -0.03 && P.hand - (b.s1 ?? b.s) >= (P.waits ? -0.3 : aim * v - 0.03)) { tap = 0.06; hit = !P.waits; }
-      out.act = tap > 0 || (hit && b === target && b.kind === 'post');
+      if (P.walks) { if (hit && tap < -0.45) hit = false; if (b && !hit && tap <= -0.03 && Math.abs(P.hand - (b.s1 ?? b.s)) < 0.06 + Math.abs(aim > 3 ? 0.3 : aim) * 2) { tap = 0.06; hit = true; } }      // he walks it himself: nothing is missed, he has another go
+      else if (b && !hit && tap <= -0.03 && P.hand - (b.s1 ?? b.s) >= (P.waits ? -0.3 : aim * v - 0.03)) { tap = 0.06; hit = !P.waits; }
+      out.act = tap > 0 || (hit && b === target && b?.kind === 'post');
     } else if (P.kind === 'mesh') {
       if (P.phase === 'roll') out.mx = steer(S.d, 0.22);
       else if (P.phase === 'pull') { aim ??= level === 'bad' ? (R.chance(0.6) ? 1.2 : 0.83) : 0.995 + R.bell() * K.hand * 0.6 + K.late * 1.2; out.act = P.T < aim; out.my = 0; }

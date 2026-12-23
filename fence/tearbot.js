@@ -8,7 +8,8 @@ export function makeTearBot(K, R, level) {
   function beats(P, player, out) {                    // walk and tap on each ring, like the ties
     const b = P.beat, v = Math.max(1, player.speed || 4);
     if (b !== target) { target = b; aim = R.bell() * K.hand * 1.6 + K.late * R.next(); hit = false; if (level === 'bad' && R.chance(0.16)) aim = 9; }
-    if (b && !hit && tap <= -0.03 && P.hand - b.s >= (P.waits ? -0.3 : aim * v - 0.03)) { tap = 0.06; hit = !P.waits; }
+    if (P.walks) { if (hit && tap < -0.45) hit = false; if (b && !hit && tap <= -0.03 && Math.abs(P.hand - b.s) < 0.06 + Math.abs(aim > 3 ? 0.3 : aim) * 2) { tap = 0.06; hit = true; } }
+    else if (b && !hit && tap <= -0.03 && P.hand - b.s >= (P.waits ? -0.3 : aim * v - 0.03)) { tap = 0.06; hit = !P.waits; }
     return tap > 0 || (!!b && hit && b === target && b.kind === 'post');
   }
   return {

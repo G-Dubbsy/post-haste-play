@@ -5,12 +5,14 @@
 // Hit ACT as your hands reach each one. The first and last go into the rail ends on the terminal posts,
 // and the last stick is cut to fit: it runs past the last post, you hold ACT and the saw goes through it, then it drops into the rail end.
 // The bottom tension wire pays out behind you.
-import { clamp, lane, brake } from './common.js'; import { standOn } from '../route.js'; import { bent } from '../model.js'; import { beatQ, firstQ, beatBands, note } from '../grade.js';
+import { clamp, lane, brake, stride, tapped } from './common.js'; import { standOn } from '../route.js'; import { bent } from '../model.js'; import { beatQ, firstQ, beatBands, note } from '../grade.js';
 
 const LANE = 2.1, HAND = 1.1, CUT = 1.1, LONG = 1.7;
 
+/** Where every cap and joint is, feet from the end he started at. */
+export const railAt = (f, run, rev) => { const a = run.at.map((s) => (rev ? run.len - s : s)); for (let s = f.spec.stick; s < run.len - 0.4; s += f.spec.stick) a.push(s); return a.sort((x, y) => x - y); };
 export function makeRail(ctx, run, rev = false) {
-  const f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), posts = run.posts.map((i) => f.posts[i]);
+  const foot = !!ctx.foot?.(), f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), posts = run.posts.map((i) => f.posts[i]);
   // Beats, in feet along the run from where you start.
   const beats = [];
   posts.forEach((p, i) => { const s = rev ? run.len - run.at[i] : run.at[i]; beats.push({ kind: p.terminal ? (s < 0.1 ? 'start' : 'end') : 'cap', s, post: p }); });
@@ -51,7 +53,7 @@ export function makeRail(ctx, run, rev = false) {
   P.update = (dt, { input, player }) => {
     if (P.done) return;
     P.t += dt; P.shove = Math.max(0, P.shove - dt * 5);
-    const s = L.along(player); P.hand = s + HAND; P.slow = Math.max(0, P.slow - dt);
+    const s = L.along(player); if (!foot) P.hand = s + HAND; P.slow = Math.max(0, P.slow - dt);
     if (cut) {                                                   // through the end of the last stick
       player.mode = 'walk'; player.pose = 'tie'; player.carry = tool(); player.path = L.path(0.9, L.len - 0.9, L.st * LANE, 0); P.err = (cut.k - 1) * 3;
       if (input.act?.down) { cut.k += dt / CUT * (ctx.pace?.('rail') ?? 1); if ((cut.t -= dt) <= 0) { cut.t = tool() === 'bandsaw' ? 0.3 : 0.42; const [x, z] = L.at(L.len + 0.15, L.st * 0.2); ctx.emit(tool() === 'bandsaw' ? 'bandSaw' : 'hackSaw', { x, y: f.spec.height, z, q: 0.7 }); ctx.kick(0.05); } }
@@ -59,19 +61,19 @@ export function makeRail(ctx, run, rev = false) {
     }
     player.mode = 'walk'; player.pose = 'rail'; player.carry = P.i ? 'rail' : 'sticks';
     const v = (4.7 + 2.5 * ctx.flow()) * (P.slow > 0 ? 0.3 : 1) * (P.shove > 0.4 ? 0.75 : 1);
-    player.path = L.path(0.9, L.len - 0.9, L.st * LANE, P.i > i0 ? v : brake(from + 0.05 - P.hand, 8));      // the first one waits for you
-    if (P.i === i0 && P.hand > from + (from < 1.5 ? (P.back ? 2.4 : 4) : P.back ? 0.8 : 1)) { P.back = true; player.path = { ...L.path(L.len + 2, 0.9, -L.st * LANE, 9), auto: true }; return; }        // started past it: walk back to the first post
+    if (foot) P.hand = stride(P, L, player, v, HAND, P.beat.s, beats[P.i - 1]?.s); else player.path = L.path(0.9, L.len - 0.9, L.st * LANE, P.i > i0 ? v : brake(from + 0.05 - P.hand, 8));      // the first one waits for you
+    if (!foot && P.i === i0 && P.hand > from + (from < 1.5 ? (P.back ? 2.4 : 4) : P.back ? 0.8 : 1)) { P.back = true; player.path = { ...L.path(L.len + 2, 0.9, -L.st * LANE, 9), auto: true }; return; }        // started past it: walk back to the first post
     const b = P.beat, hit = (q, how) => { if (b.kind === 'end' && tail.over > 0) { cut = { q, how, k: 0, t: 0 }; P.phase = 'cut'; } else land(b, q, how); };
     if (b) {
       b.s1 = b.s + (b.slop > 0.25 ? Math.sin(P.t * 5.5) * b.slop * 0.5 : 0);     // a crooked post won't hold its cap still
       const err = P.hand - b.s1; P.err = err;
       R.held = R.sticks.findIndex((q) => !q.home); const st = R.sticks[R.held];
       if (st) st.gap = clamp((st.s0 - P.hand) * 0.3, 0.12, 1.1);
-      if (input.act?.pressed && err > -2.6) {
+      if (foot) { if (tapped(ctx, P, input, err, b.w)) hit(P.i > i0 ? beatQ(err, b.w) : firstQ(err, b.w), 'hit'); } else if (input.act?.pressed && err > -2.6) {
         if (err > -b.w * 1.35) hit(P.i > i0 ? beatQ(err, b.w) : firstQ(err, b.w), 'hit'); else if (err > -2) { ctx.miss(0.35, 'early'); hit(0.22, 'early'); P.slow = 0.25; }
       } else if (P.i > i0 && (err > b.w || (s > L.len - 1 && (P.end = (P.end || 0) + dt) > 1.1))) { note('late'); hit(0.12, 'late'); P.slow = 0.45; ctx.miss(); }      // he stops short of the corner, so the last one goes by the clock
     }
-    R.wire = clamp(P.hand, 0, run.len); 
+    R.wire = foot ? Math.max(R.wire || 0, clamp(P.hand, 0, Math.min(run.len, (P.beat?.s ?? run.len) + 1))) : clamp(P.hand, 0, run.len);
     for (let j = 0; j < run.bays.length; j++) { const y = f.bays[run.bays[j]], a = rev ? run.len - run.at[j + 1] : run.at[j], e = rev ? run.len - run.at[j] : run.at[j + 1]; y.rail = clamp((R.to - a) / (e - a)); }
     if (!P.beat) fin();
   };

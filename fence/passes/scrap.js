@@ -30,7 +30,8 @@ export function makeScrap(ctx, O, side = -1) {
   P.update = (dt, { input, player }) => {
     O.t = ctx.fence.t || O.t; P.t += dt; const st = player, auto = !!ctx.auto?.(); st.mode = 'walk'; if (!walkTo) st.path = null;
     if (O.down?.(who()) && P.held.length) drop(st);
-    for (const p of lying(O, side)) if (p.st === 'held' && p.by === who() && !P.held.includes(p)) P.held.push(p);      // after a reconnect
+    for (const p of lying(O, side)) if (p.st === 'held' && p.by === who() && !P.held.includes(p)) P.held.push(p);      // after a reconnect, or he was knocked off his feet with it
+    if (P.held.length && !from) { from = [st.x, st.z]; t0 = P.t; }
     P.held = P.held.filter((p) => p.st === 'held' && p.by === who());
     const heavy = P.held.some((p) => p.ball), help = !!ctx.help?.();
     st.slow = heavy ? (help ? 0.95 : DIAL.alone) : P.held.length ? 0.92 : 1; P.heavy = heavy; P.helped = heavy && help;

@@ -22,8 +22,8 @@ export const TEAR_DOING = { snip: 'snipping the old ties', roll: 'rolling up the
 export const TEAR_NAMES = { snip: 'Snip ties', roll: 'Roll up mesh', unrail: 'Rails off', pull: 'Pull posts', scrap: 'Load scrap' };
 /** The tip line the first two times (play/hud.js TIPS). */
 export const TEAR_TIPS = {
-  snip: '<b>W</b>walk the old fence. Tap <b>Space</b>on every tie. At a post, hold <b>Space</b>to unwind it. Miss one and the mesh hangs up on it',
-  roll: 'Hold <b>Space</b>and walk: the old mesh rolls up behind you. <b>A</b><b>D</b>keep the roll straight',
+  snip: 'Walk along the old fence and tap <b>Space</b>on every tie. At a post, hold <b>Space</b>to unwind it. Miss one and the mesh hangs up on it',
+  roll: 'Walk along the fence: the old mesh rolls up as you go. <b>A</b><b>D</b>keep the roll straight',
   unrail: 'Tap <b>Space</b>on the ring to knock the rail loose at the cap, then hold <b>Space</b>to lower it. Let go too soon and it drops',
   pull: 'At the post: <b>A</b><b>D</b>rock it loose in time with the rings, then hold <b>Space</b>to lift it out. Machine close by: <b>Q</b>hooks the chain',
   scrap: 'Walk to the scrap, <b>Space</b>picks it up. Carry it to the light by the trailer, <b>Space</b>puts it on. Concrete is heavy: get help',

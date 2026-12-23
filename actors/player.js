@@ -29,7 +29,7 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
 
   // ── On foot ──
   function walk(dt, input, yaw) {
-    const load = LOAD[st.carry || st.prop] ?? 1, s = sin(yaw), c = cos(yaw), dx = -s * input.my + c * input.mx, dz = -c * input.my - s * input.mx, mag = min(1, hypot(dx, dz)), topV = (input.run ? lerp(WALK, RUN, 1) : WALK) * load * st.slow;
+    const load = LOAD[st.carry || st.prop] ?? 1, s = sin(yaw), c = cos(yaw), dx = -s * input.my + c * input.mx, dz = -c * input.my - s * input.mx, mag = min(1, hypot(dx, dz)), topV = min((input.run || st.top ? lerp(WALK, RUN, 1) : WALK) * load * st.slow, st.top || 99);      // st.top: working along a fence, at the pace of the work (fence/passes/common.js stride)
     const want = mag > 0.05 ? Math.atan2(-dx, -dz) : null, off = want === null ? 0 : wrap(want - st.heading), v0 = hypot(st.vx, st.vz);
     if (want !== null) {                                                        // turn: snappy at a walk, wider at a run
       const quick = lerp(15, 8.5, clamp((v0 - 6) / 10, 0, 1)); spinV += (clamp(off * 13, -quick, quick) - spinV) * (1 - exp(-dt * 30)); st.heading = wrap(st.heading + spinV * dt);
