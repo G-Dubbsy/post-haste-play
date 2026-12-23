@@ -18,15 +18,17 @@
 // material that only happens to be there. R, or the second button on a phone, goes to the next one when more than one is close.
 import * as THREE from 'three';
 import { E } from '../shared/press.js';
+import { makeKeepOff } from './keepoff.js';
 
 const { sin, cos, hypot, min, max } = Math, TURN = 4, STICKY = 0.9, WITHIN = 13, SEEN = 0.15, NO = [];
 
+/** What a choice is worth to somebody standing at st and facing fx, fz: the lowest one wins. */
+export function rate(c, st, fx, fz) {
+  const dx = c.x - st.x, dz = c.z - st.z, d = hypot(dx, dz), out = max(0, d - (c.r || 0) - (c.near || 0)), face = c.near || d < 0.3 ? 0 : (1 - (dx * fx + dz * fz) / d) * TURN * min(1, d / 2); return out * (c.near ? 0.5 : 1) + face + (c.w || 0);
+}
 export function makePick({ scene, cam, me, sources, free, y = () => 0, parent = document.body }) {
   const st = me.state; let now = null, was = null, list = NO, why = null, job = null, jobs = NO, jheld = null, t = 0, since = 0, held = null, blocked = false, note = null;
   const same = (a, b) => !!a && !!b && a.key === b.key && (a.id ?? 0) === (b.id ?? 0);
-  function rate(c, fx, fz) {
-    const dx = c.x - st.x, dz = c.z - st.z, d = hypot(dx, dz), out = max(0, d - (c.r || 0) - (c.near || 0)), face = c.near || d < 0.3 ? 0 : (1 - (dx * fx + dz * fz) / d) * TURN * min(1, d / 2); return out * (c.near ? 0.5 : 1) + face + (c.w || 0);
-  }
   const pick = {
     get now() { return now; }, get others() { return now ? list.filter((c) => c !== now) : NO; }, get list() { return list; }, /** The work Space would start here. */ get job() { return job; }, /** What is missing here, when that is all there is to say. */ get why() { return why; },
     /** Something close by that needs you while your hands are on the work: { x, z, y, say }, a label only. */
@@ -34,7 +36,7 @@ export function makePick({ scene, cam, me, sources, free, y = () => 0, parent = 
     step(input, yaw = 0) {
       t += 1 / 60; why = null; const go = free(); if (!go || go === 'hush') { E.on = go === 'hush'; E.key = E.at = E.job = null; now = was = held = job = jheld = null; list = jobs = NO; return; }
       const bx = -sin(st.heading) * 0.8 - sin(yaw), bz = -cos(st.heading) * 0.8 - cos(yaw), l = hypot(bx, bz) || 1, fx = bx / l, fz = bz / l, all = [], J = [];
-      for (const S of sources()) for (const c of S || NO) if (c?.dead) why = c; else if (c) { const s = c.k === 'Space'; c.score = rate(c, fx, fz) - (same(c, s ? job : now) ? STICKY : 0); (s ? J : all).push(c); }
+      for (const S of sources()) for (const c of S || NO) if (c?.dead) why = c; else if (c) { const s = c.k === 'Space'; c.score = rate(c, st, fx, fz) - (same(c, s ? job : now) ? STICKY : 0); (s ? J : all).push(c); }
       J.sort((a, b) => a.score - b.score); let j = J[0] || null; if (jheld) { const h = J.find((q) => same(q, jheld)); if (h && hypot(st.x - jheld.fx, st.z - jheld.fz) < 6) j = h; else jheld = null; }
       let L = all.filter((c) => !c.idle).sort((a, b) => a.score - b.score); if (L.length) { const top = L[0].score; L = L.filter((c, i) => !i || c.score < top + WITHIN); } else L = all.slice(0, 1);
       let c = L[0] || null; if (held) { const h = L.find((q) => same(q, held)); if (h && hypot(st.x - held.fx, st.z - held.fz) < 6) c = h; else held = null; }
@@ -54,7 +56,7 @@ export function makePick({ scene, cam, me, sources, free, y = () => 0, parent = 
 
   // ── The labels ── one for E, and one for the work Space starts
   const css = document.createElement('style'); css.textContent = `.plab{position:fixed;left:0;top:0;pointer-events:none;z-index:4;transition:opacity .12s;white-space:nowrap;padding:7px 15px 8px 9px;border-radius:12px;background:rgba(18,22,26,.8);border:2.5px solid #ffd23a;font-size:20px;font-weight:800;line-height:1.25;box-shadow:0 3px 14px rgba(0,0,0,.35)} .plab b{display:inline-block;min-width:1.15em;padding:0 8px;margin-right:9px;border-radius:6px;background:#ffb02e;color:#221;text-align:center} .plab small{display:block;font-size:14px;font-weight:600;margin-top:4px;opacity:.96} .plab small b{margin-right:6px;padding:0 6px} .plab.note{border-color:#ff6a4a} .plab.why{border-color:rgba(255,255,255,.55);padding-left:15px;font-weight:700;font-size:18px} .plab.job{border-color:#7fd6ff} .plab.job b{background:#7fd6ff} .plab.new{animation:picknew .22s} @keyframes picknew{0%{scale:.86}60%{scale:1.06}100%{scale:1}} @media (max-width:700px){.plab{font-size:16px} .plab small{font-size:12px}}`; document.head.append(css);
-  const V = new THREE.Vector3(), tagE = makeTag('pick', 'E'), tagJ = makeTag('pickjob', 'Space'); tagJ.tag.classList.add('job');
+  const V = new THREE.Vector3(), keepOff = makeKeepOff(), tagE = makeTag('pick', 'E'), tagJ = makeTag('pickjob', 'Space'); tagJ.tag.classList.add('job');
   function makeTag(id, KEY) {
     const tag = document.createElement('div'); tag.id = id; tag.className = 'plab off'; parent.append(tag); let text = '', px = 0, py = 0, shown = false;
     /** n: what to say. c: it is something the key does. other: more of them close by. over: the other label, when it is up too: never on top of it. */
@@ -63,8 +65,8 @@ export function makePick({ scene, cam, me, sources, free, y = () => 0, parent = 
       const K = (k, w) => `${touch ? '' : `<b>${k}</b>`}${w}`, more = [...(other || []).map(([k, w, m]) => `${K(k, w)}${touch ? ' (Switch)' : ''}${m > 0 ? `, ${m} more` : ''}`), ...[].concat(c?.more || []).map(([k, w]) => K(k, w))].filter(Boolean), head = n.dead ? n.say : K(KEY, n.say), html = head + more.map((m) => `<small>${m}</small>`).join('');
       if (html !== text) { const fresh = !text || !text.startsWith(head); text = html; tag.innerHTML = html; tag.classList.toggle('note', !c && !n.dead); tag.classList.toggle('why', !!n.dead); if (fresh) { tag.classList.remove('new'); void tag.offsetWidth; tag.classList.add('new'); } label.w = tag.offsetWidth; label.h = tag.offsetHeight; }
       V.set(n.x, y(n.x, n.z) + (n.y ?? 3), n.z).applyMatrix4(cam.matrixWorldInverse); const behind = V.z > -0.5, f = 1 / Math.tan(cam.fov * Math.PI / 360), d = max(0.5, -V.z), nx = behind ? (V.x < 0 ? -1 : 1) : V.x * f / cam.aspect / d, ny = behind ? -0.3 : V.y * f / d, w = label.w || 200, h = label.h || 40;
-      const X = min(innerWidth - w / 2 - 12, max(w / 2 + 12, (nx + 1) / 2 * innerWidth)); let Y = min(innerHeight * 0.74 - h, max(innerHeight * 0.2, (1 - ny) / 2 * innerHeight - h - 14)); const o = over?.box; if (o && Math.abs(X - o.x) < (w + o.w) / 2 + 8 && Y < o.y + o.h + 8 && Y + h > o.y - 8) Y = o.y - h - 10 > innerHeight * 0.1 ? o.y - h - 10 : o.y + o.h + 10;
-      const k = shown ? 0.35 : 1; px += (X - px) * k; py += (Y - py) * k; tag.style.transform = `translate(${(px - w / 2).toFixed(1)}px,${py.toFixed(1)}px)`; label.box = { x: px, y: py, w, h }; if (!shown) { shown = true; tag.classList.remove('off'); }
+      let [X, Y] = keepOff(min(innerWidth - w / 2 - 12, max(w / 2 + 12, (nx + 1) / 2 * innerWidth)), min(innerHeight * 0.74 - h, max(innerHeight * 0.2, (1 - ny) / 2 * innerHeight - h - 14)), w, h); const o = over?.box; if (o && Math.abs(X - o.x) < (w + o.w) / 2 + 8 && Y < o.y + o.h + 8 && Y + h > o.y - 8) { Y = o.y - h - 10 > innerHeight * 0.1 ? o.y - h - 10 : o.y + o.h + 10; [X, Y] = keepOff(X, Y, w, h); }
+      const k = shown ? 0.35 : 1; px += (X - px) * k; py += (Y - py) * k; tag.style.translate = `${(px - w / 2).toFixed(1)}px ${py.toFixed(1)}px`; /* not transform: the little pop (scale) would then throw it to the left, over the table */ label.box = { x: px, y: py, w, h }; if (!shown) { shown = true; tag.classList.remove('off'); }
     }; label.tag = tag; label.box = null; return label;
   }
 

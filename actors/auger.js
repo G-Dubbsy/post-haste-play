@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { Shape, at, ring } from './shape.js';
 import { mats, blob } from './mats.js';
 import { emit } from '../shared/bus.js';
+import { leanSeen } from '../fence/look.js';
 
 const { sin, cos, abs, min, max, hypot, PI, exp } = Math;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, near = (v, to, s) => v < to ? min(to, v + s) : max(to, v - s), lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => Math.atan2(sin(a), cos(a)), ease = (dt, k) => 1 - exp(-dt * k);
@@ -132,7 +133,7 @@ export function makeAuger({ x = 0, z = 0, heading = 0, world = null, surface = (
     G.body.rotation.set(tilt, 0, -rock); bob = sin(t * 83) * buzz; G.body.position.set(sin(t * 61) * buzz * 0.6, bob, 0);
     [st.left, st.right].forEach((d, i) => { const T = G.tracks[i], d0 = i ? lerp(prev.right, st.right, a) : lerp(prev.left, st.left, a); for (let j = 0; j < LUGS; j++) { const [lz, ly, an] = onLoop(j / LUGS * loopPath.len + d0); q.setFromEuler(ex.set(-an + PI, 0, 0)); T.setMatrixAt(j, m4.compose(p3.set(0, ly, lz), q, one)); } T.instanceMatrix.needsUpdate = true; });
     // the bit: where the pass wants it, then the arms reach to suit
-    const want = bit.depth > 0 ? bit.depth : min(-0.35, bit.depth); shown += (want - shown) * ease(dt, want > shown ? 16 : 11); leanS += (bit.lean - leanS) * ease(dt, 14); spin -= bit.spin * 11 * dt;
+    const want = bit.depth > 0 ? bit.depth : min(-0.35, bit.depth); shown += (want - shown) * ease(dt, want > shown ? 16 : 11); leanS += (leanSeen(bit.lean) - leanS) * ease(dt, 14); spin -= bit.spin * 11 * dt;
     const bx = lerp(bp.x, bit.x, a) - x, bz = lerp(bp.z, bit.z, a) - z, c = cos(h), s = sin(h), lx = bx * c - bz * s, lz = bx * s + bz * c, headY = BITLEN - shown, lean = -leanS * PI / 180;
     G.tool.position.set(lx + sin(lean) * -headY * 1, headY + (dig ? sin(t * 47) * dig * 0.8 : bob), lz); G.tool.rotation.set(shown <= 0 ? sin(t * 2.3) * 0.012 + clamp(-st.gas * 0.05, -0.05, 0.05) : 0, 0, lean); G.bit.rotation.y = spin;
     dir.set(0, headY + 0.42 - PIVOT[1], lz - PIVOT[2]); const len = hypot(dir.y, dir.z), an = Math.atan2(dir.y, -dir.z); G.arms.rotation.set(an, clamp(-lx / len, -0.16, 0.16), 0, 'YXZ'); G.inner.position.z = -(len - 4.85);

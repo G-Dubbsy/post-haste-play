@@ -1,7 +1,7 @@
 // fence/passes/poolgate.js — the pool gate: hung like any gate (fence/passes/gate.js, steps 1 to 3, spring hinges this
 // time), then it has to shut and latch by itself from wide open. No three.js.
 //
-//   4 Spring  W / S wind the spring hinges up or let them off. The ring is gold when the tension is about right.
+//   4 Spring  W / S wind the spring hinges up or let them off. The ring lights up when the tension is about right.
 //   5 Test    ACT swings it wide open and lets go. Too weak: it stops ajar. Too hard: it slams, bounces off the latch
 //             and stands open. About right: it swings to and the latch up top clicks. Back to the spring till it does.
 // Real parts (src/calc/sectional.js, src/designer/catalog.js): Ameristar Montage pool gates ship with TRU CLOSE self-closing

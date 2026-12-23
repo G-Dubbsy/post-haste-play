@@ -29,7 +29,7 @@ export function makeYard(R, lot, { mainFeature, season, treeSize, S }) {
     return null;
   };
 
-  if (lot.shop) {                                     // the shop: cars out front, stock along the wall, the rest left clear for the storage yard and the trucks
+  if (lot.house.layout === 'shop') {                                     // the shop: cars out front, stock along the wall, the rest left clear for the storage yard and the trucks
     const x0 = H.x0, x1 = H.x1, cols = ['#b8bcc0', '#2a2d31', '#f0f0ec', '#7d1f1f', '#24405e'];
     add('pallets', x1 + 3, -43, 0, { solid: [2.2, 2.2] }); add('pallets', x1 + 3, -49.5, 0, { solid: [2.2, 2.2] }); add('drums', x1 + 2.6, -56, 0, { solid: [2] }); add('piperack', x1 + 3, -66, 0, { solid: [1.9, 5.2] });
     add('container', 30, -95, 0, { col: R.pick(['#8c3b2e', '#24405e', '#3f5a48', '#b4552b']), solid: [10, 4] }); add('dumpster', x0 + 12, -93, Math.PI / 2, { solid: [2.2, 3.9] }); add('pallets', x0 + 22, -92, 0, { solid: [2.2, 2.2] });

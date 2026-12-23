@@ -2,6 +2,7 @@
 // doors and driveways are, what is solid, and how to get from A to B without walking through
 // a house. Reads the street's plain data, never changes it. No three.js.
 import { makeRng } from '../shared/rng.js';
+import { roadOf } from '../gen/ways.js';
 
 export const ROAD = 15, WALK0 = 21, WALK1 = 26, WALK = 23.5, CURB = 0.45, LANE = 4;
 export const TAU = Math.PI * 2;
@@ -34,7 +35,7 @@ export function makeTown(street) {
   const S = street, land = S.land, bend = land?.bend || (() => 0), height = land?.height || (() => 0);
   const cross = S.crosses.reduce((m, c) => (Math.abs(c - 216) < Math.abs(m - 216) ? c : m), S.crosses[0]);
   const place = land?.place || ((u, v) => ({ x: u, y: 0, z: v, rot: 0 }));
-  const onRoad = (x, z) => { const v = z - bend(x); return Math.min(...S.streets.map((s) => Math.abs(v - s)), ...S.crosses.map((c) => Math.abs(x - c))); };
+  const ways = S.areas && roadOf(S), onRoad = (x, z) => { if (ways && x > S.inner.u0 - 20 && x < S.inner.u1 + 20 && Math.abs(z) < S.inner.v1 + 20) return ways.d(x, z); const v = z - bend(x); return Math.min(...S.streets.map((s) => Math.abs(v - s)), ...S.crosses.map((c) => Math.abs(x - c))); };
   /** Height underfoot. Roads sit a curb lower. */
   const ground = (x, z) => height(x, z) - CURB * (1 - smooth(ROAD - 0.6, ROAD + 0.6, onRoad(x, z)));
   const driveGround = (x, z) => height(x, z) - CURB * (1 - smooth(ROAD - 2, ROAD + 5, onRoad(x, z)));   // cars take the curb as a ramp
@@ -42,7 +43,7 @@ export function makeTown(street) {
   // ── The part people walk in ──
   const X0 = Math.max(-310, S.bounds ? S.bounds.x0 - 90 : -310), X1 = Math.min(330, S.bounds ? S.bounds.x1 + 60 : 330), Z0 = -190, Z1 = 190, CELL = 2;
   const solids = [...(S.solids || [])];
-  const lots = S.lots.filter((l) => l.onMain && l.u > X0 && l.u < X1);
+  const lots = S.lots.filter((l) => l.onMain && !l.unit && l.u > X0 && l.u < X1);      // nobody lives in the industrial buildings
   for (const l of lots) if (!l.near) for (const v of l.house.vols) { const [x, z] = lotToWorld(l, (v.x0 + v.x1) / 2, (v.z0 + v.z1) / 2); solids.push({ x, z, hx: (v.x1 - v.x0) / 2, hz: (v.z1 - v.z0) / 2, rot: l.rot, top: 20, tag: 'house' }); }
 
   // ── Doors and driveways ──

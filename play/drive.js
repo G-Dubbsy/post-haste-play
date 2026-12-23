@@ -28,7 +28,7 @@ export function makeDrive({ S, route, truck, trailer, me, build, scene, say = ()
   const D = {
     route, get on() { return on; }, get secs() { return secs; }, result: null, box,
     /** Parked at the curb, no tip. */
-    skip() { if (!on || truck.taken) return; truck.place(T.x, T.z, T.heading); trailer.hookUp(); if (me.on !== truck) me.state.mode = 'truck'; D.end(true); look(T.heading); },
+    skip() { if (!on || truck.taken) return; D.before?.(); truck.place(T.x, T.z, T.heading); trailer.hookUp(); if (me.on !== truck) me.state.mode = 'truck'; D.end(true); look(T.heading); },
     /** The friend's screen: the box shows while the host's drive lasts. */
     paint(v) { g.visible = v; },
     end(skipped) {

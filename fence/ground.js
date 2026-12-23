@@ -16,11 +16,12 @@ export const SOILS = {
 const hash2 = (seed, x, z) => ((Math.imul(Math.round(x * 4) | 0, 374761393) ^ Math.imul(Math.round(z * 4) | 0, 668265263) ^ Math.imul(seed | 0, 2246822519)) >>> 0) || 1;
 
 /**
- * makeGround({ seed, along: [[x, z], ...], trees: [{ x, z }] })
+ * makeGround({ seed, along: [[x, z], ...], trees: [{ x, z }], from })
+ *   from: [x, z] a Project that was carried this far as it is (the farmer's field, gen/areas.js): the soil goes with it
  *   at(x, z)   -> { soil, ...SOILS[soil], bands }  bands = trouble at a depth: { kind, d0, d1, dir }
  *   clues      -> [{ kind, x, z, r, rot }] for the view to draw on the grass
  */
-export function makeGround({ seed = 1, along = [], trees = [], base = 'loam' } = {}) {
+export function makeGround({ seed = 1, along = [], trees = [], base = 'loam', from = [0, 0] } = {}) {
   const R = makeRng(seed), patches = [], clues = [];
   let hand = [];
   const deal = () => { if (!hand.length) hand = R.shuffle(['clay', 'sand', 'rock', 'wet', 'fill', 'clay', 'root', 'loam']); return hand.pop(); };
@@ -40,7 +41,7 @@ export function makeGround({ seed = 1, along = [], trees = [], base = 'loam' } =
     return best || base;
   };
   const at = (x, z) => {
-    const soil = soilAt(x, z), r = makeRng(hash2(seed, x, z)), bands = [];
+    const soil = soilAt(x, z), r = makeRng(hash2(seed, x - from[0], z - from[1])), bands = [];
     const side = () => (r.chance(0.5) ? 1 : -1);
     if (soil === 'rock') { const d = r.range(0.7, 1.6); bands.push({ kind: 'rock', d0: d, d1: d + r.range(0.35, 0.8), dir: side() }); if (r.chance(0.4)) bands.push({ kind: 'rock', d0: d + 1.2, d1: d + 1.5, dir: side() }); }
     if (soil === 'root') { let d = r.range(0.35, 0.7); for (let n = r.int(2, 3); n--; d += r.range(0.5, 0.8)) bands.push({ kind: 'root', d0: d, d1: d + 0.28, dir: side() }); }

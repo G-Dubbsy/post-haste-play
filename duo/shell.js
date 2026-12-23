@@ -59,7 +59,7 @@ link.onState(onState);
 link.onShell((m) => {
   if (m.t === 'Hi') {
     pal = String(m.name || '').slice(0, 16); if (m.v !== VERSION) { link.send({ t: 'Hi', v: VERSION, name }); setTimeout(() => link.close(), 400); card(`<h2>You have different versions of the game</h2><p>Both of you: close the game, open it again and press Ctrl + F5. Then make a new code.</p><div class="row"><button class="go" id="again">Start again</button></div>`); $('again').onclick = () => location.reload(); return; }
-    if (role === 'host') { yard ||= { seed: Number(Q.get('seed')) || Math.floor(Math.random() * 1e6), level: keep('ph3d.mayhem') || 'some', n: 1, want: Object.fromEntries(['shape', 'height', 'colour', 'weight', 'kind', 'style', 'stain', 'old', 'posts', 'gate', 'hot'].filter((k) => Q.get(k)).map((k) => [k, Q.get(k)])) }; /* want: the host's ?shape= and the like, so both build the same */ link.send({ t: 'Yard', ...yard, name }); bar(''); if (frame) { hide(); attach(); } else open(); }
+    if (role === 'host') { yard ||= { seed: Number(Q.get('seed')) || Math.floor(Math.random() * 1e6), level: keep('ph3d.mayhem') || 'some', n: 1, want: Object.fromEntries(['shape', 'height', 'colour', 'weight', 'kind', 'style', 'stain', 'old', 'posts', 'gate', 'hot', 'point'].filter((k) => Q.get(k)).map((k) => [k, Q.get(k)])) }; /* want: the host's ?shape= and the like, so both build the same */ link.send({ t: 'Yard', ...yard, name }); bar(''); if (frame) { hide(); attach(); } else open(); }
   } else if (m.t === 'Yard') { yard = { seed: m.seed, at: m.at, level: m.level, n: m.n, want: m.want || {} }; open(); }
   else if (m.t === 'Next') next(m.at, m.seed); else if (m.t === 'Bye') { gone = true; link.close(); dropped(); }
 });

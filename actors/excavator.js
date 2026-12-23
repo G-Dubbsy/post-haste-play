@@ -15,6 +15,7 @@ import { Shape, at } from './shape.js';
 import { mats, blob } from './mats.js';
 import { emit } from '../shared/bus.js';
 import { buildBit } from './auger.js';
+import { leanSeen } from '../fence/look.js';
 
 const { sin, cos, abs, min, max, hypot, PI, exp, acos } = Math;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, near = (v, to, s) => v < to ? min(to, v + s) : max(to, v - s), lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => Math.atan2(sin(a), cos(a)), ease = (dt, k) => 1 - exp(-dt * k);
@@ -142,7 +143,7 @@ export function makeExcavator({ x = 0, z = 0, heading = 0, world = null, surface
     G.body.rotation.set(tilt, 0, -rock); bob = sin(t * 83) * buzz; G.body.position.set(sin(t * 61) * buzz * 0.6, bob, 0); G.house.rotation.y = sw;
     [st.left, st.right].forEach((d, i) => { const T = G.tracks[i], d0 = i ? lerp(prev.right, st.right, a) : lerp(prev.left, st.left, a); for (let j = 0; j < LUGS; j++) { const [lz, ly, an] = onLoop(j / LUGS * loopPath.len + d0); q.setFromEuler(ee.set(-an + PI, 0, 0)); T.setMatrixAt(j, m4.compose(p3.set(0, ly, lz), q, one)); } T.instanceMatrix.needsUpdate = true; });
     // the auger: where the pass wants it. Then the boom and the stick reach to hold it
-    const wantD = bit.depth > 0 ? bit.depth : min(-0.35, bit.depth); shown += (wantD - shown) * ease(dt, wantD > shown ? 16 : 11); leanS += (bit.lean - leanS) * ease(dt, 14); spin -= bit.spin * 11 * dt;
+    const wantD = bit.depth > 0 ? bit.depth : min(-0.35, bit.depth); shown += (wantD - shown) * ease(dt, wantD > shown ? 16 : 11); leanS += (leanSeen(bit.lean) - leanS) * ease(dt, 14); spin -= bit.spin * 11 * dt;
     const bx = lerp(bp.x, bit.x, a) - x, bz = lerp(bp.z, bit.z, a) - z, c = cos(h), s = sin(h), lx = bx * c - bz * s, lz = bx * s + bz * c, headY = BITLEN - shown, lean = -leanS * PI / 180, off = sin(lean) * -headY, cw = cos(sw), sn = sin(sw);
     const tx = lx + off * cw, tz = lz - off * sn, ty = headY + (dig ? sin(t * 47) * dig * 0.8 : bob); G.tool.position.set(tx, ty, tz); G.tool.rotation.set(shown <= 0 ? sin(t * 2.1) * 0.014 : 0, sw, lean + (shown <= 0 ? clamp(-st.swingV * 0.06, -0.1, 0.1) : 0)); G.bit.rotation.y = spin;
     const hx = tx * cw - tz * sn - FOOT[0], hz = tx * sn + tz * cw - FOOT[2], D = max(1.5, hypot(hx, hz)), py = ty + HANG - FOOT[1], d = clamp(hypot(py, D), abs(L1 - L2) + 0.15, L1 + L2 - 0.05);

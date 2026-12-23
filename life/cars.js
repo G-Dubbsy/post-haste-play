@@ -3,6 +3,7 @@
 // makes a queue. Also the school bus, the garbage truck, and neighbours coming and going.
 import { makeLine, boxesHit, gapTo, clamp, wrap, stream, lotToWorld, toward, headTo, ROAD } from './town.js';
 import { makeNet } from './lanes.js';
+import { areaAt } from '../gen/ways.js';
 
 // length, width, axle to axle, nose past the front axle
 export const KINDS = {
@@ -11,10 +12,16 @@ export const KINDS = {
 };
 export const PAINT = ['#b8bcc0', '#2a2d31', '#f0f0ec', '#7d1f1f', '#24405e', '#5c6166', '#3f5a48', '#b4552b', '#8d8f7d', '#1d4d6b', '#c9a23a', '#d8d4c8', '#6b2d3c'];
 const ACC = 7, BRK = 9;
+/** Who drives where. On the farm roads you see far, so they come from further off, few of them, and faster. */
+const TRAFFIC = {
+  homes: { kinds: ['sedan', 'sedan', 'suv', 'suv', 'hatch', 'van', 'pickup', 'pickup', 'wagon', 'courier'], every: [5, 12], most: 9, from: [340, 1000], way: 1500, pace: 1 },
+  works: { kinds: ['courier', 'courier', 'courier', 'pickup', 'pickup', 'pickup', 'van', 'van', 'suv', 'sedan'], every: [5, 11], most: 9, from: [340, 1000], way: 1500, pace: 1 },
+  farm: { kinds: ['pickup', 'pickup', 'pickup', 'pickup', 'suv', 'sedan', 'courier', 'van'], every: [16, 38], most: 4, from: [1310, 2300], way: 3200, pace: 1.55 },
+};
 
 export function makeCars(T, seed, { emit = () => {}, hidden = null } = {}) {
   const R = stream(seed, 'cars'), C = T.cross, cars = [], bins = []; let scan = 0, nextId = 1, t = 0, honked = 0, spawnAt = 1, A = null, busAt = R.range(35, 60), junkAt = R.range(90, 130);
-  const o1 = {}, o2 = {}, net = makeNet(T, R, hidden), l4 = net.lane, home0 = { x: T.customer.foot[0], z: T.customer.foot[1] }, me = () => A?.W?.player || home0;
+  const o1 = {}, o2 = {}, net = makeNet(T, R, hidden), l4 = net.lane, home0 = { x: T.customer.foot[0], z: T.customer.foot[1] }, me = () => A?.W?.player || home0, around = () => TRAFFIC[areaAt(T.street, me().x)];
   const still = T.street.cars.map((c) => { const p = T.place(c.u, c.v); return { x: p.x, z: p.z, hx: 3.2, hz: 8, rot: p.rot + c.rot, u: c.u }; }), onMain = still.filter((c) => Math.abs(c.z - T.bend(c.x)) < 20);
 
   // ── The straight streets ──
@@ -68,10 +75,10 @@ export function makeCars(T, seed, { emit = () => {}, hidden = null } = {}) {
   const clearAt = (x, z, gap = 60) => !cars.some((o) => o.mode !== 'away' && Math.hypot(o.x - x, o.z - z) < gap + o.L);
   /** Somebody drives into the neighbourhood from out of sight, mostly on a way that passes you. */
   function through(kind) {
-    const P = me(), big = kind === 'bus' || kind === 'garbage', way = (d) => (b) => b.side === d; let go = null;
+    const P = me(), V = around(), big = kind === 'bus' || kind === 'garbage', way = (d) => (b) => b.side === d; let go = null;
     for (let k = 0; k < (big ? 2 : 30) && !go; k++) {
-      const end = big && net.fromEnd((R.chance(0.5) ? 1 : -1) * (k ? -1 : 1)), a = big ? end && net.hidden(end.x0, end.z0, P.x, P.z) && { lane: end, s: 2 } : net.start(P, 340, 1000); if (!a) continue; const [fx, fz] = net.fwd(a.lane); if (!clearAt(a.lane.x0 + fx * a.s, a.lane.z0 + fz * a.s)) continue;
-      const lanes = net.wander([a.lane], 1500, 0.6, big), near = net.closest(lanes, a.s, P); if (!big && near > 60 && R.chance(near > 260 ? 0.95 : 0.8)) continue; go = { lanes, s: a.s };
+      const end = big && net.fromEnd((R.chance(0.5) ? 1 : -1) * (k ? -1 : 1), P), a = big ? end && net.hidden(end.x0, end.z0, P.x, P.z) && { lane: end, s: 2 } : net.start(P, ...V.from); if (!a) continue; const [fx, fz] = net.fwd(a.lane); if (!clearAt(a.lane.x0 + fx * a.s, a.lane.z0 + fz * a.s)) continue;
+      const lanes = net.wander([a.lane], big ? 1500 : V.way, 0.6, big), near = net.closest(lanes, a.s, P); if (!big && near > 60 && R.chance(near > 260 ? 0.95 : 0.8)) continue; go = { lanes, s: a.s };
     }
     if (!go) return null; const c = add(kind, { col: kind === 'bus' ? '#e8a317' : kind === 'garbage' ? '#e9ebe6' : kind === 'courier' ? R.pick(['#5a3a22', '#f1f1ee', '#2c5f8a']) : undefined }); follows(c, go.lanes, Math.max(go.s, 2)); c.v = c.pace; const lane = go.lanes.find((l) => net.isMain(l) && net.closest([l], 0, home0) < 60), dir = lane ? Math.sign(net.fwd(lane)[0]) : 0, on = (x) => { const q = c.line.find(x, dir * l4, c.s + 90); return q.d < 3 ? q.s : -1; };
     if (kind === 'bus') { c.pace = 25; const h = R.pick(T.homes.filter((q) => q.ok && way(dir)(q) && !q.lot.customer && Math.abs(q.u - C) > 70 && on(q.foot[0]) > 0 && !onMain.some((s) => s.z * dir > 0 && Math.abs(s.u - q.u) < 26))); if (h) c.stops.push({ s: on(h.foot[0] - dir * 2), kind: 'kid', home: h, t: 8 }); }
@@ -161,8 +168,8 @@ export function makeCars(T, seed, { emit = () => {}, hidden = null } = {}) {
   function drive(c, dt, W) {
     c.think -= dt; if (c.think <= 0) { c.think = 0.1; think(c, W); }
     c.show = Math.min(1, c.show + dt * 1.2);
-    let want = c.mode === 'back' ? 5.5 : c.pace * (W.wet ? 0.85 : 1), why = '', who = null;
-    for (let d = 0; d < 40; d += 6) { const k = Math.abs(c.line.at(Math.min(c.line.len, c.s + d), o1).k); if (k > 0.004) want = Math.min(want, Math.sqrt(9 / k + 2 * 8 * d)); }
+    let want = c.mode === 'back' ? 5.5 : c.pace * TRAFFIC[areaAt(T.street, c.x)].pace * (W.wet ? 0.85 : 1), why = '', who = null;
+    for (let d = 0, to = c.v > 34 ? 110 : 40; d < to; d += 6) { const k = Math.abs(c.line.at(Math.min(c.line.len, c.s + d), o1).k); if (k > 0.004) want = Math.min(want, Math.sqrt(9 / k + 2 * 8 * d)); }
     if (c.mode === 'home') want = Math.min(want, 4 + Math.sqrt(2 * 6 * Math.max(0, c.line.len - 30 - c.s)) + 5);
     let a = follow(c.v, 0, 1e6, 0, want); const cap = (x, w, o) => { if (x < a) { a = x; if (x < -0.5 || c.v < 1) { why = w; who = o; } } };
     if (c.hold === 'start') { c.holdT -= dt; a = -BRK; why = 'start'; if (c.holdT <= 0) { if (roomToBack(c, c.home.drive.x)) c.hold = ''; else c.holdT = 0.5; } }
@@ -240,7 +247,7 @@ export function makeCars(T, seed, { emit = () => {}, hidden = null } = {}) {
     /** W: { blocks: things parked in the way, movers: other vehicles, walkers: people and dogs, wet } */
     update(dt, W) {
       A.W = W; t += dt; if ((scan -= dt) <= 0) { scan = 0.25; surveyAll(W); for (const Q of roads) for (const g of Q.segs) for (const c of g.ok) if (c.gone || c.mode === 'away' || c.mode === 'parked' || (c.neck && c.neck.g !== g && !(c.neck.g.p0 < g.p1 && c.neck.g.p1 > g.p0)) || !c.neck) g.ok.delete(c); } W.movers = W.trucks ? [...cars, ...W.trucks] : cars;
-      spawnAt -= dt * A.level; if (spawnAt <= 0) { spawnAt = R.range(5, 12); if (cars.filter((c) => c.key).length < 9) through(R.pick(['sedan', 'sedan', 'suv', 'suv', 'hatch', 'van', 'pickup', 'pickup', 'wagon', 'courier'])); }
+      spawnAt -= dt * A.level; if (spawnAt <= 0) { const V = around(); spawnAt = R.range(...V.every); if (cars.filter((c) => c.key).length < V.most) through(R.pick(V.kinds)); }
       if ((busAt -= dt) <= 0) { const b = !cars.some((c) => c.kind === 'bus' || c.kind === 'garbage') && through('bus'); busAt = b ? R.range(150, 230) : 6; }
       if ((junkAt -= dt) <= 0) { const b = !cars.some((c) => c.kind === 'bus' || c.kind === 'garbage') && through('garbage'); junkAt = b ? R.range(260, 380) : 8; }
       for (const c of cars) {

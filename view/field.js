@@ -9,6 +9,8 @@ const { cos, sin, PI, hypot, atan2 } = Math, STRAW = ['#c9a85a', '#bd9a4d', '#d0
 /** Hue, how strong and how light the pasture is, on top of the season's grass. */
 export const FIELD_WORK = { to: 0.165, hue: 0.42, sat: 0.92, light: 1.12 }, FIELD_PEN = { to: 0.125, hue: 0.55, sat: 0.78, light: 1.04 };
 
+/** The same two things standing in anybody's field: drawItem has already gone to the spot. */
+export const FIELD = { bale: (b, it, { lod }) => bale(b, { ...it, x: 0, z: 0, rot: 0 }, lod), trough: (b, it, { lod }) => trough(b, { ...it, x: 0, z: 0, rot: 0 }, lod) };
 function bale(b, it, lod) {
   const seg = lod > 1 ? 14 : lod ? 9 : 6, r = 2.4, w = 2.3, col = C(STRAW[Math.floor(it.r * 2.99)]), end = C('#a98a48'), dark = C('#8d7038');
   b.push(it.x, 0, it.z, it.rot); const P = (x, a, k = 1) => [x, r * 0.97 + cos(a) * r * k, sin(a) * r * k];
@@ -24,7 +26,7 @@ function trough(b, it, lod) {
   b.pop();
 }
 /** A gambrel barn: two slopes a side, a big double door with crosses on it, a hay door under the peak. */
-function barn(b, H, lod) {
+export function barn(b, H, lod) {
   const m = H.main, w = m.x1 - m.x0, d = m.z1 - m.z0, sk = [C(H.sid[1]), SKIN[H.sid[0]] ?? 0], trim = C(H.trim), roof = C(H.roofCol), h = m.h, k1 = w * 0.31, y1 = h + 6.4, y2 = h + 10; b.push((m.x0 + m.x1) / 2, 0, (m.z0 + m.z1) / 2);
   if (lod) b.box(-w / 2 + 0.1, -0.5, -d / 2 + 0.1, w / 2 - 0.1, 0.8, d / 2 - 0.1, C('#96918a'), SKIN.stone, { skip: 'td', ao: 0.7 });
   b.box(-w / 2, lod ? 0.7 : 0, -d / 2, w / 2, h, d / 2, ...sk, { skip: 'td', ao: 0.8 });

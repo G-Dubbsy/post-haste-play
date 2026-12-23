@@ -11,6 +11,7 @@ import { makePeople } from './people.js';
 import { makeDog } from './dog.js';
 import { makeAnimals } from './animals.js';
 import { makeHerd, cowWalls } from './herd.js';
+import { makeCattle } from './cattle.js';
 import { makeMats } from './view/mat.js';
 import { makeCarView } from './view/cars.js';
 import { beastParts, makeBeast, COATS, PETS } from './view/beast.js';
@@ -64,7 +65,7 @@ export function makeLifeState({ street, seed = 1, player, truck = null, emit = s
 
 export function makeLife({ street, seed = 1, player, truck = null, sound = null, makePerson = null, dress = undefined, low = false, settle = 35, hidden = null }) {
   const life = makeLifeState({ street, seed, player, truck, hidden }), { T, cars, people, dog, animals, opt } = life; if (settle) life.settle(settle); const M = makeMats(dress || undefined), obj = new THREE.Group(); obj.name = 'life';
-  const V = { cars: makeCarView(M), birds: makeBirdView(M), squirrel: makeSquirrelView(M), doors: makeDoorView(M), window: makeWindowView(M, people.window, people.customer.seed), lawns: makeLawnView(M, people.lawns, lotToWorld, street.season?.grass || '#6c9a3f', low ? 0.4 : 1), leash: makeLeashView(M), rain: makeRain(M, T, seed, low), cows: makeCowView(M) };
+  const V = { cars: makeCarView(M), birds: makeBirdView(M), squirrel: makeSquirrelView(M), doors: makeDoorView(M), window: makeWindowView(M, people.window, people.customer.seed), lawns: makeLawnView(M, people.lawns, lotToWorld, street.season?.grass || '#6c9a3f', low ? 0.4 : 1), leash: makeLeashView(M), rain: makeRain(M, T, seed, low), cows: makeCowView(M), cattle: makeCowView(M) }, cattle = makeCattle(street, seed);
   for (const v of Object.values(V)) obj.add(v.obj); const person = makePerson || makePersonWith(M.solid), coat = stream(seed, 'coat').pick(['gold', 'gold', 'black', 'brown', 'patch']);
   const pup = makeBeast(beastParts({}, COATS[coat], { collar: '#e8641c', scarf: true }), M.solid), puss = makeBeast(beastParts(PETS.cat.spec, PETS.cat.coat), M.solid); obj.add(pup.obj, puss.obj); const mower = new THREE.Mesh(mowerGeo(), M.solid); mower.castShadow = mower.receiveShadow = true; mower.visible = false; obj.add(mower); const bike = makeBike(M.solid, stream(seed, 'bike').pick(['#d0402f', '#2f62a8', '#3d8a4a', '#d98a1f'])); obj.add(bike.obj);
   // Bodies are kept and used again for the next person who comes out, so nobody is built mid-walk.
@@ -104,7 +105,7 @@ export function makeLife({ street, seed = 1, player, truck = null, sound = null,
     /** Call every frame. camera helps it skip what is far away. */
     update(dt, camera = null) { dt = Math.min(dt, 0.1); life.update(dt); clock += dt; A.draw(dt, camera); hum(dt); },
     draw(dt, camera = null) {
-      frame++; if (camera) camera.getWorldPosition(eye); else eye.set(player.x, 5.6, player.z); const W = life.W; V.cars.draw(cars.cars, cars.bins, { night: W.night, t: clock, wet: life.wet }); drawPeople(dt); pup.draw(dog.d, dt); const ct = animals.cat; puss.obj.visible = Math.hypot(ct.x - eye.x, ct.z - eye.z) < 260; if (puss.obj.visible) puss.draw(ct, dt); V.birds.draw([animals.birds, animals.high, animals.geese.list]); const sq = animals.squirrel; V.squirrel.obj.visible = Math.hypot(sq.x - eye.x, sq.z - eye.z) < 200; if (V.squirrel.obj.visible) V.squirrel.draw(sq); V.doors.draw(people.doors.values()); if (people.window) V.window.draw(people.window, dt); V.lawns.draw(); V.cows.draw(life.herd, dt, eye); V.rain.draw(dt, eye, life.wet); if (person.ready && frame % 10 === 0) ahead();
+      frame++; if (camera) camera.getWorldPosition(eye); else eye.set(player.x, 5.6, player.z); const W = life.W; V.cars.draw(cars.cars, cars.bins, { night: W.night, t: clock, wet: life.wet }); drawPeople(dt); pup.draw(dog.d, dt); const ct = animals.cat; puss.obj.visible = Math.hypot(ct.x - eye.x, ct.z - eye.z) < 260; if (puss.obj.visible) puss.draw(ct, dt); V.birds.draw([animals.birds, animals.high, animals.geese.list]); const sq = animals.squirrel; V.squirrel.obj.visible = Math.hypot(sq.x - eye.x, sq.z - eye.z) < 200; if (V.squirrel.obj.visible) V.squirrel.draw(sq); V.doors.draw(people.doors.values()); if (people.window) V.window.draw(people.window, dt); V.lawns.draw(); V.cows.draw(life.herd, dt, eye); cattle.update(clock, eye.x, eye.z); V.cattle.draw(cattle, dt, eye); V.rain.draw(dt, eye, life.wet); if (person.ready && frame % 10 === 0) ahead();
     },
     /** Where the ears are. Also moves sound's listener. */
     listen(x, z, heading) { ears = { x, z }; earH = heading; sound?.listener(x, z, earH); },

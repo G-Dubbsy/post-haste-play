@@ -6,6 +6,7 @@ import { lotToWorld } from '../gen/lot.js';
 import { stream } from '../gen/rand.js';
 import { insideBy } from '../fence/model.js';
 import { on } from '../shared/bus.js';
+import { E as EP } from '../shared/press.js';
 
 export const LEVELS = [{ id: 'calm', name: 'Calm', level: 0, note: 'Nobody falls over' }, { id: 'some', name: 'Some', level: 0.45, note: 'People trip and tumble now and then' }, { id: 'full', name: 'Full Mayhem', level: 1, note: 'Pipes swing, people fly' }];
 
@@ -51,7 +52,9 @@ export function makeHelp({ S, yard, world, truck, auger, seed }) {
     /** Some Projects get a third man, with a length of pipe on his shoulder (play/cast.js). */
     third() { pipe = man(3, apart(), 4.6); return pipe; },
     /** What's lying around. mh.add does nothing on Calm. */
-    scatter(mh, full, clutter = 1) {
+    scatter(mh0, full, clutter = 1) {
+      // pointing (?point=1): everything lies where it always did. Only what would lie half over another kind of thing, or over the work on the fence, moves a little (play/grabs.js)
+      const LIE = /^(sack|roll|barrow|stick|pipe|shovel)$/, mh = !EP.point ? mh0 : { ...mh0, add(kind, o = {}) { if (!LIE.test(kind) || !EP.fit) return mh0.add(kind, o); const [x, z, heading] = EP.fit({ t: kind, up: o.up }, o.x, o.z, o.heading || 0, true); return mh0.add(kind, { ...o, x, z, heading }); } };
       const front = (n, kind, r, mine, near) => { const lots = S.lots.filter((l) => l.onMain && Math.abs(l.x - C.x) < 150 && !l.bent && !l.field); for (let k = 0, t = 0; k < n && t < 300; t++) { const l = k < n * mine && !C.field ? C : R.pick(lots), [x, z] = lotToWorld(l, R.range(-l.w * 0.45, l.w * 0.45), R.range(-near, -4)); if (!world.free(x, z, r + 0.8) || hypot(x - truck.state.x, z - truck.state.z) < 15) continue; mh.add(kind, { x, z, heading: l.rot + R.range(-0.6, 0.6) + Math.PI }); k++; } };
       const back = (n, kind, r) => { n = Math.round(n * clutter); for (let k = 0; k < n; k++) { const [x, z] = roam(r + 0.8, 8); if (hypot(x - pile[0], z - pile[1]) > 5 && hypot(x - auger.state.x, z - auger.state.z) > 9) mh.add(kind, { x, z, heading: R.range(-3, 3) }); } };
       const lots = stream(seed, 'gnomes').next() < 0.04;                     // about one Project in 25 is the gnome house
@@ -95,7 +98,7 @@ export function wireNoise(sound) {
   on('holePop', (d) => { p('hole', d, { gain: 0.85, rate: 1.25 }); p('postSet', d, { gain: 0.65, rate: 1.15 }); });
   on('barrowTip', (d) => { p('binTip', d, { gain: 0.75, rate: 0.95 }); p('pour', d, { gain: 0.95, rate: 0.85 }); });
   on('concreteSet', (d) => p('rock', d, { gain: 0.75, rate: 0.9 }));
-  on('carryGrab', (d) => p('railStep', d, { gain: 0.55, rate: 0.95 }));
+  on('carryGrab', (d) => p('railStep', d, { gain: 0.55, rate: 0.95 })); on('handsFull', (d) => p('fullHands', d, { gain: 0.8, rate: 1 }));
   // round H: a tidy stack in the orange box, the drive done, a piece off the load
   on('stack', (d) => { p('postSet', d, { gain: 0.8, rate: 1.25 }); p('railStep', d, { gain: 0.5, rate: 1.3 }); });
   on('arrive', (d) => { p('chime', d, { gain: 1, rate: 1 }); if (d.tip) p('money', d, { gain: 0.9 }); });

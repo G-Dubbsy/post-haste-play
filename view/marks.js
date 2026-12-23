@@ -13,7 +13,7 @@ import { wear } from './fx.js';
 import { SOILS } from '../fence/ground.js';
 
 const { sin, cos, abs, min, max, hypot, random, sign } = Math, clamp = (v, a = 0, b = 1) => max(a, min(b, v)), wrap = (a) => Math.atan2(sin(a), cos(a));
-const DUST = { grass: '#a8a076', dirt: '#b79a72', gravel: '#c4b69c', road: '#dedbd5', concrete: '#c8c4ba' }, EARTH = '#6b4a2c', SOFT = new Set(['grass', 'dirt', 'gravel']);
+const DUST = { grass: '#a8a076', dirt: '#b79a72', gravel: '#c4b69c', road: '#dedbd5', concrete: '#c8c4ba' }, EARTH = '#6b4a2c', SOFT = new Set(['grass', 'dirt']);      // what gives under a tire or a boot. Gravel is packed hard: dust, no ruts
 
 export function makeMarks({ scene, S, place, surface, yard = null, fence = null, machines = [], trailer = null, me = null, pal = () => null, air = null, mine = 0, N = 3600 }) {
   let C = S.customer; const lots = S.lots.filter((l) => l.inner), inLot = (l, x, z) => abs(x - l.u) < l.w / 2 && (z - l.v) * l.side > 0 && (z - l.v) * l.side < l.depth;
@@ -64,13 +64,13 @@ export function makeMarks({ scene, S, place, surface, yard = null, fence = null,
     const n = sin(s.heading), c = cos(s.heading), spinning = r.truck ? max(s.slip || 0, sp > 0.6 && sp < 9 && acc > 8 ? 0.55 : 0) : r.tow ? 0 : clamp((tw - 0.25) * 0.55); r.spin += (spinning - r.spin) * min(1, dt * 8);      // the friend's screen isn't told about slipping, so pulling away hard counts
     const lean = clamp(sp * tw / 22), base = r.truck ? 0.40 : r.tow ? 0.36 : m.kind === 'auger' ? 0.27 : 0.44;
     for (const w of r.wheels) {
-      const x = s.x + w.x * c + w.z * n, z = s.z - w.x * n + w.z * c, on = surface(x, z), soft = SOFT.has(on);
-      if (!soft) { const k = r.truck && w.rear && r.spin > 0.25 ? r.spin * 0.75 : 0; lay(w.pen, x, z, 0.8, k, SKID, EARTH, high(on, x, z), 90); }
+      const x = s.x + w.x * c + w.z * n, z = s.z - w.x * n + w.z * c, on = surface(x, z), soft = SOFT.has(on), loose = soft || on === 'gravel';
+      if (!soft) { const k = on !== 'gravel' && r.truck && w.rear && r.spin > 0.25 ? r.spin * 0.75 : 0; lay(w.pen, x, z, 0.8, k, SKID, EARTH, high(on, x, z), 90); }
       else if (r.truck && !w.rear && lean < 0.06) w.pen.on = false;                       // running straight, the back wheels go over the front ones' marks
-      else { const so = soilAt(x, z), deep = on === 'gravel' ? 0.2 + r.spin * 0.4 : clamp(base + lean * 0.42 + r.spin * 0.55 + (so === SOILS.wet ? 0.22 : 0)); lay(w.pen, x, z, r.wide * (1 + 0.25 * r.spin), deep, r.truck || r.tow ? RUT : CLEAT, so.dirt, high(on, x, z)); }
+      else { const so = soilAt(x, z), deep = clamp(base + lean * 0.42 + r.spin * 0.55 + (so === SOILS.wet ? 0.22 : 0)); lay(w.pen, x, z, r.wide * (1 + 0.25 * r.spin), deep, r.truck || r.tow ? RUT : CLEAT, so.dirt, high(on, x, z)); }
       if (!air || !w.rear) continue; const vv = r.truck || r.tow ? sp : (sp + tw * 1.6) * 0.9, fx = -n * v, fz = -c * v;
-      w.dust += dt * (soft ? (on === 'grass' ? 0.55 : 1) * max(0, vv - 4) * (r.tow ? 0.25 : 0.55) + r.spin * 20 : r.spin > 0.3 ? r.spin * 22 : 0);
-      if (w.dust >= 1) { w.dust = min(w.dust, 4); for (; w.dust >= 1; w.dust--) { PUFF.x = x; PUFF.y = place.y(x, z) + 0.2; PUFF.z = z; PUFF.color = soft ? DUST[on] : DUST.road; PUFF.size = 1.5 + vv * 0.035; PUFF.up = 1.2 + vv * 0.03; PUFF.vx = fx * 0.18; PUFF.vz = fz * 0.18; PUFF.alpha = soft ? 0.32 : 0.26; air.puff(PUFF); } }
+      w.dust += dt * (loose ? (on === 'grass' ? 0.55 : 1) * max(0, vv - 4) * (r.tow ? 0.25 : 0.55) + r.spin * 20 : r.spin > 0.3 ? r.spin * 22 : 0);
+      if (w.dust >= 1) { w.dust = min(w.dust, 4); for (; w.dust >= 1; w.dust--) { PUFF.x = x; PUFF.y = place.y(x, z) + 0.2; PUFF.z = z; PUFF.color = loose ? DUST[on] : DUST.road; PUFF.size = 1.5 + vv * 0.035; PUFF.up = 1.2 + vv * 0.03; PUFF.vx = fx * 0.18; PUFF.vz = fz * 0.18; PUFF.alpha = loose ? 0.32 : 0.26; air.puff(PUFF); } }
       if (soft && r.spin > 0.22) { w.bits += dt * r.spin * 34; const back = -sign(v || 1) * (3 + r.spin * 7), bx = -n * back, bz = -c * back; for (w.bits = min(w.bits, 5); w.bits >= 1; w.bits--) { if (on === 'grass') air.blades(x, z, bx, bz, 1); if (random() < 0.7 * air.much) air.lump(x + (random() - 0.5) * 0.7, place.y(x, z) + 0.2, z + (random() - 0.5) * 0.7, bx * (0.6 + random() * 0.7) + (random() - 0.5) * 3, 3 + random() * 6, bz * (0.6 + random() * 0.7) + (random() - 0.5) * 3, 9 + random() * 25, 0.05 + random() * 0.09, hue(soilAt(x, z).dirt)); } }
     }
   }
@@ -82,8 +82,8 @@ export function makeMarks({ scene, S, place, surface, yard = null, fence = null,
     if (fence) { for (const p of fence.posts) if (fresh(p.hole) && !(p.rake > 0.6) && abs(p.hole.x - x) < 3 && abs(p.hole.z - z) < 3 && hypot(p.hole.x - x, p.hole.z - z) < 3) return p.ground.dirt; for (const h of fence.strays) if (fresh(h) && hypot(h.x - x, h.z - z) < 3) return SOILS[h.soil]?.dirt || EARTH; if (fence.old) for (const p of fence.old.posts) if (p.state === 'out' && fresh(p.hole) && hypot(p.hole.x - x, p.hole.z - z) < 2.6) return p.ground.dirt; }
     return '';
   }
-  const walk = (who, x, z) => { const on = surface(x, z); boot(who, x, z, high(on, x, z) + 0.01, mudAt(x, z)); };
-  off.push(on('step', (d) => { if (d.side == null) return; walk(d.far ? 'pal' : 'you', d.x, d.z); if (air && d.q > 0.62 && SOFT.has(d.surface)) { PUFF.x = d.x; PUFF.y = 0.1; PUFF.z = d.z; PUFF.color = DUST[d.surface]; PUFF.size = 0.5; PUFF.up = 0.9; PUFF.vx = PUFF.vz = 0; PUFF.alpha = 0.28; air.puff(PUFF); } }));
+  const walk = (who, x, z) => { const on = surface(x, z); boot(who, x, z, high(on, x, z) + 0.01, mudAt(x, z), SOFT.has(on)); };      // no muddy prints up the driveway
+  off.push(on('step', (d) => { if (d.side == null) return; walk(d.far ? 'pal' : 'you', d.x, d.z); if (air && d.q > 0.62 && (SOFT.has(d.surface) || d.surface === 'gravel')) { PUFF.x = d.x; PUFF.y = 0.1; PUFF.z = d.z; PUFF.color = DUST[d.surface]; PUFF.size = 0.5; PUFF.up = 0.9; PUFF.vx = PUFF.vz = 0; PUFF.alpha = 0.28; air.puff(PUFF); } }));
   /** The crew's boots too: people whose steps nobody else listens to. */
   const crew = (list) => { for (const [i, q] of list.entries()) if (q.person && !q.person.onStep) q.person.onStep = (side, x, z) => walk(`c${i}`, x, z); };
 
@@ -99,10 +99,10 @@ export function makeMarks({ scene, S, place, surface, yard = null, fence = null,
   // ── what gets pulled along ── a roll of mesh walked down the line, and an old post dragged by its top with the concrete on the grass
   const rolls = new Map(), hauled = [pen(), pen()];
   function drags(F) {
-    for (const r of F.runs) { const M = r.mesh; if (!M || M.state !== 'rolling') continue; let p = rolls.get(r); if (!p) rolls.set(r, p = pen()); const sd = F.sides[r.side], k = r.s0 + (M.from === 1 ? r.len - M.rolled : M.rolled), out = F.old ? 0.6 : -0.6, x = sd.ax + sd.ux * k + sd.nx * out, z = sd.az + sd.uz * k + sd.nz * out; lay(p, x, z, 1.5, 0.46, DRAG, soilAt(x, z).dirt, high('grass', x, z) + 0.004); }
+    for (const r of F.runs) { const M = r.mesh; if (!M || M.state !== 'rolling') continue; let p = rolls.get(r); if (!p) rolls.set(r, p = pen()); const sd = F.sides[r.side], k = r.s0 + (M.from === 1 ? r.len - M.rolled : M.rolled), out = F.old ? 0.6 : -0.6, x = sd.ax + sd.ux * k + sd.nx * out, z = sd.az + sd.uz * k + sd.nz * out; const on = surface(x, z); lay(p, x, z, 1.5, SOFT.has(on) ? 0.46 : 0, DRAG, soilAt(x, z).dirt, high(on, x, z) + 0.004); }
   }
   function heavy(old) {
-    let a = 0; for (const p of old.scrap) { if (p.st !== 'held' || !p.ball || p.helped || a > 1) continue; const who = p.by === mine ? me?.state : pal()?.state; if (!who) continue; const n = -sin(who.heading), c = -cos(who.heading), L = 0.6 + p.len * 0.95, x = who.x + n * L, z = who.z + c * L, on = surface(x, z); lay(hauled[a++], x, z, 0.95, on === 'grass' ? 0.8 : 0.3, DRAG, soilAt(x, z).dirt, high(on, x, z) + 0.004); }
+    let a = 0; for (const p of old.scrap) { if (p.st !== 'held' || !p.ball || p.helped || a > 1) continue; const who = p.by === mine ? me?.state : pal()?.state; if (!who) continue; const n = -sin(who.heading), c = -cos(who.heading), L = 0.6 + p.len * 0.95, x = who.x + n * L, z = who.z + c * L, on = surface(x, z); lay(hauled[a++], x, z, 0.95, SOFT.has(on) ? 0.8 : 0, DRAG, soilAt(x, z).dirt, high(on, x, z) + 0.004); }
     while (a < 2) hauled[a++].on = false;
   }
   function update(dt) {

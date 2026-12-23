@@ -95,8 +95,8 @@ export function makeSet(ctx, side, rev = true, live = null) {
     const rx = -L.uz, rz = L.ux, a = Math.cos(y) * rx - Math.sin(y) * rz, b = -Math.sin(y) * rx - Math.cos(y) * rz; if (deep ? Math.abs(a) > 0.8 : Math.abs(a) < 0.6) deep = !deep;
     face = (deep ? b : a) < 0 ? -1 : 1; return (deep ? input.my || 0 : input.mx || 0) * face;
   };
-  /** The mix rides in the wheelbarrow and goes in by the shovel. Without one it is a bag at a time. The posts lie on the grass by their holes (fence/view.js). */
-  const barrow = () => BARROW.here && (ctx.has?.('mixbarrow') ?? true), haul = (pl) => { pl.pose = barrow() ? 'barrow' : 'carry'; pl.carry = barrow() ? 'mixbarrow' : 'bag'; };
+  /** mixed: the yard's own wheelbarrow stands beside him with the concrete in it, so there is no second one. The mix rides in the wheelbarrow and goes in by the shovel. Without one it is a bag at a time. The posts lie on the grass by their holes (fence/view.js). */
+  const barrow = () => BARROW.here && (ctx.has?.('mixbarrow') ?? true), mixed = !!ctx.mixed?.(), haul = (pl) => { if (mixed) { pl.pose = 'idle'; pl.carry = null; return; } pl.pose = barrow() ? 'barrow' : 'carry'; pl.carry = barrow() ? 'mixbarrow' : 'bag'; };
   P.update = (dt, { input, player }) => {
     if (P.done) return;
     P.t += dt;

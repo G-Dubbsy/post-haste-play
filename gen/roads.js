@@ -24,18 +24,21 @@ export function makeRoads(S, xs, zs, names) {
     if (n.row === main) return axis === 'z'; if (n.col === mid) return axis === 'x';
     return axis === 'z';
   };
-  const link = (a, b, axis, name) => {
-    const e = { id: edges.length, a: a.id, b: b.id, axis, name, len: Math.hypot(b.x - a.x, b.z - a.z) }; edges.push(e);
-    for (const [p, q] of [[a, b], [b, a]]) {
-      const fx = Math.sign(q.x - p.x), fz = Math.sign(q.z - p.z), rx = -fz, rz = fx, h = Math.atan2(-fx, -fz), stop = stops(q, axis);
-      const l = { id: lanes.length, edge: e.id, from: p.id, to: q.id, heading: h === 0 ? 0 : h, x0: p.x + fx * MOUTH + rx * LANE, z0: p.z + fz * MOUTH + rz * LANE, x1: q.x - fx * MOUTH + rx * LANE, z1: q.z - fz * MOUTH + rz * LANE, len: e.len - MOUTH * 2, stop };
-      lanes.push(l); p.out.push(l.id); q.in.push(l.id); if (stop) q.stops.push(l.heading);
-    }
-  };
-  zs.forEach((z, r) => { for (let c = 0; c < xs.length - 1; c++) link(at(r, c), at(r, c + 1), 'x', names.x[r]); });
-  xs.forEach((x, c) => { for (let r = 0; r < zs.length - 1; r++) link(at(r, c), at(r + 1, c), 'z', names.z[c]); });
+  const net = { edges, lanes };
+  zs.forEach((z, r) => { for (let c = 0; c < xs.length - 1; c++) link(net, at(r, c), at(r, c + 1), 'x', names.x[r], stops); });
+  xs.forEach((x, c) => { for (let r = 0; r < zs.length - 1; r++) link(net, at(r, c), at(r + 1, c), 'z', names.z[c], stops); });
   const R = stream(S.seed, 'entries');
   return { nodes, edges, lanes, half: HALF, lane: LANE, park: PARK, stubs: [], entries: R.shuffle(nodes.filter((n) => n.rim && n.row !== main && n.col !== mid)).map((n) => ({ node: n.id, x: n.x, z: n.z })) };
+}
+
+/** One more stretch of road, from node a to node b, a lane each way. stops(node, axis): does someone coming along this way have to stop there? */
+export function link(net, a, b, axis, name, stops) {
+  const { edges, lanes } = net, e = { id: edges.length, a: a.id, b: b.id, axis, name, len: Math.hypot(b.x - a.x, b.z - a.z) }; edges.push(e);
+  for (const [p, q] of [[a, b], [b, a]]) {
+    const fx = Math.sign(q.x - p.x), fz = Math.sign(q.z - p.z), rx = -fz, rz = fx, h = Math.atan2(-fx, -fz), stop = stops(q, axis);
+    const l = { id: lanes.length, edge: e.id, from: p.id, to: q.id, heading: h === 0 ? 0 : h, x0: p.x + fx * MOUTH + rx * LANE, z0: p.z + fz * MOUTH + rz * LANE, x1: q.x - fx * MOUTH + rx * LANE, z1: q.z - fz * MOUTH + rz * LANE, len: e.len - MOUTH * 2, stop };
+    lanes.push(l); p.out.push(l.id); q.in.push(l.id); if (stop) q.stops.push(l.heading);
+  }
 }
 
 /** Points through a corner, from the end of one lane to the start of the next. */

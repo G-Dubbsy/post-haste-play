@@ -3,6 +3,8 @@ import { into } from '../shared/kit.js';
 import { C, SKIN } from './builder.js';
 import { rail } from './house.js';
 import { growHedge } from './leaves.js';
+import { drawBarbed } from './works.js';
+import { drawWire } from './country.js';
 
 const WHITE = '#f3f0e8', GALV = '#aab0b3', WOOD = ['#a98257', '#8d7a66', '#9b6c45', '#86786a'];
 const netUV = (w, h) => ({ uv: [[0, 0], [w, 0], [w, h], [0, h]] });
@@ -10,7 +12,7 @@ const netUV = (w, h) => ({ uv: [[0, 0], [w, 0], [w, h], [0, h]] });
 /** A run of fence between two lot points. ctx: { b, net, L } = solids, see-through mesh, leaves. */
 export function drawFence(ctx, f, lod, R) {
   const { b, net, L } = ctx, [ax, az] = f.a, [bx, bz] = f.b, len = Math.hypot(bx - ax, bz - az);
-  if (len < 1) return;
+  if (len < 1) return; if (f.kind === 'barbed') return drawBarbed(ctx, f, lod); if (f.kind === 'wire') return drawWire(ctx, f, lod);
   b.push(ax, 0, az, -Math.atan2(bz - az, bx - ax));   // now x runs along the fence
   const k = f.kind, n = Math.max(1, Math.round(len / 8)), s = len / n, age = f.age ?? 0.3;
   if (lod === 0) {                                    // far off: one thin board the right colour

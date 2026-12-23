@@ -172,7 +172,7 @@ export function makeCareer(X) {
   hud.digger = () => X.yard.rig?.() || auger;
   hud.career = (K) => {
     if (phase !== 'work' || haul.drive.on) return null; const onT = me.on === truck;
-    if (!busy()) return onT ? { h: left().length && !sundown(co, calm()) ? `${K('B', "Today's board")} &nbsp; or drive back to the shop` : 'Back to the shop to call it a day', mark } : null;
+    if (!busy()) return onT ? { h: left().length && !sundown(co, calm()) ? `${K('B', "Today's board")} &nbsp; Drive back to the shop` : 'Drive back to the shop to call it a day', mark } : null;
     if (X.build.hands && !X.build.pass && X.build.plan?.kind === 'dig' && !inShopBox()) { if (onT) return { h: `No machine here to dig with. Back to the shop for the auger or the mini excavator, or dig by hand`, mark, loud: true }; if (!handSaid) { handSaid = true; hud.say('No machine here: dig by hand, or drive back to the shop for one', 6); } return null; }
     if (X.yard.waiting && !inShopBox()) { const d = X.yard.rig?.() || auger; if (!(d === haul.cargo && haul.onDeck(d)) && me.on !== d && (onT || (!me.on && !me.state.near && !me.state.carry && !haul.nearRamps && !haul.nearRear)) && farOff(d)) return { h: 'No machine here to dig with. Back to the shop for the auger or the mini excavator', mark, loud: true }; }
     return null;

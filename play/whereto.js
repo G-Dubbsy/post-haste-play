@@ -6,10 +6,26 @@
 //   beacon.update(dt, me.state)       once a frame
 // NOT named beacon.js: ad and tracker blockers refuse any address with "beacon" in it, and one blocked file stops the whole game loading (found 2026-12-20).
 import * as THREE from 'three';
+import { AIM } from '../fence/look.js';
 
 const { hypot, min, max, PI, sin } = Math, clamp = (v, a = 0, b = 1) => max(a, min(b, v));
 
-export function makeBeacon({ scene, y = () => 0 }) {
+/** Pointing (?point=1): a small thin ring in the colour of the thing itself, and a little arrowhead bouncing over it. Sizes: AIM.go in fence/look.js. */
+function makeSmall({ scene, y }) {
+  const S = AIM.go, g = new THREE.Group(); g.visible = false; scene.add(g); const mat = () => new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4 });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(S.r - S.line, S.r, 48).rotateX(-PI / 2), mat()), tip = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.62, 4).rotateX(PI), mat()); ring.renderOrder = tip.renderOrder = 4; g.add(ring, tip); let t = 0, on = 0, has = false, tx = 0, tz = 0, col = AIM.color.work;
+  return {
+    obj: g, small: true, set(mark, o = null) { has = !!mark; if (!mark) return; const [x, z] = o && !o.area ? [o.x, o.z] : [mark[0], mark[2]]; if (hypot(x - tx, z - tz) > 14) on = 0; tx = x; tz = z; col = AIM.color[o?.sort || 'work']; ring.visible = !(o?.obj && o.sort !== 'work' && o.sort !== 'machine'); },      // a thing with a body: only the arrowhead over it
+    update(dt, st) {
+      t += dt; on += ((has ? 1 : 0) - on) * min(1, dt * 5); g.visible = on > 0.02; if (!g.visible) return; const far = clamp((hypot(tx - st.x, tz - st.z) - 4) / 26), k = on * (S.near + (S.far - S.near) * far), beat = 0.5 + 0.5 * sin(t * 3.2); ring.material.color.set(col); tip.material.color.set(col);
+      g.position.set(tx, y(tx, tz) + 0.1, tz); ring.scale.setScalar(1 + 0.06 * beat); ring.material.opacity = k * (0.75 + 0.25 * beat); tip.material.opacity = k; tip.position.y = S.low + (S.high - S.low) * far + 0.45 * Math.abs(sin(t * 3.2)); tip.rotation.y = t * 1.5; tip.scale.setScalar(1 + far * 1.1);
+    },
+    dispose() { g.removeFromParent(); for (const m of [ring, tip]) { m.geometry.dispose(); m.material.dispose(); } },
+  };
+}
+
+export function makeBeacon({ scene, y = () => 0, small = false }) {
+  if (small) return makeSmall({ scene, y });
   const g = new THREE.Group(); g.visible = false; g.renderOrder = 4; scene.add(g);
   const mat = (o) => { const m = new THREE.MeshBasicMaterial({ color: '#ffd23a', transparent: true, opacity: o, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4 }); m.userData.o = o; return m; };
   const flat = (geo, o) => { const m = new THREE.Mesh(geo.rotateX(-PI / 2), mat(o)); m.renderOrder = 4; g.add(m); return m; };

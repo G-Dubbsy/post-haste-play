@@ -28,7 +28,7 @@ export function makeGates({ fence, me, yard, redo = null, can = () => true }) {
   const isOpen = (L) => (L.want ?? L.swing) > 0.5, fixable = (L) => drags(L) && can();
   const off = [
     on('gateSwing', (d) => { const r = by.get(String(d.r)); if (r && r.leaf.state === 'shut') r.leaf.want = d.open ? 1 : 0; }),
-    on('gateRedo', (d) => { const r = by.get(String(d.r)), L = r?.leaf; if (!L || L.state !== 'shut') return; L.state = 'hung'; L.swing = 1; L.want = undefined; L.redo = (L.redo || 0) + 1; if (!d.far) redo?.(r); }),
+    on('gateRedo', (d) => { const r = by.get(String(d.r)), L = r?.leaf; if (!L || L.state !== 'shut') return; L.state = 'hung'; L.swing = 1; L.want = undefined; L.redo = (L.redo || 0) + 1; if (!d.far) redo?.(r, !!d.wait); }),      // wait: taken off, and hung again when you say so
   ];
   return {
     /** For play/pick.js. */
@@ -40,6 +40,10 @@ export function makeGates({ fence, me, yard, redo = null, can = () => true }) {
       if (input.use.pressed) { input.use.pressed = false; emit('gateSwing', { r: r.id, open: isOpen(L) ? 0 : 1, drag: drags(L) ? 1 : 0, x, y: 3, z }); }
       else if (input.alt?.pressed && fixable(L)) { input.alt.pressed = false; emit('gateRedo', { r: r.id, x, y: 3, z }); emit('digNote', { text: 'Gate off its latch. Level it and latch it again', who: 'you' }); }
     },
+    /** Point at it (play/grabs.js): every hung gate, and what the two keys do there, whoever is standing where. */
+    list() { return runs.filter((r) => r.leaf.state === 'shut').map((r) => { const s = fence.sides[r.side], [x, z] = mid(r), at = (k) => [s.ax + s.ux * k, s.az + s.uz * k]; return { r, x, z, open: isOpen(r.leaf), fix: fixable(r.leaf), frame: [...at(r.s0), ...at(r.s0 + r.len), fence.spec.height || 5] }; }); },
+    swing(r) { const L = r.leaf, [x, z] = mid(r); emit('gateSwing', { r: r.id, open: isOpen(L) ? 0 : 1, drag: drags(L) ? 1 : 0, x, y: 3, z }); return true; },
+    takeOff(r) { const [x, z] = mid(r); emit('gateRedo', { r: r.id, x, y: 3, z, wait: 1 }); emit('digNote', { text: 'Gate off its latch', who: 'you' }); return true; },
     dispose() { for (const f of off) f(); },
   };
 }

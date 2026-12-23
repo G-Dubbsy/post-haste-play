@@ -13,6 +13,8 @@ import { makeThing, makeSplat, splitHat, muddy, meshTexture } from './shapes.js'
 import { makeTroublesView } from './troubles-view.js';
 
 const { sin, cos, abs, min, max, PI, hypot } = Math, V3 = THREE.Vector3, Qt = THREE.Quaternion;
+/** The grips on its model (shapes.js): half the width between them, height, back. */
+const FIST = [0.923, 1.789, 2.75];
 const POSE = { stumble: 'windmill', duck: 'duck', hop: 'hop', brace: 'brace', dust: 'dust', fist: 'fist', laugh: 'laugh', dizzy: 'dizzy', haul: 'pull', grab: 'grab', hatOn: 'hatOn', inHole: 'inHole', rescue: 'run', yank: 'pull', joinCarry: 'run' };
 // the lowest part of each bone that could go through the grass: [bone, how far it reaches below its own middle]
 const LOW = [['footl', 0.29], ['footr', 0.29], ['toel', 0.1], ['toer', 0.1], ['shinl', 0.17], ['shinr', 0.17], ['hips', 0.36], ['forel', 0.14], ['forer', 0.14], ['fingl', 0.07], ['fingr', 0.07], ['chest', 0.3], ['head', 0.2]];
@@ -107,6 +109,10 @@ export function makeView(M, { scene, dust = null } = {}) {
     }
     for (const [id, m] of shown) if (m.userData.t.gone) { root.remove(m); shown.delete(id); }
   }
+  /** Whoever pushes a wheelbarrow has his fists on its handles. */
+  function fists() {
+    for (const p of F.list) { let t = null; if (p.mode === 'free' && p.st.carry === 'barrow') for (const q of W.things.values()) if (q.kind === 'barrow' && !q.gone && (p.barrow === q || p.holds === q || q.data.pusher === p || q.data.pusher === p.id)) { t = q; break; } const m = t && shown.get(t.id); if (m || p.v.fists) p.person.grab?.(m || null, FIST); p.v.fists = !!m; }
+  }
   function drawSplats() {
     const alive = new Set();
     for (const sp of M.splats || []) {
@@ -163,6 +169,6 @@ export function makeView(M, { scene, dust = null } = {}) {
   function machine(m) { const d = m.draw; m.obj.rotation.order = 'YXZ'; m.draw = (dt, a) => { d(dt, a); const o = m.obj, h = o.rotation.y, x = o.position.x, z = o.position.z; o.position.y = gy(x, z); o.rotation.x = Math.atan(slopeAt(x, z, -sin(h), -cos(h), 4)); o.rotation.z = -Math.atan(slopeAt(x, z, -cos(h), sin(h), 3)); }; }
 
   function hose(pts, r = 0.075, color = '#2f8f4e') { const c = new THREE.CatmullRomCurve3(pts.map(([x, z]) => new V3(x, gy(x, z) + r, z))), m = new THREE.Mesh(new THREE.TubeGeometry(c, pts.length * 8, r, 7), new THREE.MeshLambertMaterial({ color })); m.castShadow = m.receiveShadow = true; root.add(m); return m; }
-  function draw(dt, a) { for (const p of F.list) drawPerson(p, dt, a); things(a); drawRibbons(dt); drawSplats(); drawPairs(); TV?.draw(dt); }
+  function draw(dt, a) { for (const p of F.list) drawPerson(p, dt, a); things(a); fists(); drawRibbons(dt); drawSplats(); drawPairs(); TV?.draw(dt); }
   return { root, person, machine, hose, draw, obj: (id) => shown.get(id) || null, troubleObj: (tr) => TV?.objOf(tr) || null, dispose() { for (const f of off) f(); TV?.dispose(); root.removeFromParent(); } };
 }

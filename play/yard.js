@@ -31,7 +31,8 @@ function dropOff({ fence, world, lay, auger, keep }) {
 export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, duo = null, project = null, keep = false, digger = null }) {      // Career: keep the machines where they are; digger: the one that digs this Project
   const C = S.customer, at = (x, z) => lotToWorld(C, x, z), J = project || makeProject(S, seed, ask()), { points, inside } = J; void at;
   const trees = S.trees.filter((t) => hypot(t.x - inside[0], t.z - inside[1]) < 55 && t.near).map((t) => ({ x: t.x, z: t.z, r: 10 * t.s }));
-  const ground = makeGround({ seed, along: points, trees }), fence = oldOn(makeFence({ points, ground, inside, gates: J.gates, closed: J.closed, pads: J.pads || [], spec: J.spec, house: J.house, gaps: J.gaps, pads: J.pads || [] }), J, { ground, inside, seed }), free = (x, z) => world.free(x, z, 1, (s) => /^yard|traffic/.test(s.tag || '')), st = me.state;
+  const ground = makeGround({ seed, along: points, trees, from: S.customer.from }), fence = oldOn(makeFence({ points, ground, inside, gates: J.gates, closed: J.closed, pads: J.pads || [], spec: J.spec, house: J.house, gaps: J.gaps, pads: J.pads || [] }), J, { ground, inside, seed }), free = (x, z) => world.free(x, z, 1, (s) => /^yard|traffic/.test(s.tag || '')), st = me.state;
+  S.cut = fence.posts.map((p) => [p.x, p.z]);      // where a post goes through the front path the path is sawn out (play/place.js)
   fence.freeAt = (x, z) => world.free(x, z, 0.8, (s) => /^yard|traffic|auger/.test(s.tag || ''));      // nobody pulls mesh from inside the house
   FENCE.top = fence.spec.height;      // hands go to this fence's top rail
   const rigs = [auger, loader, ex].filter(Boolean), rides = () => !!me.on && rigs.includes(me.on), digs = (m) => !!m && (m === auger || m === ex), onRig = () => digs(me.on); let lastRig = digger || auger; fence.rigs = () => rigs;
@@ -54,7 +55,7 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
     get waiting() { return !build.pass && !build.done && !build.hands && build.plan?.kind === 'dig' && !build.cut?.has(build.plan.side.i); },
     get working() { return build.working && !build.done; },
     /** A gate hung badly is taken up again (play/gates.js), also when the fence is finished. A panel that blew over is back on the list by itself. */
-    redo(run) { if (run.gate) build.take(run); else build.reopen(); },
+    redo(run, wait = false) { if (run.gate && !wait) build.take(run); else build.reopen(); },
     /** Career: nothing here to dig with, so it is done by hand (play/careerplay.js). */
     byHand: null, /** What the work you stand at is short of. */ get lacking() { return build.lacking || null; },
     /** The machine sits on the line of the work you stand at. */

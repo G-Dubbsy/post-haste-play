@@ -70,7 +70,7 @@ export function makePerson({ seed = 1, role = 'crew', colours = {}, shadow = tru
   const W = bones.map(() => new Qt()), X = bones.map(() => new V3());         // each bone in rig space
   const m = { v: 0, gait: 0, run: 0, phase: 0, duty: 0.6, lean: 0, bank: 0, turn: 0, clock: R.range(0, 50), seed: R.range(0, 6), glance: 0 };
   let px = null, pz = 0, ph = 0, vxs = 0, vzs = 0, going = false, lean0 = 0, lastFwd = 0, hipY = 2.94, crank = R.range(0, 6), glanceTo = 0, glanceIn = 2;
-  const want = { l: null, r: null }, hold = { l: 0, r: 0 }, wantAt = { l: new V3(), r: new V3() }, eyeAt = new V3(); let eyes = null, eyeW = 0, prop = null, propKind = null; const props = {};
+  const DOWN = new V3(0, -1, 0), want = { l: null, r: null }, mine = { l: false, r: false }, onIt = { l: new V3(), r: new V3(), lb: new V3(), rb: new V3(), M: new THREE.Matrix4(), Q: new THREE.Matrix4(), on: false }, hold = { l: 0, r: 0 }, wantAt = { l: new V3(), r: new V3() }, eyeAt = new V3(); let eyes = null, eyeW = 0, prop = null, propKind = null; const props = {};
 
   // ── Feet ──
   function neutral(f, h, ox, oz) {
@@ -175,16 +175,16 @@ export function makePerson({ seed = 1, role = 'crew', colours = {}, shadow = tru
   }
   let twist = 0, turned = 0, bend = 0, bent = 0; const barAt = { l: null, r: null }, fwdAt = { l: null, r: null }, barV = { l: new V3(), r: new V3() };      // the trunk turned toward the work, and which way the tool in the fist points
   function solveArms(dt) {
-    const any = want.l || want.r || hold.l > 0.01 || hold.r > 0.01; if (any) { rig.updateWorldMatrix(true, false); inv.copy(rig.matrixWorld).invert(); }
+    const any = want.l || want.r || hold.l > 0.01 || hold.r > 0.01; if (any) { rig.updateWorldMatrix(true, false); inv.copy(rig.matrixWorld).invert(); if (mine.l || mine.r) onIt.M.copy(rig.matrix).invert(); }
     for (const [s, k] of SIDES) {
       const ar = B['arm' + s], fo = B['fore' + s], ty = P[K[s + 'y']], tz = P[K[s + 'z']], up = smooth(4.3, 5.6, ty);
       T.set(P[K[s + 'x']], ty - 3.95, tz).applyQuaternion(W[B.chest]).add(X[B.chest]);
-      if (any) { hold[s] += ((want[s] ? 1 : 0) - hold[s]) * ease(dt, 13); if (want[s]) wantAt[s].copy(want[s]); if (hold[s] > 0.01) T.lerp(v1.copy(wantAt[s]).applyMatrix4(inv), hold[s]); }
+      if (any) { hold[s] += ((want[s] ? 1 : 0) - hold[s]) * ease(dt, 13); if (want[s]) wantAt[s].copy(want[s]); if (hold[s] > 0.01) T.lerp(v1.copy(wantAt[s]).applyMatrix4(mine[s] ? onIt.M : inv), hold[s]); }
       const b = bones[ar].position.copy(rest[ar]); b.y += up * 0.13; b.x -= k * up * 0.05; b.z -= smooth(-0.5, -1.5, tz) * 0.1;      // the shoulder itself moves with a high or long reach
       place(ar, B.chest); pole.set(P[K[s + 'px']], P[K[s + 'py']], P[K[s + 'pz']]).applyQuaternion(W[B.chest]);
       limb(X[ar], T, ARM[0], ARM[1], pole, true, qa, qb); local(ar, qa, B.chest); local(fo, qb, ar);
       wq.copy(qb); let bw = min(1, P[K[s + 'bw']]); const own = barAt[s] && hold[s] > 0.01;                         // wrist follows the forearm, or lines the fist up with a bar
-      if (own) barV[s].copy(barAt[s]).transformDirection(inv); if (bw > 0.01 || own) { bar.set(P[K[s + 'bx']], P[K[s + 'by']], P[K[s + 'bz']]).applyQuaternion(W[B.chest]); if (own) { bar.normalize().lerp(barV[s], hold[s]); bw = max(bw, hold[s]); } vz.copy(bar).normalize().negate(); vy.copy(UP).applyQuaternion(qb); if (own && fwdAt[s]) vy.lerp(v1.copy(fwdAt[s]).transformDirection(inv).negate(), hold[s]); vy.addScaledVector(vz, -vy.dot(vz)); if (vy.lengthSq() > 1e-4) { vy.normalize(); vx.crossVectors(vy, vz); wq.slerp(q1.setFromRotationMatrix(mt.makeBasis(vx, vy, vz)), bw); } }
+      if (own) barV[s].copy(barAt[s]).transformDirection(mine[s] ? onIt.M : inv); if (bw > 0.01 || own) { bar.set(P[K[s + 'bx']], P[K[s + 'by']], P[K[s + 'bz']]).applyQuaternion(W[B.chest]); if (own) { bar.normalize().lerp(barV[s], hold[s]); bw = max(bw, hold[s]); } vz.copy(bar).normalize().negate(); vy.copy(UP).applyQuaternion(qb); if (own && fwdAt[s]) vy.lerp(v1.copy(fwdAt[s]).transformDirection(mine[s] ? onIt.M : inv).negate(), hold[s]); vy.addScaledVector(vz, -vy.dot(vz)); if (vy.lengthSq() > 1e-4) { vy.normalize(); vx.crossVectors(vy, vz); wq.slerp(q1.setFromRotationMatrix(mt.makeBasis(vx, vy, vz)), bw); } }
       local(B['hand' + s], wq, fo); bones[B['fing' + s]].quaternion.setFromEuler(eu.set(0, 0, -k * P[K[s + 'curl']], 'YXZ'));
     }
   }
@@ -211,9 +211,14 @@ const WORLD_PROP = new Set(['barrow', 'mixbarrow', 'comealong', 'gate', 'pair', 
     if (u.seat) { prop.position.set(...u.seat); prop.rotation.set(...u.tilt); } else if (kind === 'bag' && pose === 'pour') { prop.position.set(0.1, 0.15, -0.55); prop.rotation.set(0.2, 0.2, 1.1); } else if (kind === 'shovel') prop.position.y = pose === 'dig' || pose === 'scoopL' || pose === 'scoopR' ? u.dig : u.carry; u.tick?.(step1);
   }
 
+  /** Both fists round the handles of a thing he pushes (o, drawn already), at [half the width between them, y, z] of o: they stay on it however it leans. null: let go. */
+  function grab(o, at) {
+    if (!o) { if (onIt.on) { onIt.on = false; for (const [s] of SIDES) if (mine[s]) want[s] = barAt[s] = null; } return; } obj.updateWorldMatrix(true, false); o.updateWorldMatrix(true, false); const Q = onIt.Q.copy(obj.matrixWorld).invert().multiply(o.matrixWorld); onIt.on = true;
+    for (const [s, k] of SIDES) { const v = onIt[s].set(k * at[0], at[1], at[2]).applyMatrix4(Q), b = onIt[`${s}b`].set(0, 0, -1).transformDirection(Q); v.addScaledVector(b, 0.31 * -b.y); v.y += 0.31; v.x += k * 0.1; want[s] = v; barAt[s] = b; fwdAt[s] = DOWN; mine[s] = true; }      // the wrist is over the grip
+  }
   const api = {
-    obj, rig, mesh, far, bones, feet, role, seed, tall, looks: L, onStep: null, update,
-    hand: (side = 'r') => grips[side[0]], reach: (side, v, bar = null, fwd = null) => { want[side[0]] = v; barAt[side[0]] = bar; fwdAt[side[0]] = fwd; }, twist: (a, low = 0) => { twist = clamp(a || 0, -1.35, 1.35); bend = clamp(low || 0, 0, 1); }, look: (v) => { eyes = v; },
+    grab, obj, rig, mesh, far, bones, feet, role, seed, tall, looks: L, onStep: null, update,
+    hand: (side = 'r') => grips[side[0]], reach: (side, v, bar = null, fwd = null) => { mine[side[0]] = false; want[side[0]] = v; barAt[side[0]] = bar; fwdAt[side[0]] = fwd; }, twist: (a, low = 0) => { twist = clamp(a || 0, -1.35, 1.35); bend = clamp(low || 0, 0, 1); }, look: (v) => { eyes = v; },
     get crank() { return crank; }, get phase() { return m.phase; }, get prop() { return prop; }, get speed() { return m.v * tall; },
     jump(x, z, heading) { obj.position.x = x; obj.position.z = z; if (heading != null) obj.rotation.y = heading; px = null; },
     dispose() { mesh.geometry.dispose(); mesh.skeleton.dispose(); obj.removeFromParent(); },

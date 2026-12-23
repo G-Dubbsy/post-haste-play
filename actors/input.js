@@ -10,6 +10,8 @@
 //   act, alt, use, honk  { down, pressed, released, held }   held = seconds (stays readable on the release step)
 // Keys: WASD / arrows, mouse to look (click the picture to grab it, Esc lets go), Space or left click = act,
 // right click or Shift+Space = alt, E = use, Shift = run, H = honk.
+//   choose  -1, 0 or 1: one step to the left or right in a list, once for each press. Q and R, on a pad LB and RB or the d-pad. Whoever has a list open reads it and then
+//           takes alt and swap away, and runOnly (run without RB) for run. Never the walking keys: he walks with those, list or no list.
 //   input.eye: C (pad: the right stick pressed in) is held: looking round is for the camera only, even where it steers something (the boom).
 // Pad: left stick, right stick, A act, X alt, Y use, B or L3 or RB run, RT gas, LT brake, d-pad up honk.
 
@@ -22,7 +24,7 @@ export function createInput(el, opts = {}) {
   const state = { mx: 0, my: 0, lookX: 0, lookY: 0, run: false, act: button(), alt: button(), use: button(), honk: button(), swap: button() };
   const raw = Object.fromEntries(BTN.map((b) => [b, { src: new Set(), taps: 0 }]));
   const keys = new Set(), tapped = new Set(), look = { x: 0, y: 0 }, stepLook = { x: 0, y: 0 };
-  const stick = { x: 0, y: 0, run: false }; let device = 'keys', clean = [], padEye = false;
+  let chose = 0, padWas = 0; const stick = { x: 0, y: 0, run: false }; let device = 'keys', clean = [], padEye = false;
   const api = { state, step, takeLook, turn, dispose, press, release, sens: 1, get device() { return device; }, get eye() { return keys.has('KeyC') || padEye; }, get locked() { return document.pointerLockElement === el; } };
 
   function press(b, src = 'code') { const r = raw[b]; if (!r.src.has(src)) { r.src.add(src); if (r.src.size === 1) r.taps++; } }
@@ -38,7 +40,7 @@ export function createInput(el, opts = {}) {
     if (e.repeat) return;
     device = 'keys'; keys.add(e.code); tapped.add(e.code);
     if (e.code === 'Space') press(e.shiftKey ? 'alt' : 'act', 'space');
-    if (e.code === 'KeyQ') press('alt', 'q'); if (e.code === 'KeyE') press('use', 'key'); if (e.code === 'KeyH') press('honk', 'key'); if (e.code === 'KeyR') press('swap', 'key');
+    if (e.code === 'KeyQ') chose--; if (e.code === 'KeyR') chose++; if (e.code === 'KeyQ') press('alt', 'q'); if (e.code === 'KeyE') press('use', 'key'); if (e.code === 'KeyH') press('honk', 'key'); if (e.code === 'KeyR') press('swap', 'key');
   });
   listen(window, 'keyup', (e) => {
     keys.delete(e.code);
@@ -87,7 +89,7 @@ export function createInput(el, opts = {}) {
       listen(b, 'pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); device = 'touch'; b.setPointerCapture?.(e.pointerId); b.classList.add('on'); press(name, 'touch'); });
       for (const t of ['pointerup', 'pointercancel']) listen(b, t, () => { b.classList.remove('on'); release(name, 'touch'); });
     }
-    return (pad = { root, base, nub, label(b, text, show = true) { const x = root.querySelector('.' + b); x.textContent = text; x.style.display = show ? '' : 'none'; } });
+    return (pad = { root, base, nub, label(b, text, show = true, dim = false) { const x = root.querySelector('.' + b); x.textContent = text; x.style.display = show ? '' : 'none'; x.style.opacity = dim ? 0.35 : ''; } });
   }
   api.touchPad = touchPad;
   if (opts.touch ?? matchMedia?.('(pointer: coarse)').matches) { device = 'touch'; touchPad(); }
@@ -118,8 +120,9 @@ export function createInput(el, opts = {}) {
     for (const [i, b] of Object.entries(PADB)) g.buttons[i]?.pressed ? press(b, 'pad') : release(b, 'pad');
     const gas = (g.buttons[7]?.value || 0) - (g.buttons[6]?.value || 0);
     if (x || y || rx || ry || gas || g.buttons.some((b) => b.pressed)) device = 'pad';
+    const c = (g.buttons[5]?.pressed || g.buttons[15]?.pressed ? 1 : 0) - (g.buttons[4]?.pressed || g.buttons[14]?.pressed ? 1 : 0); if (c && c !== padWas) chose += c; padWas = c;
     padEye = !!g.buttons[11]?.pressed; if (rx || ry) turn(rx * 3.1 * dt, ry * 2 * dt);
-    return { x, y, gas, run: !!(g.buttons[1]?.pressed || g.buttons[10]?.pressed || g.buttons[5]?.pressed) };
+    return { x, y, gas, run: !!(g.buttons[1]?.pressed || g.buttons[10]?.pressed), rb: !!g.buttons[5]?.pressed };
   }
 
   /** Call once at the top of every fixed step. */
@@ -128,7 +131,7 @@ export function createInput(el, opts = {}) {
     tapped.clear(); x = Math.sign(x); y = Math.sign(y); if (x && y) { x *= Math.SQRT1_2; y *= Math.SQRT1_2; }
     const p = readPad(dt); x += stick.x + (p?.x || 0); y += stick.y + (p ? p.y + p.gas : 0);
     const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
-    state.device = device; state.mx = x; state.my = y; state.run = keys.has('ShiftLeft') || keys.has('ShiftRight') || stick.run || !!p?.run;
+    state.device = device; state.mx = x; state.my = y; state.runOnly = keys.has('ShiftLeft') || keys.has('ShiftRight') || stick.run || !!p?.run; state.run = state.runOnly || !!p?.rb; state.choose = Math.sign(chose); chose = 0;
     state.lookX = api.eye ? 0 : stepLook.x; state.lookY = api.eye ? 0 : stepLook.y; stepLook.x = stepLook.y = 0;
     for (const b of BTN) {
       const s = state[b], r = raw[b], was = s.down, down = r.src.size > 0 || r.taps > 0;   // a tap shorter than a step still counts

@@ -2,7 +2,7 @@
 //
 // Carry a 2x4 to its bay (that part walks by itself), then for each stringer, bottom to top:
 //   1 Nail    the nailer comes onto the near end on the post. Tap ACT on the ring.
-//   2 Level   the 4 ft level lies on it and the far end floats up and down. W / S bring it level, ACT nails it when the ring is gold.
+//   2 Level   the 4 ft level lies on it and the far end floats up and down. W / S bring it level, ACT nails it when the ring lights up.
 // A friend holding the far end (two players: stand at it and hold ACT) keeps it still and brings it level by itself.
 // A stringer nailed out of level stays crooked in the finished fence (fence/woodview.js draws it from b.ws).
 // On the bay: ws = [tilt in degrees of each stringer nailed, bottom up], wt = the one in your hands (null: none), wf = which post
@@ -70,7 +70,7 @@ export function makeStringer(ctx, run, rev = false) {
     if (P.phase === 'walk') return { ...m, label: 'Carry the 2x4 to its bay' }; if (P.err == null) return { ...m, label: '' };
     const which = R === 3 ? ['bottom', 'middle', 'top'][P.row] : ['bottom', 'top'][P.row];
     if (P.phase === 'nail') return { ...near(o), ring: true, err: P.err, bands: beatBands(0.3), key: ['Space', step(1, `tap as the nailer comes onto the ${which} stringer`)] };
-    return { ...far(o), ring: true, err: P.err, bull: P.tilt * 0.15, bands: fallBands(0.35, 3.2, 0.15), live: [row('Level', P.tilt, fallBands(0.35, 3.2))], hold: Math.abs(P.tilt) < 0.6, key: ['W S', P.help ? 'your friend is holding it. Nudge it level' : 'hold the far end level'], or: ['Space', step(2, 'nail it when the ring is gold')] };
+    return { ...far(o), ring: true, err: P.err, bull: P.tilt * 0.15, bands: fallBands(0.35, 3.2, 0.15), live: [row('Level', P.tilt, fallBands(0.35, 3.2))], hold: Math.abs(P.tilt) < 0.6, key: ['W S', P.help ? 'your friend is holding it. Nudge it level' : 'hold the far end level'], or: ['Space', step(2, 'nail it when the ring lights up')] };
   };
   P.cam = () => { const o = P.bay; if (!o || P.phase === 'walk') return { dist: 12, height: f.spec.height + 3, yaw: -0.4 * L.st, look: null, k: 2.4 }; const [a, c] = ends(o); return { dist: 11, height: f.spec.height + 2.2, yaw: -0.55 * L.st, look: { x: (a.x + c.x) / 2, y: f.spec.height * 0.5, z: (a.z + c.z) / 2 }, k: 3 }; };
   P.pause = () => { if (P.bay) P.bay.b.wt = null; run.wood.at = -1; return true; };

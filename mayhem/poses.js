@@ -55,9 +55,9 @@ Object.assign(POSES, {
     set(P, { legs: 1, drop: 0.06, hr: r * 0.24 + w * 0.35, sr: r * 0.2, cr: r * 0.18, sp: 0.16, cp: 0.14, np: -0.22, nr: -r * 0.16, back: 0, shift: r * 0.12 });
   },
   barrow(P, c) {
-    const t = clamp(c.steer || 0, -1, 1), b = c.bob * 0.04;
-    hand(P, 'r', 0.82, 3.16 + b - t * 0.42, -1.18, { bar: [0, 0.14, -1], pole: [1, -0.35, 0.65], curl: 1.8 });
-    hand(P, 'l', -0.82, 3.16 + b + t * 0.42, -1.18, { bar: [0, 0.14, -1], pole: [-1, -0.35, 0.65], curl: 1.8 });
+    const t = clamp(c.steer || 0, -1, 1), b = c.bob * 0.04, u = clamp(c.gas || 0, 0, 1);      // u: lifting the handles to tip it out (mayhem/barrow.js seat)
+    hand(P, 'r', 0.86, 3.16 + b - t * 0.42 + u * 1.45, -1.18 - u * 0.4, { bar: [0, 0.14, -1], pole: [1, -0.35, 0.65], curl: 1.8 });
+    hand(P, 'l', -0.86, 3.16 + b + t * 0.42 + u * 1.45, -1.18 - u * 0.4, { bar: [0, 0.14, -1], pole: [-1, -0.35, 0.65], curl: 1.8 });
     addTo(P, { hp: 0.18, sp: 0.2, cp: 0.14, np: -0.24, hr: t * 0.14, sr: t * 0.16, cr: t * 0.22, nr: -t * 0.12, drop: 0.14 + abs(t) * 0.12, wide: 0.08 });
   },
   carry2(P, c) {

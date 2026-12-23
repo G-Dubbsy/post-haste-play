@@ -7,6 +7,7 @@ import { makeRng } from '../shared/rng.js';
 import { makeDoll } from './ragdoll.js';
 import { H } from './world.js';
 import { emit } from '../shared/bus.js';
+import { E as EP } from '../shared/press.js';
 
 const { sin, cos, abs, min, max, hypot, PI } = Math;
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => Math.atan2(sin(a), cos(a));
@@ -53,7 +54,7 @@ export function makeFolk(M) {
     if (p.working) { p.st.carry = null; p.pipe = null; return []; }           // what he had was the fence's: it's still there when he gets up
     const s = p.st, load = s.carry && s.carry !== 'none' ? s.carry : TOOL[s.pose] || null; if (!load || !DROPS[load]) { if (s.carry) s.carry = null; return []; }
     const R = p.rng, h = p.pipe ? p.pipe.th : s.heading, rx = cos(h), rz = -sin(h), y = W.gy(s.x, s.z), om = p.pipe ? p.pipe.om : 0, left = p.roll ? p.roll.left : null;
-    const out = DROPS[load].map((k, i) => W.add(k, { x: s.x + rx * (0.7 + i * 0.3), y: y + (k === 'sack' || k === 'bucket' || k === 'shovel' ? 3.4 : 5.1) * p.tall + i * 0.25, z: s.z + rz * (0.7 + i * 0.3), heading: k === 'roll' ? h + PI / 2 * 0 : h, v: [v[0] * 0.3 + rx * R.range(1, 5), R.range(2, 7), v[2] * 0.3 + rz * R.range(1, 5)], w: [R.range(-0.8, 0.8), om * 0.8 + R.range(-1.2, 1.2), R.range(-0.8, 0.8)], data: { owner: keep ? p.id : null, by: p.id, left: left ?? 50 } }));
+    const out = (EP.point && p.kind === 'you' && s.armful ? DROPS[load].slice(0, s.armful) : DROPS[load]).map((k, i) => W.add(k, { x: s.x + rx * (0.7 + i * 0.3), y: y + (k === 'sack' || k === 'bucket' || k === 'shovel' ? 3.4 : 5.1) * p.tall + i * 0.25, z: s.z + rz * (0.7 + i * 0.3), heading: k === 'roll' ? h + PI / 2 * 0 : h, v: [v[0] * 0.3 + rx * R.range(1, 5), R.range(2, 7), v[2] * 0.3 + rz * R.range(1, 5)], w: [R.range(-0.8, 0.8), om * 0.8 + R.range(-1.2, 1.2), R.range(-0.8, 0.8)], data: { owner: keep ? p.id : null, by: p.id, left: left ?? 50 } }));
     if (keep && p.kind !== 'you') { p.lost = out; p.lostCarry = s.carry || null; } s.carry = null; p.pipe = null; p.roll = null; return out;
   }
 

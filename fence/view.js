@@ -74,9 +74,12 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
 
   // ── paint on the grass, the string, the stakes ──
   const flat = new THREE.PlaneGeometry(1, 1); flat.rotateX(-Math.PI / 2);
-  const decal = (map, color, opacity, count, lift = -1) => { const m = new THREE.InstancedMesh(flat, dress(new THREE.MeshLambertMaterial({ map, color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: lift })), Math.max(1, count)); m.count = 0; m.receiveShadow = true; m.frustumCulled = false; root.add(m); return m; };
+  // Each layer flat on the grass has its own place in the order. Without one they are sorted by how far off the middle of the whole layer is, and that changes as the camera turns:
+  // a sand patch was drawn over the paint one moment and under it the next. Bottom to top: patches, paint, tire marks (0, view/marks.js), shade (1), holes, mud (2 and up).
+  const ORDER = { patch: -9, paint: -5, hole: 1.5 }; holes.renderOrder = ORDER.hole;
+  const decal = (map, color, opacity, count, lift, order) => { const m = new THREE.InstancedMesh(flat, dress(new THREE.MeshLambertMaterial({ map, color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: lift })), Math.max(1, count)); m.count = 0; m.renderOrder = order; m.receiveShadow = true; m.frustumCulled = false; root.add(m); return m; };
   const lay = (m, x, z, sx, sz, rot, y = 0.02) => m.setMatrixAt(m.count++, M4.compose(A.set(x, y, z), Q.setFromAxisAngle(UP, rot), Sc.set(sx, 1, sz)));
-  const paint = decal(K.splat(R, { spots: 46, hard: 0.9 }), '#ff5a1c', 0.95, n * 2, -2);
+  const paint = decal(K.splat(R, { spots: 46, hard: 0.9 }), '#ff5a1c', 0.95, n * 2, -2, ORDER.paint);
   for (const p of f.posts) { if (p.terminal) { lay(paint, p.x, p.z, 1.9, 0.42, 0.78, 0.025); lay(paint, p.x, p.z, 1.9, 0.42, -0.78, 0.026); } else lay(paint, p.x, p.z, S.farm ? 0.45 : 0.75, S.farm ? 0.45 : 0.75, R.range(0, 6), 0.025); }
   const pink = new THREE.MeshBasicMaterial({ color: '#ff3d8b', side: THREE.DoubleSide }), strings = [], string = { visible: true };
     for (const sd of f.sides) { const P = [], I = []; let k = 0;
@@ -88,7 +91,7 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
   // ── what the ground is telling you ──
   if (ground) {
     const by = (k) => ground.clues.filter((c) => c.kind === k), map = K.splat(R, { spots: 90, hard: 0.35, size: 256 });
-    for (const [k, color, op, off] of [['lush', '#2f6a1c', 0.85, 0.012], ['bare', '#7d6142', 0.9, 0.013], ['pale', '#dcc391', 0.8, 0.014]]) { const L = by(k), m = decal(map, color, op, L.length); for (const c of L) lay(m, c.x, c.z, c.r * 2.4, c.r * 1.9, c.rot, off); }
+    for (const [k, color, op, off] of [['lush', '#2f6a1c', 0.85, 0.012], ['bare', '#7d6142', 0.9, 0.013], ['pale', '#dcc391', 0.8, 0.014]]) { const L = by(k), m = decal(map, color, op, L.length, -1, ORDER.patch + off); for (const c of L) lay(m, c.x, c.z, c.r * 2.4, c.r * 1.9, c.rot, off); }
     const st = by('stones'), g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const k = 0.86 + 0.28 * Math.abs(Math.sin(p.getX(i) * 7 + p.getY(i) * 11 + p.getZ(i) * 5)); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k); } g.computeVertexNormals();
     const m = inst(g, std({ color: '#ffffff', metalness: 0, roughness: 0.95, flatShading: true }), st.length); st.forEach((c, i) => { m.setMatrixAt(i, M4.compose(A.set(c.x, c.r * 0.12, c.z), Q.setFromAxisAngle(UP, c.rot), Sc.set(c.r, c.r * 0.55, c.r * 0.8))); m.setColorAt(i, col.setHSL(0.09, 0.06, 0.2 + 0.14 * ((i * 37) % 10) / 10)); }); m.count = st.length;
     const rt2 = by('roots'), tor = new THREE.TorusGeometry(1, 0.055, 6, 18, 2.4); tor.rotateZ((Math.PI - 2.4) / 2); tor.scale(1, 0.16, 1);

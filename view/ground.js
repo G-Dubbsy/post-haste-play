@@ -6,7 +6,9 @@ import { C, SKIN } from './builder.js';
 import { DIM } from '../gen/street.js';
 import { lotToWorld } from '../gen/lot.js';
 import { stream } from '../gen/rand.js';
+import { pathRect } from '../gen/paved.js';
 import { FIELD_WORK, FIELD_PEN } from './field.js';
+import { drawCountry, drawLines, cropOf } from './country.js';
 
 const CONC = '#b9b4aa', ROADC = '#706f70', DRIVE = { gravel: ['#a09a8e', SKIN.dirt], asphalt: ['#5f5e61', SKIN.asphalt], concrete: ['#b3ada2', SKIN.concrete], paver: ['#a28c78', SKIN.paver] };
 const RD = -0.45;
@@ -32,14 +34,15 @@ const flatUV = () => [-100, 0];
 
 /** town = the streets the player can drive; otherwise the far ones past the closed sides. */
 export function drawRoads(b, S, town) {
-  const { xs, zs, u0, u1, v0, v1 } = S.inner, us = S.crosses, vs = S.streets, col = C(ROADC), K = SKIN.asphalt, w = 15.2;
+  const { xs, zs, u0, u1, v0, v1 } = S.town, A = S.areas, us = S.crosses, vs = S.streets, col = C(ROADC), K = SKIN.asphalt, w = 15.2;
   const along = (v, a, c) => strip(b, a, c, v - w, v + w, RD, col, K), over = (u, a, c) => strip(b, u - w, u + w, a, c, RD, col, K);
   if (!town) {
-    for (const [near, far, sg] of [[us[1], us[0], -1], [us[8], us[9], 1]]) { over(near, v0 - w, v1 + w); over(far, v0 - w, v1 + w); for (const v of zs) along(v, Math.min(near + sg * w, far - sg * w), Math.max(near + sg * w, far - sg * w)); }
+    for (const [near, far, sg] of [[us[8], us[9], 1]]) { over(near, v0 - w, v1 + w); over(far, v0 - w, v1 + w); for (const v of zs) along(v, Math.min(near + sg * w, far - sg * w), Math.max(near + sg * w, far - sg * w)); }
     for (const [near, far, sg] of [[vs[1], vs[0], -1], [vs[7], vs[8], 1]]) { along(near, u0 - w, u1 + w); along(far, u0 - w, u1 + w); for (const u of xs) over(u, Math.min(near + sg * w, far - sg * w), Math.max(near + sg * w, far - sg * w)); }
     return;
   }
-  for (const v of zs) along(v, u0 - w, u1 + w);
+  for (const v of zs) along(v, (v === 0 || v === v0 || v === v1 ? A.u0 : u0) - w, u1 + w);
+  for (const u of [A.u0, A.mid]) { over(u, v0 + w, -w); over(u, w, v1 - w); } drawLines(b, S);
   for (const u of xs) for (let i = 0; i < zs.length - 1; i++) over(u, zs[i] + w, zs[i + 1] - w);
   // Stop bars, manholes, a patch or two where the road has been opened before.
   const wh = C('#d9d6cc');
@@ -50,24 +53,32 @@ export function drawRoads(b, S, town) {
 }
 
 export function drawBlock(b, S, B, inCell) {
+  if (B.country) { const c = lawnTint(S, null), v = [c.r, c.g, c.b], rects = [], cc = C(CONC), K = SKIN.concrete, u = B.u1, past = (l) => { const q = pasture(S, l || { lawn: { tint: 0, dry: 0.6 } }, FIELD_WORK); return [q.r, q.g, q.b]; };
+    for (const l of B.lots) { if (l.field) for (const [x0, z0, x1, z1, F] of fieldRects(l)) { const q = pasture(S, l, F); rects.push({ x0, z0, x1, z1, col: [q.r, q.g, q.b], skin: SKIN.lawn }); } else { const q = lawnTint(S, l); rects.push({ x0: l.u - l.w / 2, x1: l.u + l.w / 2, z0: Math.min(l.v, l.v + l.side * l.depth), z1: Math.max(l.v, l.v + l.side * l.depth), col: [q.r, q.g, q.b], skin: SKIN.lawn }); } }
+    const here = (q) => q.x0 >= B.u0 && q.x1 <= B.u1 && q.z0 >= B.v0 && q.z1 <= B.v1; for (const q of S.crops) if (here(q)) rects.push({ ...q, col: C(cropOf(S, q.kind).ground), skin: SKIN.field }); for (const q of S.pastures) if (here(q)) rects.push({ ...q, col: past(), skin: SKIN.lawn });
+    drawCountry(b, S, B, v, rects, () => {                    // the far side of the town's last street still has its curb and its walk
+      const R = (d0, d1, y, col, skin, uv) => strip(b, u - d1, u - d0, B.v0 + 6, B.v1 - 6, y, col, skin, uv); R(0.6, 6, 0, v, SKIN.lawn, flatUV); R(0, 0.6, 0.02, cc, K); R(-1.3, 0, RD + 0.03, cc, K); R(6, 11, 0.05, cc, K); b.out([[u, RD, B.v0 + 6], [u, RD, B.v1 - 6], [u, 0.02, B.v1 - 6], [u, 0.02, B.v0 + 6]], [1, 0, 0], cc, K); for (const [e, dir] of [[B.v0, 1], [B.v1, -1]]) corner(b, u, -1, e, dir, cc, K); });
+    for (const l of B.lots) lotGround(b, S, l); return; }
   const conc = C(CONC), K = SKIN.concrete, G = SKIN.lawn;
   const blvd = (() => { const c = lawnTint(S, null); return [c.r, c.g, c.b]; })();
-  const { u0, u1, v0, v1 } = B, cutU = (a, c, fn) => { for (let x = a; x < c; x += 150) { const e = Math.min(c, x + 150); if (inCell((x + e) / 2)) fn(x, e); } };
-  for (const [vEdge, dir, spans] of [[v0, 1, B.spans.a], [v1, -1, B.spans.b]]) {   // along the two streets
+  const { u0, u1, v0, v1 } = B, bays = B.wide || {}, cutU = (a, c, fn) => { for (let x = a; x < c; x += 150) { const e = Math.min(c, x + 150); if (inCell((x + e) / 2)) fn(x, e); } };
+  for (const [vEdge, dir, spans, bay] of [[v0, 1, B.spans.a, bays.a], [v1, -1, B.spans.b, bays.b]]) {   // along the two streets
     const at = (d) => vEdge + dir * d, R = (a, c, d0, d1, y, col, skin, uv, lift) => strip(b, a, c, Math.min(at(d0), at(d1)), Math.max(at(d0), at(d1)), y, col, skin, uv, lift);
     const s = [...spans].sort((p, q) => p[0] - q[0]); let x = u0 + 6;
-    const run = (a, c) => { if (c - a < 0.2) return; cutU(a, c, (p, q) => {
+    const run = (a, c) => { if (c - a < 0.2) return; if (bay && c > bay.x0 && a < bay.x1) {      // a wider road: asphalt where the grass would be
+      const p = Math.max(a, bay.x0), q = Math.min(c, bay.x1), k = Math.abs(bay.z1 - bay.z0); if (p - a > 0.2) kerb(a, p); if (c - q > 0.2) kerb(q, c);
+      R(p, q, -0.3, k, RD, C(ROADC), SKIN.asphalt); R(p, q, k - 1.3, k, RD + 0.03, conc, K); R(p, q, k, 6.2, 0.02, conc, K); b.out([[p, RD, at(k)], [q, RD, at(k)], [q, 0.02, at(k)], [p, 0.02, at(k)]], [0, 0, -dir], conc, K); for (const [e, on, s] of [[bay.x0, p === bay.x0, 1], [bay.x1, q === bay.x1, -1]]) if (on) b.out([[e, RD, at(0)], [e, RD, at(k)], [e, 0.02, at(k)], [e, 0.02, at(0)]], [s, 0, 0], conc, K); return; } kerb(a, c); };
+    const kerb = (a, c) => { cutU(a, c, (p, q) => {
       R(p, q, 0.6, 6.4, 0, blvd, G, flatUV); R(p, q, 0, 0.6, 0.02, conc, K); R(p, q, -1.3, 0, RD + 0.03, conc, K, undefined, 0.05);
       const n = Math.max(1, Math.ceil((q - p) / 45)); for (let i = 0; i < n; i++) { const l = p + (q - p) * i / n, r = p + (q - p) * (i + 1) / n, z = at(0); b.out([[l, RD, z], [r, RD, z], [r, 0.02, z], [l, 0.02, z]], [0, 0, -dir], conc, K); } }); };
     for (const [a, c, mat] of s) { const p = a - 0.5, q = c + 0.5; run(x, p); x = q; if (!inCell((a + c) / 2)) continue; void mat;
+      if (bay && a > bay.x0 && c < bay.x1) { const k = Math.abs(bay.z1 - bay.z0), g = C('#8f8c88'); R(p, q, -0.3, k, RD, C(ROADC), SKIN.asphalt); b.out([[p, RD + 0.04, at(k - 0.4)], [q, RD + 0.04, at(k - 0.4)], [q, 0.07, at(8)], [p, 0.07, at(8)]], [0, 1, 0], g, SKIN.asphalt); R(p, q, 8, 11, 0.07, g, SKIN.asphalt); for (const e of [p, q]) b.out([[e, RD, at(k)], [e, 0.01, at(k)], [e, 0.01, at(8)]], [e === p ? 1 : -1, 0, 0], C(CONC, 0.6), K); continue; }
       b.out([[p, RD + 0.04, at(-0.4)], [q, RD + 0.04, at(-0.4)], [q, 0.05, at(6.05)], [p, 0.05, at(6.05)]], [0, 1, 0], C('#b0aa9f'), K);
       for (const e of [p, q]) b.out([[e, RD, at(0)], [e, 0.01, at(0)], [e, 0.01, at(6)]], [e === p ? 1 : -1, 0, 0], C(CONC, 0.6), K); }
     run(x, u1 - 6);
-    cutU(u0 + 6, u1 - 6, (p, q) => R(p, q, 6, 11, 0.05, conc, K, undefined, 0.06));
+    if (bay) { let w = u0 + 6; for (const [a, c] of [...s.filter(([a, c]) => a > bay.x0 && c < bay.x1), [u1 - 5.5, 0]]) { R(w, a - 0.5, 6, 11, 0.05, conc, K); w = c + 0.5; } } else cutU(u0 + 6, u1 - 6, (p, q) => R(p, q, 6, 11, 0.05, conc, K, undefined, 0.06));
     for (const [ue, du] of [[u0, 1], [u1, -1]]) { if (!inCell(ue + du * 3)) continue;   // rounded corners
-      b.flat(Math.min(ue, ue + du * 7), Math.min(at(0), at(7)), Math.max(ue, ue + du * 7), Math.max(at(0), at(7)), RD - 0.01, C(ROADC), SKIN.asphalt);
-      const cu = ue + du * 6, cv = at(6); for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI / 2, c = (i + 1) / 6 * Math.PI / 2, P = (t, r, y) => [cu - du * Math.cos(t) * r, y, cv - dir * Math.sin(t) * r];
-        b.out([[cu, 0, cv], P(a, 5.4, 0), P(c, 5.4, 0)], [0, 1, 0], conc, K); b.out([P(a, 5.4, 0.02), P(c, 5.4, 0.02), P(c, 6, 0.02), P(a, 6, 0.02)], [0, 1, 0], conc, K); b.out([P(a, 6, RD), P(c, 6, RD), P(c, 6, 0.02), P(a, 6, 0.02)], [-du, 0, -dir], conc, K); } }
+      corner(b, ue, du, vEdge, dir, conc, K); }
   }
   for (const [ue, du] of [[u0, 1], [u1, -1]]) {        // along the cross streets
     if (!inCell(ue + du * 3)) continue; const R = (d0, d1, y, col, skin, uv, lift) => strip(b, Math.min(ue + du * d0, ue + du * d1), Math.max(ue + du * d0, ue + du * d1), v0 + 6, v1 - 6, y, col, skin, uv, lift);
@@ -77,21 +88,28 @@ export function drawBlock(b, S, B, inCell) {
   for (const l of B.lots) {
     if (!inCell(l.u)) continue;
     const c = lawnTint(S, l), col = [c.r, c.g, c.b], a = l.lawn.stripes, uv = a >= 0 && l.detail ? (u, v) => [((u - l.u) * Math.cos(a) + (v - l.v) * Math.sin(a)) * 0.95, 0] : flatUV;
-    if (l.field) { for (const [x0, z0, x1, z1, K] of fieldRects(l)) { const q = pasture(S, l, K); strip(b, x0, x1, l.side > 0 ? z0 - 0.4 : z0, l.side > 0 ? z1 : z1 + 0.4, 0, [q.r, q.g, q.b], G, flatUV); }
-      const g = S.field.gap, dirt = C('#8a7452'); for (const [x, z, rx, rz, t] of [[g.x, g.z, 9, 4.4, 0], [g.x, g.z, 5.5, 5.4, 0.006], [...S.field.trough, 6, 4.2, 0]]) b.poly(Array.from({ length: 14 }, (_, i) => { const a = -i / 14 * 6.2832, k = 0.86 + 0.14 * Math.sin(i * 2.4 + x); return [x + Math.cos(a) * rx * k, 0.022 + t, z + Math.sin(a) * rz * k]; }), dirt, SKIN.dirt); }      // worn bare where the cows stand and go through
-    else strip(b, l.u - l.w / 2, l.u + l.w / 2, Math.min(l.v - l.side * 0.4, l.v + l.side * l.depth), Math.max(l.v - l.side * 0.4, l.v + l.side * l.depth), 0, col, G, uv);
+    strip(b, l.u - l.w / 2, l.u + l.w / 2, Math.min(l.v - l.side * 0.4, l.v + l.side * l.depth), Math.max(l.v - l.side * 0.4, l.v + l.side * l.depth), 0, col, G, uv);
+    lotGround(b, S, l);
+  }
+}
+/** One rounded corner of a block, at (ue, ve), the block lying towards du and dv. */
+function corner(b, ue, du, ve, dir, conc, K) {
+  const at = (d) => ve + dir * d; b.flat(Math.min(ue, ue + du * 7), Math.min(at(0), at(7)), Math.max(ue, ue + du * 7), Math.max(at(0), at(7)), RD - 0.01, C(ROADC), SKIN.asphalt);
+  const cu = ue + du * 6, cv = at(6); for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI / 2, c = (i + 1) / 6 * Math.PI / 2, P = (t, r, y) => [cu - du * Math.cos(t) * r, y, cv - dir * Math.sin(t) * r];
+    b.out([[cu, 0, cv], P(a, 5.4, 0), P(c, 5.4, 0)], [0, 1, 0], conc, K); b.out([P(a, 5.4, 0.02), P(c, 5.4, 0.02), P(c, 6, 0.02), P(a, 6, 0.02)], [0, 1, 0], conc, K); b.out([P(a, 6, RD), P(c, 6, RD), P(c, 6, 0.02), P(a, 6, 0.02)], [-du, 0, -dir], conc, K); }
+}
+/** Driveway, lane and yard of one lot, and the bare spots of the farmer's field. */
+function lotGround(b, S, l) {
+    if (l.field) { const g = S.field.gap, dirt = C('#8a7452'); for (const [x, z, rx, rz, t] of [[g.x, g.z, 9, 4.4, 0], [g.x, g.z, 5.5, 5.4, 0.006], [...S.field.trough, 6, 4.2, 0]]) b.poly(Array.from({ length: 14 }, (_, i) => { const a = -i / 14 * 6.2832, k = 0.86 + 0.14 * Math.sin(i * 2.4 + x); return [x + Math.cos(a) * rx * k, 0.022 + t, z + Math.sin(a) * rz * k]; }), dirt, SKIN.dirt); }
     const s = l.side > 0 ? -1 : 1, d = l.house.drive, [dc, dk] = DRIVE[d.mat], ua = l.u + s * d.x0, ub = l.u + s * d.x1, vz = (z) => l.v - l.side * z;
     strip(b, Math.min(ua, ub), Math.max(ua, ub), Math.min(vz(0), vz(d.z0)), Math.max(vz(0), vz(d.z0)), 0.06, C(dc), dk, undefined, 0.08);
     for (const p of l.house.pads || []) { const [pc, pk] = DRIVE[p.mat], a = l.u + s * p.x0, e = l.u + s * p.x1; strip(b, Math.min(a, e), Math.max(a, e), Math.min(vz(p.z0), vz(p.z1)), Math.max(vz(p.z0), vz(p.z1)), p.mat === 'gravel' ? 0.035 : 0.055, C(pc), pk, undefined, 0.08); }
-  }
 }
 
 /** Front path from the porch steps to the sidewalk or the driveway. In lot feet. */
 export function drawPath(b, p) {
   const [c, k] = p.mat === 'flag' ? [C('#a39a8b'), SKIN.flag] : p.mat === 'paver' ? [C('#a28c78'), SKIN.paver] : [C('#b3ada2'), SKIN.concrete];
-  const far = p.x0 > p.to.x1 + 4 ? p.to.x1 : p.x1 < p.to.x0 - 4 ? p.to.x0 : null;
-  if (p.z0 > -3) return;
-  if (far !== null && p.to.z0 < p.z0 && Math.abs(far - p.x0) < 26) { const z1 = p.z0 + 4; b.flat(Math.min(p.x0, far), p.z0, Math.max(p.x1, far), z1, 0.07, c, k); } else b.flat(p.x0, p.z0, p.x1, 0, 0.07, c, k);
+  const r = pathRect(p); if (r) b.flat(r.x0, r.z0, r.x1, r.z1, 0.07, c, k);
 }
 
 /** Top-down picture of where grass grows round the player, so tufts stay off the concrete. Redrawn as he moves. */
@@ -106,13 +124,14 @@ export class GrassMap {
     A.set(Math.round(x - SPAN / 2), Math.round(z - SPAN / 2), SPAN); const { g, S, cv } = this, X = A.x, Z = A.y; g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
     const rect = (x0, z0, x1, z1) => g.fillRect((Math.min(x0, x1) - X) * PX, (Math.min(z0, z1) - Z) * PX, Math.abs(x1 - x0) * PX, Math.abs(z1 - z0) * PX), style = (c) => `#${c.getHexString()}`, seen = (x0, z0, x1, z1) => x1 > X && x0 < X + SPAN && z1 > Z && z0 < Z + SPAN;
     const verge = style(lawnTint(S, null));
-    for (const e of S.edges) { g.fillStyle = verge; const R = (a, d, z0, z1) => { const p = lotToWorld(e, a, z0), q = lotToWorld(e, d, z1); rect(p[0], p[1], q[0], q[1]); }; R(e.verge[0], -16.5, 16.5, DIM.bar - 1); R(16.5, e.verge[1], 16.5, DIM.bar - 1); g.fillStyle = '#000'; R(e.curb[0] - 11, e.curb[1] + 11, DIM.walk0 - 0.6, DIM.walk1 + 0.6); }
-    for (const B of S.blocks) if (B.inner && seen(B.u0, B.v0, B.u1, B.v1)) { g.fillStyle = verge; rect(B.u0 + 1, B.v0 + 1, B.u1 - 1, B.v1 - 1); g.fillStyle = '#000'; for (const [a, c] of [[B.v0 + 5.6, B.v0 + 11.4], [B.v1 - 11.4, B.v1 - 5.6]]) rect(B.u0 + 6, a, B.u1 - 6, c); rect(B.u0 + 5.6, B.v0 + 6, B.u0 + 11.4, B.v1 - 6); rect(B.u1 - 11.4, B.v0 + 6, B.u1 - 5.6, B.v1 - 6); for (const x of [B.u0, B.u1 - 7]) for (const z of [B.v0, B.v1 - 7]) rect(x, z, x + 7, z + 7); }
+    for (const e of S.edges) { g.fillStyle = verge; const R = (a, d, z0, z1) => { const p = lotToWorld(e, a, z0), q = lotToWorld(e, d, z1); rect(p[0], p[1], q[0], q[1]); }; R(e.verge[0], -16.5, 16.5, DIM.bar - 1); R(16.5, e.verge[1], 16.5, DIM.bar - 1); g.fillStyle = '#000'; if (!e.country) R(e.curb[0] - 11, e.curb[1] + 11, DIM.walk0 - 0.6, DIM.walk1 + 0.6); }
+    for (const B of S.blocks) if (B.country && seen(B.u0, B.v0, B.u1, B.v1)) { g.fillStyle = verge; rect(B.u0 + 1, B.v0 + 1, B.u1 - 1, B.v1 - 1); g.fillStyle = '#000'; if (B.last) rect(B.u1 - 11.4, B.v0, B.u1 - 5.6, B.v1); for (const [z, sp] of [[B.v0, B.spans.a], [B.v1 - 12, B.spans.b]]) for (const [a, c] of sp) rect(a - 1, z, c + 1, z + 12); for (const q of S.crops) if (seen(q.x0, q.z0, q.x1, q.z1)) rect(q.x0, q.z0, q.x1, q.z1); g.fillStyle = style(pasture(S, { lawn: { tint: 0, dry: 0.6 } }, FIELD_WORK)); for (const q of S.pastures) if (seen(q.x0, q.z0, q.x1, q.z1)) rect(q.x0, q.z0, q.x1, q.z1); }
+    for (const B of S.blocks) if (B.inner && !B.country && seen(B.u0, B.v0, B.u1, B.v1)) { g.fillStyle = verge; rect(B.u0 + 1, B.v0 + 1, B.u1 - 1, B.v1 - 1); g.fillStyle = '#000'; for (const [a, c] of [[B.v0 + 5.6, B.v0 + 11.4], [B.v1 - 11.4, B.v1 - 5.6]]) rect(B.u0 + 6, a, B.u1 - 6, c); rect(B.u0 + 5.6, B.v0 + 6, B.u0 + 11.4, B.v1 - 6); rect(B.u1 - 11.4, B.v0 + 6, B.u1 - 5.6, B.v1 - 6); for (const x of [B.u0, B.u1 - 7]) for (const z of [B.v0, B.v1 - 7]) rect(x, z, x + 7, z + 7); for (const q of Object.values(B.wide || {})) rect(q.x0, q.z0 - 1, q.x1, q.z1 + 1.4); }
     for (const l of S.lots) {
-      if (!l.inner || !seen(l.u - l.w, l.v - (l.field ? 230 : 130), l.u + l.w, l.v + (l.field ? 230 : 130))) continue;
+      if (!l.inner || !seen(l.u - l.w, l.v - l.depth - 20, l.u + l.w, l.v + l.depth + 20)) continue;
       g.fillStyle = style(lawnTint(S, l)); rect(l.u - l.w / 2, l.v, l.u + l.w / 2, l.v + l.side * l.depth); if (l.field) for (const [x0, z0, x1, z1, K] of fieldRects(l)) { g.fillStyle = style(pasture(S, l, K)); rect(x0, z0, x1, z1); } g.fillStyle = '#000'; if (l.field) for (const [x, z] of [[S.field.gap.x, S.field.gap.z], S.field.trough]) rect(x - 5, z - 3.6, x + 5, z + 3.6);
       const R = (x0, x1, z0, z1, m = 0.4) => { const a = lotToWorld(l, x0 - m, z0 - m), c = lotToWorld(l, x1 + m, z1 + m); rect(a[0], a[1], c[0], c[1]); };
-      const H = l.house; for (const v of H.vols) R(v.x0, v.x1, v.z0, v.z1); R(H.drive.x0, H.drive.x1, H.drive.z0, 12); for (const p of H.pads || []) R(p.x0, p.x1, p.z0, p.z1); R(H.porch.x0, H.porch.x1, H.porch.z0, H.porch.z1); R(H.porch.stair - 2.4, H.porch.stair + 2.4, H.porch.z1, H.porch.z1 + 2.4);
+      const H = l.house; for (const v of H.vols) R(v.x0, v.x1, v.z0, v.z1); R(H.drive.x0, H.drive.x1, H.drive.z0, 12); for (const p of H.pads || []) R(p.x0, p.x1, p.z0, p.z1); for (const p of H.aprons || []) R(p.x0, p.x1, 0, 12); R(H.porch.x0, H.porch.x1, H.porch.z0, H.porch.z1); R(H.porch.stair - 2.4, H.porch.stair + 2.4, H.porch.z1, H.porch.z1 + 2.4);
       if (H.detGarage) R(H.detGarage.x - 7, H.detGarage.x + 7, H.detGarage.z1 - H.detGarage.d, H.detGarage.z1);
       if (H.deck) R(H.deck.x0, H.deck.x1, H.deck.z0, H.deck.z1); for (const q of l.beds || []) R(q.x0, q.x1, q.z0, q.z1);
       for (const it of l.items) { const r = { apron: [it.hw, it.hd], pool: [(it.wx || 14) + 3, (it.wz || 8) + 3], roundPool: [9.5, 9.5], shed: [5, 5], workshop: [8, 7], garden: [10.5, 7.5], beds: [5, 2.4], firepit: [6.8, 6.8], gazebo: [6.8, 6.8], kidpool: [3, 3], ring: [it.r, it.r], ac: [1.5, 1.5], doghouse: [2, 2] }[it.t]; if (r) R(it.x - r[0], it.x + r[0], it.z - r[1], it.z + r[1]); if (it.t === 'path') R(it.x0, it.x1, it.z0, 0); }

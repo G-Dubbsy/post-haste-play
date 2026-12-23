@@ -2,7 +2,7 @@
 //
 // Carry a panel to its bay (that part walks by itself), then:
 //   1 Set     hold ACT to lift it up onto the bottom brackets. Let go when the ring closes and it drops onto them.
-//   2 Level   it sits with the far end low or high. W / S bring it level, ACT when the ring is gold.
+//   2 Level   it sits with the far end low or high. W / S bring it level, ACT when the ring lights up.
 //   3 Fasten  four brackets, near bottom, near top, far top, far bottom. The impact driver comes onto each: tap on the ring.
 // Real sizes (src/designer/catalog.js, src/reference/inventory.json): Ameristar Montage, black, 8 ft wide panels,
 // 49 lb for a 5 ft one, fastened with Montage line brackets (bag of 2).
@@ -65,7 +65,7 @@ export function makePanel(ctx, run, rev = false) {
     const o = P.bay; if (!o) return { x: 0, z: 0, label: '' }; const [a, c] = ends(o), m = { x: (a.x + c.x) / 2, z: (a.z + c.z) / 2, y: H * 0.5 };
     if (P.phase === 'walk') return { ...m, label: 'Carry the panel to its bay' }; if (P.err == null) return { ...m, label: '' };
     if (P.phase === 'lift') { const now = P.lift >= 0.7 && Math.abs(P.lift - 1) < 0.08; return { ...m, y: 0.4, ring: true, err: P.err, bands: fallBands(0.05 + 0.04 * P.help, 0.3, 2.4), hold: true, lift: P.lift, pin: 1, ...(now ? { label: 'Let go!' } : { key: ['Space', step(1, `hold to lift it onto the brackets. Let go when the ring closes${P.help ? '' : ''}`)] }) }; }
-    if (P.phase === 'level') { const w = at(o, 1, 0.5); return { ...w, ring: true, err: P.err, bull: P.tilt * 0.14, bands: fallBands(0.6, 5, 0.14), live: [row('Level', P.tilt, fallBands(0.6, 5))], hold: Math.abs(P.tilt) < 1.2, key: ['W S', 'raise or lower the far end'], or: ['Space', step(2, 'lock it level when the ring is gold')] }; }
+    if (P.phase === 'level') { const w = at(o, 1, 0.5); return { ...w, ring: true, err: P.err, bull: P.tilt * 0.14, bands: fallBands(0.6, 5, 0.14), live: [row('Level', P.tilt, fallBands(0.6, 5))], hold: Math.abs(P.tilt) < 1.2, key: ['W S', 'raise or lower the far end'], or: ['Space', step(2, 'lock it level when the ring lights up')] }; }
     const [e, u] = BRACKETS[P.k] || BRACKETS[3], w = at(o, e, u); return { ...w, ring: true, err: P.err, bands: beatBands(0.3), key: ['Space', step(3, `tap as the impact driver comes onto bracket ${P.k + 1} of 4`)] };
   };
   P.cam = () => { const o = P.bay; if (!o || P.phase === 'walk') return { dist: 12, height: H + 3, yaw: -0.4 * L.st, look: null, k: 2.4 }; const [a, c] = ends(o); return { dist: 11, height: H + 2.2, yaw: -0.55 * L.st, look: { x: (a.x + c.x) / 2, y: H * 0.5, z: (a.z + c.z) / 2 }, k: 3 }; };

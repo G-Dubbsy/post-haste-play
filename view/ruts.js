@@ -27,11 +27,11 @@ export function makeRuts({ N = 3600, clock = () => 0, lawn = () => 'customer' } 
   }
   /** One flat mark, len along (ux, uz), wid across. */
   const stamp = (x, z, ux, uz, len, wid, kind, deep, color, y, life = 0) => { const h = len / 2, nx = -uz * wid / 2, nz = ux * wid / 2; put(x - ux * h, z - uz * h, x + ux * h, z + uz * h, nx, nz, nx, nz, deep, deep, kind, y, 0, len, hue(color), life); };
-  /** A boot came down. mud: '' or the colour of what he is standing in. He carries it about twenty steps. */
-  function boot(who, x, z, y, mud) {
+  /** A boot came down. mud: '' or the colour of what he is standing in. He carries it about twenty steps. soft: false on pavement, where it wears off him and leaves no print. */
+  function boot(who, x, z, y, mud, soft = true) {
     let w = walkers.get(who); if (!w) { if (walkers.size > 12) walkers.clear(); walkers.set(who, w = { x, z, mud: 0, color: '#6b4a2c', ux: 0, uz: -1 }); }
     const dx = x - w.x, dz = z - w.z, L = hypot(dx, dz); w.x = x; w.z = z; if (mud) { w.mud = 1; w.color = mud; } if (L > 0.4 && L < 7) { w.ux = w.ux * 0.4 + dx / L * 0.6; w.uz = w.uz * 0.4 + dz / L * 0.6; const k = hypot(w.ux, w.uz) || 1; w.ux /= k; w.uz /= k; }
-    if (w.mud < 0.08) return false; stamp(x, z, w.ux, w.uz, 1.05, 0.44, PRINT, w.mud, w.color, y); w.mud = max(0, w.mud * 0.9 - 0.008); return true;
+    if (w.mud < 0.08) return false; if (soft) stamp(x, z, w.ux, w.uz, 1.05, 0.44, PRINT, w.mud, w.color, y); w.mud = max(0, w.mud * 0.9 - 0.008); return soft;
   }
   return { ring, feet, pen, lay, stamp, boot, walkers };
 }

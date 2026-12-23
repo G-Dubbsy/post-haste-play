@@ -6,16 +6,17 @@
 //   the target   bands: how far off the middle each step ends, handed to the picture by a pass's guide() (fence/fx.js draws it)
 //   the hit      beatQ (a tap against the clock) and fallQ (a hold, a level, a slide) give the quality for how far off it was
 //   the pay      build.js ctx.hit pays by the step (GRADES[k].q), and shouts 'grade' { step, when, x, y, z }: the word, the sound
+// The colours and sizes of all of it: fence/look.js
 // Live work (digging, plumbing, levelling) shows the same scale while it goes on: guide().live = [row(name, how far off, bands), ...]
 const abs = Math.abs, max = Math.max, min = Math.min;
 
 /** q: what the step is worth. from: the lowest quality that still counts as it. pay: how much of the price of that piece of work you get. Below 0 it costs you: the material is spoiled. */
 export const GRADES = [
-  { word: 'REALLY BAD', color: '#ff3b30', q: 0.12, from: 0, pay: -0.25, sound: 'gradeAwful' },
-  { word: 'BAD', color: '#ff8f2b', q: 0.37, from: 0.25, pay: 0.15, sound: 'gradeBad' },
-  { word: 'OKAY', color: '#f4efe2', q: 0.62, from: 0.5, pay: 0.66, sound: 'gradeOkay' },
-  { word: 'GOOD', color: '#4fdc6a', q: 0.86, from: 0.75, pay: 0.87, sound: 'gradeGood' },
-  { word: 'PERFECT', color: '#ffd21f', q: 1, from: 0.93, pay: 1.25, sound: 'perfect' },
+  { word: 'REALLY BAD', q: 0.12, from: 0, pay: -0.25, sound: 'gradeAwful' },
+  { word: 'BAD', q: 0.37, from: 0.25, pay: 0.15, sound: 'gradeBad' },
+  { word: 'OKAY', q: 0.62, from: 0.5, pay: 0.66, sound: 'gradeOkay' },
+  { word: 'GOOD', q: 0.86, from: 0.75, pay: 0.87, sound: 'gradeGood' },
+  { word: 'PERFECT', q: 1, from: 0.93, pay: 1.25, sound: 'perfect' },
 ];
 export const PERFECT = 4, GOOD = 3, BAD = 1;
 /** What a slip costs that spoiled no piece of work by itself (a REALLY BAD out of ctx.miss), in dollars. Slips within SLIP_GAP seconds of the last one paid for are the same trouble and cost nothing more. */

@@ -17,7 +17,8 @@ export function projectAt(S, seed, lot = S.customer, want = {}, memory = null) {
   const T = lot === S.customer ? S : siteOf(S, lot), js = jobSeed(S, seed, lot);
   if (lot.field) { const J = makeProject(T, js, want); return J && memory?.length ? pickProject(T, js, want, memory) : J; } if (want.kind === 'farm' || want.shape === 'farm') return null;      // the field takes farm fence and nothing else, nobody else takes farm fence
   if (lot.shop && (want.shape === 'temp' || (!want.shape && js % 6 === 3))) { const J = makeProject(T, js, { ...want, shape: 'temp' }); if (J.shape === 'temp') return J; if (want.shape) return null; }      // temp panels round the shop's own yard, now and then
-  if (lot.shop) { if (want.shape && want.shape !== 'compound') return null; const J = makeProject(T, js, { shape: 'compound' }); return J.shape === 'compound' ? J : null; } if (want.shape === 'compound') return null;
+  if (lot.shop) { if (want.shape && want.shape !== 'compound') return null; const J = makeProject(T, js, { shape: 'compound' }); return J.shape === 'compound' ? J : null; } if (lot.works) { if (want.shape && want.shape !== 'compound') return null; const J = makeProject(T, js, { ...want, shape: 'compound' }); return J.shape === 'compound' && J.spec.barb ? J : null; }      // the yard out in the industrial blocks takes a storage yard with barbed wire and nothing else
+  if (want.shape === 'compound') return null;
   if (fits(T)) return pickProject(T, js, want, memory);
   if (want.shape && want.shape !== 'front') return null; const J = makeProject(T, js, { ...want, shape: 'front' }); return J.shape === 'front' ? J : null;
 }
@@ -30,7 +31,9 @@ export const pack = (f, J = null) => JSON.stringify({ dress: J ? { things: J.thi
 export function unpack(text) { try { const f = JSON.parse(text); f.under = () => f.posts[0].ground; return f.posts?.length ? f : null; } catch { return null; } }
 
 export function fenceUp(S, key, f) {
-  const lot = S.sites.find((l) => l.key === key); if (lot && f.dress) dressProject(siteOf(S, lot), { things: f.dress.things || [], fences: f.dress.fences || [] });
+  const lot = S.sites.find((l) => l.key === key), dx = lot?.from?.[0];
+  if (dx && Math.abs(f.points[0][0] - lot.u) > Math.abs(dx) / 2) { for (const p of f.posts) { p.x += dx; if (p.mx !== undefined) p.mx += dx; } for (const s of f.sides) { s.ax += dx; s.bx += dx; } for (const p of f.points) p[0] += dx; }      // saved before the farms moved out of town (gen/areas.js): the fence goes along
+  if (lot && f.dress) dressProject(siteOf(S, lot), { things: f.dress.things || [], fences: f.dress.fences || [] });
   for (const r of f.runs) { if (r.gate) continue; const s = f.sides[r.side], k = r.s0 + r.len / 2; S.solids.push({ x: s.ax + s.ux * k, z: s.az + s.uz * k, hx: r.len / 2, hz: 0.2, rot: -Math.atan2(s.uz, s.ux), top: f.spec.height, tag: 'fence' }); }
   sortSolids(S);
 }

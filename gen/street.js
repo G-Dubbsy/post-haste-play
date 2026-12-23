@@ -10,7 +10,8 @@ import { makeYard, FENCES } from './yard.js';
 import { lotToWorld } from './lot.js';
 import { makeRoads, turn, choices, hidden } from './roads.js';
 import { sortSolids, solidsAt, gapTo } from './solids.js';
-import { fieldLot, sowField } from './field.js';
+import { fieldLot } from './field.js';
+import { planAreas, growRoads, layAreas } from './areas.js';
 export { lotToWorld, turn, choices, hidden, solidsAt, gapTo };
 
 export const DIM = { road: 15, walk0: 21, walk1: 26, depth: 110, pitch: 272, zoneV: 136, cross: 216, gap: 260, bar: 42, shut: 54 };   // gap: last street to the next one across; bar, shut: fence line and road closure, from the last street's middle
@@ -53,7 +54,8 @@ export function makeStreet(seed, at = null, { field = true } = {}) {
   const uL = xs[0], uR = xs[5], vT = zs[0], vB = zs[4], G = DIM.gap;
   S.crosses = [uL - G - far(), uL - G, ...xs, uR + G, uR + G + far()]; S.streets = [vT - G - P, vT - G, ...zs, vB + G, vB + G + P];
   S.inner = { u0: uL, u1: uR, v0: vT, v1: vB, xs, zs };      // the last streets the player can drive
-  const land = S.land = makeLand(seed, { x0: uL - G - 60, x1: uR + G + 60, z0: vT - G - P - 100, z1: vB + G + P + 100 });
+  const areas = planAreas(seed, S);                           // the country starts at uL and runs on west (gen/areas.js)
+  const land = S.land = makeLand(seed, { x0: areas.u0 - G - 60, x1: uR + G + 60, z0: vT - G - P - 100, z1: vB + G + P + 100 });
   const coreCol = c0 - 1;                                     // column of blocks our dozen sit in
 
   // ── Lots ──────────────────────────────────────────────────────────────
@@ -240,15 +242,17 @@ export function makeStreet(seed, at = null, { field = true } = {}) {
   const NR = stream(seed, 'names'), more = NR.shuffle([...names, 'Church', 'Willow', 'Station', 'Victoria', 'Forks', 'Steele', 'Clarence', 'Fares', 'Elm'].filter((n) => !S.name.startsWith(n)));
   let nk = 0; const nm = () => `${more[nk++]} ${NR.pick(ends)}`;
   S.roads = makeRoads(S, xs, zs, { x: zs.map((z) => (z === 0 ? S.name : nm())), z: xs.map(nm) });
+  growRoads(S, areas, DIM);
   for (const e of S.edges) { const [ex, ez] = lotToWorld(e, 0, DIM.shut), n = S.roads.nodes.find((q) => q.x === e.x && q.z === e.z); S.roads.stubs.push({ node: n.id, x: ex, z: ez, side: e.side, kind: e.kind }); }
   for (const n of S.roads.nodes) {
     for (const h of n.stops) S.signs.push({ u: n.x + Math.sin(h) * 19 + Math.cos(h) * 18.5, v: n.z + Math.cos(h) * 19 - Math.sin(h) * 18.5, kind: 'stop', rot: h });
-    const e = S.roads.edges.filter((q) => q.a === n.id || q.b === n.id), sx = n.col === 0 ? 1 : -1, sz = n.row === 0 ? 1 : n.row === 4 ? -1 : n.stops.some((h) => Math.abs(Math.sin(h)) > 0.5) ? -1 : 1;
+    const e = S.roads.edges.filter((q) => q.a === n.id || q.b === n.id), sx = n.col === 0 || n.col === -2 ? 1 : -1, sz = n.row === 0 ? 1 : n.row === 4 ? -1 : n.stops.some((h) => Math.abs(Math.sin(h)) > 0.5) ? -1 : 1;
     S.signs.push({ u: n.x + sx * 22.8, v: n.z + sz * 17.4, kind: 'name', rot: 0, names: [e.find((q) => q.axis === 'x').name, e.find((q) => q.axis === 'z').name] });
   }
   S.signs.push({ u: 60, v: -poleSide * 16.6, kind: 'speed', rot: Math.PI / 2 });
 
-  if (farm) sowField(S, farm, DIM);      // all of the town is made: that block's houses go, the field comes
+  layAreas(S, areas, farm, DIM);      // all of the town is made: now the industry, the country, and the field out in it
+  if (at && S.at !== at) { S.customer = S.sites.find((l) => l.key === at) || S.first; S.at = S.customer.key; }      // the yard in the industrial blocks is only there now
 
   const C = S.customer, H = C.house; S.line = lineOf(C); const { cw } = S.line; S.num = C.num;
   // Nothing bushy to the ground hangs over the line: you couldn't see the work through it.
@@ -303,10 +307,14 @@ function finishSolids(S) {
       wall(S, ax, az, bx, bz, f.kind === 'hedge' ? 1.5 : 0.25, lot.field ? 4 : 7, 'fence');
     }
   }
+  for (const q of S.plots) {                                   // what stands in the fields: old fences, bales, troughs
+    for (const it of q.items) if (it.solid) box(q.x + it.x, q.z + it.z, it.solid[0], it.solid[1], it.rot || 0, 4.5, it.t);
+    for (const f of q.fences) wall(S, q.x + f.a[0], q.z + f.a[1], q.x + f.b[0], q.z + f.b[1], 0.25, 4, 'fence');
+  }
   for (const c of S.cars) { box(c.u, c.v, 3.2, 8, c.rot, 5.5, 'car'); is(c); }
   for (const t of S.trees) if (t.near) S.solids.push({ x: t.x, z: t.z, r: 0.9 * t.s, top: 30, tag: 'tree' });
   for (const p of S.poles) S.solids.push({ x: p.u, z: p.v, r: 0.7, top: 35, tag: 'pole' });
-  S.poles.forEach((p, i) => { if (i % 4 !== 2 || S.signs.some((s) => Math.hypot(s.u - p.u - 2.3, s.v - p.v) < 2)) return; p.hydrant = [p.u + 2.3, p.v]; S.solids.push({ x: p.u + 2.3, z: p.v, r: 0.7, top: 2.6, tag: 'hydrant' }); });      // a fire hydrant right beside every fourth pole, where nothing drives or parks anyway
+  S.poles.filter((p) => !p.out).forEach((p, i) => { if (i % 4 !== 2 || S.signs.some((s) => Math.hypot(s.u - p.u - 2.3, s.v - p.v) < 2)) return; p.hydrant = [p.u + 2.3, p.v]; S.solids.push({ x: p.u + 2.3, z: p.v, r: 0.7, top: 2.6, tag: 'hydrant' }); });      // a fire hydrant right beside every fourth pole, where nothing drives or parks anyway
   for (const s of S.signs) { S.solids.push({ x: s.u, z: s.v, r: 0.3, top: 9, tag: 'sign' }); is(s); }
   // The four sides of town: a fence or guardrail all along, stepping out to meet the road closure.
   for (const e of S.edges) {

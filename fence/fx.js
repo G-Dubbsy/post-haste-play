@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { on } from '../shared/bus.js';
 import { GRADES, zone, PERFECT } from './grade.js';
+import { TONE, WORD_TONE, GLOW, LOOK, leanTone } from './look.js';
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), rnd = (a, b) => a + (b - a) * Math.random();
 
@@ -43,67 +44,80 @@ export function createFx({ scene, air = null }) {
     s.position.set(d.x, d.y, d.z); s.renderOrder = 20; root.add(s); bills.push({ s, t: 0, k: clamp(0.5 + Math.abs(d.amount) / 45, 0.5, 1.35) * (d.q >= 0.93 ? 1.15 : 1), y: d.y, dx: rnd(-0.25, 0.25) });
   }));
   // ── the word: how that one went, in one of five ways ──
-  // PERFECT bursts, GOOD hops, OKAY just rises, BAD shakes its head, REALLY BAD tips over and drops.
-  const words = [], wordTex = new Map(), W3 = new THREE.Vector3(), rays = new Map();
-  const wordOf = (step, when) => {
-    const key = step + when; if (wordTex.has(key)) return wordTex.get(key); const G = GRADES[step], c = document.createElement('canvas'); c.width = 640; c.height = 200; const x = c.getContext('2d'); x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
-    const put = (s, y, px, w, color) => { x.font = `${w} ${px}px "Arial Black", "Segoe UI", system-ui, sans-serif`; x.lineWidth = px * 0.24; x.strokeStyle = 'rgba(16,18,22,.88)'; x.strokeText(s, 320, y); x.fillStyle = color; x.fillText(s, 320, y); };
-    put(G.word + (step === PERFECT ? '!' : ''), 76, step === PERFECT ? 104 : step === 0 ? 84 : 92, 900, G.color); if (when) put(when, 158, 44, 800, '#ffffff');
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; if (wordTex.size > 60) { const k = wordTex.keys().next().value; wordTex.get(k).dispose(); wordTex.delete(k); } wordTex.set(key, t); return t;
+  // Small, straight and still, over the work. It is there, and then it fades. Sizes and colours: fence/look.js.
+  const words = [], wordTex = new Map(), W3 = new THREE.Vector3(), WD = LOOK.word, CW = 512, CH = 192, EM = 64, WORD_Y = 72, WHEN_Y = 130;
+  const paper = (key, draw) => {
+    if (wordTex.has(key)) return wordTex.get(key); const c = document.createElement('canvas'); c.width = CW; c.height = CH; const x = c.getContext('2d'); x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round'; const wide = draw(x);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.userData.wide = wide; if (wordTex.size > 60) { const k = wordTex.keys().next().value; wordTex.get(k).dispose(); wordTex.delete(k); } wordTex.set(key, t); return t;
   };
-  const rayTex = (color) => { if (rays.has(color)) return rays.get(color); const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); x.translate(128, 128); x.fillStyle = color; for (let i = 0; i < 14; i++) { x.rotate(Math.PI / 7); x.beginPath(); x.moveTo(-5, -62); x.lineTo(5, -62); x.lineTo(11, i % 2 ? -124 : -98); x.lineTo(-11, i % 2 ? -124 : -98); x.fill(); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; rays.set(color, t); return t; };
-  const flat = (map) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: false, transparent: true, toneMapped: false })); s.renderOrder = 22; root.add(s); return s; };
+  const font = (px) => `${WD.weight} ${px}px "Segoe UI", system-ui, sans-serif`, bigOf = (step) => EM * (step === PERFECT ? WD.best : 1);
+  const wordOf = (step, when) => paper(step + when, (x) => {
+    const put = (s, y, px, color, edge) => { x.font = font(px); x.fillStyle = color; x.shadowColor = 'rgba(8,12,16,.9)'; x.shadowBlur = 9; if (edge) { x.lineWidth = edge * 2; x.strokeStyle = WD.edgeColor; x.strokeText(s, CW / 2, y); } else for (let i = 0; i < 3; i++) x.fillText(s, CW / 2, y); x.shadowBlur = 0; x.fillText(s, CW / 2, y); return x.measureText(s).width; };
+    return Math.max(put(GRADES[step].word, WORD_Y, bigOf(step), WORD_TONE[step], step === PERFECT ? WD.edge : 0), when ? put(when, WHEN_Y, EM * WD.whenSize, '#ffffff') : 0);
+  });
+  /** The light behind PERFECT: a little shade first, so it shows on a pale wall too, then the same green light as the perfect spot. */
+  const glowOf = () => paper('glow', (x) => { const s = GRADES[PERFECT].word; x.font = font(bigOf(PERFECT)); for (const [color, blur, n] of [['rgba(6,24,12,.8)', 44, 2], [GLOW, 30, 3], [GLOW, 12, 2]]) { x.shadowColor = x.fillStyle = color; x.shadowBlur = blur; for (let i = 0; i < n; i++) x.fillText(s, CW / 2, WORD_Y); } return 0; });
+  const bin = (o) => { for (const s of [o.s, o.glow]) if (s) { root.remove(s); s.material.dispose(); } };
+  const card = (map, order) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: false, transparent: true, toneMapped: false })); s.renderOrder = order; root.add(s); return s; };
   off.push(on('grade', (d) => {
-    while (words.length) { const o = words.pop(); for (const m of [o.s, o.r]) if (m) { root.remove(m); m.material.dispose(); } }      // one at a time: the last one is the one that counts
-    words.push({ s: flat(wordOf(d.step, d.when || '')), r: d.step === PERFECT ? flat(rayTex(GRADES[PERFECT].color)) : null, step: d.step, t: 0, x: d.x, y: d.y, z: d.z });
-    if (d.step >= 3) sparks({ x: d.x, y: d.y, z: d.z }, d.step === PERFECT ? 16 : 5, GRADES[d.step].color);
+    while (words.length) bin(words.pop());      // one at a time: the last one is the one that counts
+    const map = wordOf(d.step, d.when || ''); words.push({ s: card(map, 22), glow: d.step === PERFECT ? card(glowOf(), 21) : null, wide: map.userData.wide, two: !!d.when, t: 0, x: d.x, y: d.y, z: d.z });
+    if (d.step >= 3) sparks({ x: d.x, y: d.y, z: d.z }, d.step === PERFECT ? 8 : 3, WORD_TONE[d.step]);
   }));
+  // The rings and the plumb line fade out where the word stands, whatever size the ring is just then: no line ever runs through a word.
+  const cutU = { uCut: { value: new THREE.Vector4(0, 0, 0, 0) }, uCutA: { value: 0 }, uAsp: { value: 1 } };
+  const CUT = 'varying vec4 vC; uniform vec4 uCut; uniform float uCutA, uAsp; float clearOf(){ vec2 d = max(abs(vC.xy/vC.w - uCut.xy) - uCut.zw, 0.); d.x *= uAsp; return 1. - uCutA*(1. - smoothstep(.02, .09, length(d))); }\n';
   /** Where the what-is-left board (play/left.js) ends, in the picture's own -1..1: its right edge and its bottom. Looked up twice a second. */
   const BD = { right: -9, low: 9, t: 0 }, boardAt = (dt) => { if ((BD.t -= dt) <= 0) { BD.t = 0.5; const r = document.getElementById('left')?.getBoundingClientRect(); BD.right = r?.width ? r.right / innerWidth * 2 - 1 + 0.02 : -9; BD.low = r?.width ? 1 - r.bottom / innerHeight * 2 : 9; } return BD; };
   /** The bottom of the message at the top (#say) while there is one: the word stays under it. */
   const sayLow = () => { const e = document.getElementById('say'); if (!e || e.classList.contains('off')) return 9; const r = e.getBoundingClientRect(); return r.height ? 1 - (r.bottom + 6) / innerHeight * 2 : 9; };
-  /** Each word keeps its size on screen and stays inside the picture, wherever the work is. */
+  /** Each word keeps its size on screen and stays inside the picture, wherever the work is: just over the rings, or over the work where there are none. */
   function drawWords(dt, camera) {
+    cutU.uCutA.value = 0; cutU.uAsp.value = camera.aspect;
     for (let i = words.length - 1; i >= 0; i--) {
-      const o = words[i], L = [1.25, 1.1, 0.85, 1, 1.3][o.step]; o.t += dt; const t = o.t; if (t >= L) { for (const m of [o.s, o.r]) if (m) { root.remove(m); m.material.dispose(); } words.splice(i, 1); continue; }
-      W3.set(o.x, o.y, o.z).project(camera); if (W3.z > 1 || !Number.isFinite(W3.x)) W3.set(0, 0.2, 0.98); let x = W3.x, y = clamp(W3.y + 0.2, -0.35, 0.4), size = 0.2, turn = 0, a = clamp((L - t) / 0.25); const pop = t < 0.1 ? t / 0.1 : 1;
-      if (o.step === PERFECT) { size = 0.27 * (pop + 0.35 * Math.sin(Math.min(1, t / 0.32) * Math.PI)); y += 0.03 * Math.min(1, t * 3); }
-      else if (o.step === 3) { size = 0.225 * pop; y += 0.06 * Math.abs(Math.sin(Math.min(1, t / 0.45) * Math.PI)); }
-      else if (o.step === 2) { size = 0.19 * pop; y += 0.05 * t; }
-      else if (o.step === 1) { size = 0.21 * pop; x += 0.028 * Math.sin(t * 34) * Math.max(0, 1 - t / 0.55); }
-      else { size = 0.24 * (1 + 0.6 * Math.max(0, 1 - t / 0.12)); const f = Math.max(0, t - 0.3); turn = -0.3 * Math.min(1, f / 0.2); y -= 0.35 * f * f; x += 0.02 * Math.sin(t * 55) * Math.max(0, 1 - t / 0.3); }
-      const half = size * 2.16 / camera.aspect, fit = Math.min(1, 0.94 / half), side = Math.max(0, 0.97 - half * fit); size *= fit; x = clamp(x, -side, side); y = Math.min(y, sayLow() - size * 0.72); const B = boardAt(dt); if (y + size > B.low) x = clamp(Math.max(x, B.right + half * fit), -side, side);      // the whole word, on a phone held upright too, and beside the what-is-left board, never behind it
-      const tall = 2 * 9 * Math.tan(camera.fov * Math.PI / 360); W3.set(x, y, 0.5).unproject(camera).sub(camera.position).normalize(); const near = 9 / Math.max(0.2, W3.dot(camera.getWorldDirection(VIEW))); o.s.position.copy(camera.position).addScaledVector(W3, near); o.s.material.rotation = turn; o.s.material.opacity = a; const h = size * tall / 2 * 1.35; o.s.scale.set(h * 3.2, h, 1);
-      if (o.r) { o.r.position.copy(o.s.position); o.r.renderOrder = 21; const k = h * (1.5 + 1.7 * Math.min(1, t / 0.35)); o.r.scale.set(k, k, 1); o.r.material.rotation = t * 0.9; o.r.material.opacity = clamp(1 - t / 0.5) * 0.6; }
+      const o = words[i]; o.t += dt; if (o.t >= WD.hold + WD.fade) { bin(o); words.splice(i, 1); continue; }
+      const up = Math.tan(camera.fov * Math.PI / 360), d = W3.set(o.x, o.y, o.z).distanceTo(camera.position), over = REACH * LOOK.ring.size * clamp(d / 10, 0.8, 2.6) / (Math.max(1, d) * up), em = WD.size * 2, h = em * CH / EM; W3.project(camera); if (W3.z > 1 || !Number.isFinite(W3.x)) W3.set(0, 0.1, 0.98);
+      let x = W3.x, y = clamp(W3.y + over + WD.gap * 2 + em * 0.9, -0.35, 0.86) + WD.rise * 2 * Math.min(1, o.t / (WD.hold + WD.fade)); const half = h * CW / CH / camera.aspect * 0.36, side = Math.max(0, 0.97 - half); x = clamp(x, -side, side); y = Math.min(y, sayLow() - em * 0.75); const B = boardAt(dt); if (y + em * 0.75 > B.low) x = clamp(Math.max(x, B.right + half), -side, side);      // the whole word, on a phone held upright too, and beside the what-is-left board, never behind it
+      W3.set(x, y, 0.5).unproject(camera).sub(camera.position).normalize(); const near = 9 / Math.max(0.2, W3.dot(camera.getWorldDirection(VIEW))), H = h * 9 * up; const seen = clamp(o.t / 0.06) * clamp((WD.hold + WD.fade - o.t) / WD.fade);
+      for (const s of [o.s, o.glow]) if (s) { s.position.copy(camera.position).addScaledVector(W3, near); s.scale.set(H * CW / CH, H, 1); s.material.opacity = seen; }
+      if (o.glow) o.glow.material.opacity = seen * (WD.glow + (1 - WD.glow) * Math.exp(-((o.t / WD.shine) ** 2)));      // a short shine, then it settles
+      const top = (CH / 2 - WORD_Y + EM * 0.42) / EM, low = (CH / 2 - (o.two ? WHEN_Y + EM * 0.26 : WORD_Y + EM * 0.42)) / EM; cutU.uCut.value.set(x, y + (top + low) / 2 * em, o.wide / 2 / EM * em / camera.aspect, (top - low) / 2 * em); cutU.uCutA.value = seen;
     }
   }
   const VIEW = new THREE.Vector3();
-  // ── the target: the five steps as rings of colour round the spot, PERFECT in the middle of them, and a white ring that travels in ──
-  // Taps and lifts: the white ring closes from outside. On the gold it is PERFECT, further in is late. Slides and levels (guide().bull): gold is the middle.
-  const tgtU = { uE: { value: new THREE.Vector4(0.27, 0.5, 0.77, 1) }, uC: { value: GRADES.map((q) => new THREE.Color(q.color)) }, uBull: { value: 0 }, uA: { value: 0 }, uHot: { value: 0 } };
-  const RING = 0.5, SPAN = 0.4, tgt = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.2), new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false, uniforms: tgtU,
-    vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix*modelViewMatrix*vec4(position, 1.); }',
-    fragmentShader: `varying vec2 vP; uniform vec4 uE; uniform vec3 uC[5]; uniform float uBull, uA, uHot;
-      void main(){ float r = length(vP), e = uBull > .5 ? r/${(RING + SPAN).toFixed(2)} : abs(r - ${RING.toFixed(2)})/${SPAN.toFixed(2)}, px = fwidth(e)*1.2; vec3 c = uC[4]; float a = .86 + .14*uHot;
-        c = mix(c, uC[3], smoothstep(uE.x - px, uE.x + px, e)); c = mix(c, uC[2], smoothstep(uE.y - px, uE.y + px, e)); c = mix(c, uC[1], smoothstep(uE.z - px, uE.z + px, e)); a = mix(a, .72, smoothstep(uE.x - px, uE.x + px, e));
-        float rim = smoothstep(1. - px, 1. + px, e); c = mix(c, uC[0], rim); a = mix(a, .74, rim); a *= 1. - smoothstep(1.13 - px, 1.13 + px, e); if (a*uA < .01) discard; gl_FragColor = vec4(c, a*uA);\n#include <colorspace_fragment>\n}` }));
-  tgt.visible = false; tgt.renderOrder = 17; tgt.frustumCulled = false; root.add(tgt); const needle = new THREE.Mesh(new THREE.RingGeometry(0.955, 1.045, 64), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, depthTest: false, side: THREE.DoubleSide, toneMapped: false })), edge = new THREE.Mesh(new THREE.RingGeometry(0.915, 1.085, 64), new THREE.MeshBasicMaterial({ color: '#14181c', transparent: true, depthTest: false, side: THREE.DoubleSide, toneMapped: false }));
-  for (const m of [needle, edge]) { m.visible = false; m.renderOrder = m === edge ? 18 : 19; m.frustumCulled = false; root.add(m); }
+  // ── the target: thin rings round the spot, one for each step, the bright one where it is PERFECT, and a white ring that travels ──
+  // Taps and lifts: the white ring closes from outside. On the bright ring it is PERFECT, further in is late. Slides and levels (guide().bull): the white ring is how far off
+  // you are, and inside the bright one is PERFECT. The rings stand where the steps really are (guide().bands). Sizes and colours: fence/look.js.
+  const RING = 0.5, SPAN = 0.4, REACH = 1, RL = LOOK.ring, f2 = (v) => v.toFixed(4), flatMat = (uniforms, fragmentShader) => new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false, uniforms: { ...uniforms, ...cutU }, vertexShader: 'varying vec2 vP; varying vec4 vC; void main(){ vP = position.xy; vC = gl_Position = projectionMatrix*modelViewMatrix*vec4(position, 1.); }', fragmentShader: CUT + fragmentShader });
+  const tgtU = { uE: { value: new THREE.Vector4(0.27, 0.5, 0.77, 1) }, uC: { value: TONE.map((c) => new THREE.Color(c)) }, uG: { value: new THREE.Color(GLOW) }, uBull: { value: 0 }, uA: { value: 0 }, uHot: { value: 0 } };
+  const tgt = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6), flatMat(tgtU, `varying vec2 vP; uniform vec4 uE; uniform vec3 uC[5], uG; uniform float uBull, uA, uHot; float r, px;
+      float at(float e){ return uBull > .5 ? e*${f2(RING + SPAN)} : ${f2(RING)} + e*${f2(SPAN)}; }
+      float line(float r0, float w){ w = max(w, px*1.5)*.5; return 1. - smoothstep(w - px*.6, w + px*.6, abs(r - r0)); }
+      vec4 over(vec4 a, vec3 c, float k){ float o = k + a.a*(1. - k); return vec4((c*k + a.rgb*a.a*(1. - k))/max(o, 1e-4), o); }
+      void main(){ r = length(vP); px = fwidth(r); float good = (uE.x + uE.y)*.5, w = ${f2(RL.line)}, best = uBull > .5 ? at(uE.x) : ${f2(RING)}, soft = uBull > .5 ? at(uE.x)*.8 : uE.x*${f2(SPAN)};
+        vec4 c = vec4(.03, .05, .07, ${f2(RL.back)}*(1. - smoothstep(at(1.), at(1.28), r)));
+        c = over(c, uC[0], line(at(1.08), w)*.85); c = over(c, uC[1], line(at((uE.z + 1.)*.5), w)*.9); c = over(c, uC[2], line(at((uE.y + uE.z)*.5), w)*.95); c = over(c, uC[3], line(at(good), w*1.3)); if (uBull < .5) c = over(c, uC[3], line(${f2(RING)} - good*${f2(SPAN)}, w*1.3)*.8);
+        float g = (r - best)/max(soft, .02); c = over(c, uG, exp(-g*g*1.4)*(.34 + .4*uHot)); c = over(c, uC[4], line(best, ${f2(RL.target)}*(1. + .5*uHot))); c = over(c, uC[4], 1. - smoothstep(${f2(RL.dot)} - px, ${f2(RL.dot)} + px, r));
+        c.a *= uA*clearOf(); if (c.a < .01) discard; gl_FragColor = c;\n#include <colorspace_fragment>\n}`));
+  const movU = { uW: { value: 0.05 }, uA: { value: 1 } }, needle = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 2.8), flatMat(movU, 'varying vec2 vP; uniform float uW, uA; void main(){ float r = length(vP), px = fwidth(r), d = abs(r - 1.), w = max(uW, px*2.)*.5, k = 1. - smoothstep(w - px*.6, w + px*.6, d), s = (1. - smoothstep(w, w*3. + px, d))*.45, a = k + s*(1. - k), o = a*uA*clearOf(); if (o < .01) discard; gl_FragColor = vec4(vec3(k/max(a, 1e-4)), o);\n#include <colorspace_fragment>\n}'));
+  for (const m of [tgt, needle]) { m.visible = false; m.renderOrder = m === tgt ? 17 : 19; m.frustumCulled = false; root.add(m); }
   function drawTarget(G, camera) {
-    const on = !!(G?.ring && G.bands && (G.err != null || G.bull != null)); tgt.visible = needle.visible = edge.visible = on; if (!on) return false;
+    const on = !!(G?.ring && G.bands && (G.err != null || G.bull != null)); tgt.visible = needle.visible = on; if (!on) return false;
     const bull = G.bull != null, v = bull ? G.bull : G.err, B = Array.isArray(G.bands[0]) ? G.bands[v < 0 ? 0 : 1] : G.bands, E = B[3], u = v / E, far = Math.max(0, bull ? Math.abs(u) - 1.6 : -u - 1.13); tgtU.uE.value.set(B[0] / E, B[1] / E, B[2] / E, 1); tgtU.uBull.value = bull ? 1 : 0;
-    const d = camera.position.distanceTo(tgt.position.set(G.x, G.y + 0.02, G.z)), k = clamp(d / 10, 0.8, 2.6); tgt.quaternion.copy(camera.quaternion); tgt.scale.setScalar(k); const inIt = zone(v, G.bands) === PERFECT; tgtU.uHot.value = inIt ? 1 : 0; tgtU.uA.value = bull ? 0.9 : clamp(1 - far / 9, 0.7, 0.97);
+    const d = camera.position.distanceTo(tgt.position.set(G.x, G.y + 0.02, G.z)), k = RL.size * clamp(d / 10, 0.8, 2.6), inIt = zone(v, G.bands) === PERFECT; tgt.quaternion.copy(camera.quaternion); tgt.scale.setScalar(k); tgtU.uHot.value = inIt ? 1 : 0; tgtU.uA.value = bull ? 1 : clamp(1 - far / 9, 0.7, 1);
     let r = bull ? Math.min(1.6, Math.abs(u)) * (RING + SPAN) : u < 0 ? RING - u * SPAN : Math.max(0.05, RING - Math.min(1.13, u) * SPAN); if (bull) r = Math.max(0.09, r);
-    for (const m of [needle, edge]) { m.position.copy(tgt.position); m.quaternion.copy(camera.quaternion); m.scale.setScalar(k * r); m.visible = far < 7; m.material.opacity = clamp(1.1 - far / 7) * (m === edge ? 0.75 : 1); } return true;
+    needle.position.copy(tgt.position); needle.quaternion.copy(camera.quaternion); needle.scale.setScalar(k * r); needle.visible = far < 7; movU.uW.value = RL.mover / r; movU.uA.value = clamp(1.1 - far / 7) * (inIt ? 1 : 0.9); return true;
   }
   // ── where your hands should be: one ring that closes on the spot, and a plumb line at the hole ──
-  const ringMat = (o) => new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: o, depthTest: false, side: THREE.DoubleSide, toneMapped: false });
-  const spot = new THREE.Mesh(new THREE.RingGeometry(0.21, 0.27, 40), ringMat(0.9)), close = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 56), ringMat(0.7)), plumb = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1, 6), ringMat(0.55));
+  const ringMat = (o) => { const m = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: o, depthTest: false, side: THREE.DoubleSide, toneMapped: false }); m.onBeforeCompile = (s) => { Object.assign(s.uniforms, cutU); s.vertexShader = 'varying vec4 vC;\n' + s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vC = gl_Position;'); s.fragmentShader = CUT + s.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n  gl_FragColor.a *= clearOf();'); }; return m; };
+  const spot = new THREE.Mesh(new THREE.RingGeometry(0.235, 0.265, 48), ringMat(0.9)), close = new THREE.Mesh(new THREE.RingGeometry(0.955, 1, 64), ringMat(0.7)), plumb = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 8), ringMat(0.55));
   for (const m of [spot, close, plumb]) { m.visible = false; m.renderOrder = 18; root.add(m); }
+  // the light round the plumb line while it is where it should be: a strip that turns to face you, bright in the middle, soft at the edges and the ends
+  const PLB = LOOK.plumb, haloU = { uA: { value: 0 }, uG: { value: new THREE.Color(GLOW) } }, halo = new THREE.Mesh(new THREE.PlaneGeometry(2, 1), flatMat(haloU, 'varying vec2 vP; uniform float uA; uniform vec3 uG; void main(){ float x = abs(vP.x), e = smoothstep(.5, .36, abs(vP.y)), k = (exp(-x*x*9.)*.75 + exp(-x*x*90.)*.5)*(1. - smoothstep(.7, 1., x)), o = min(k, 1.)*e*uA*clearOf(); if (o < .01) discard; gl_FragColor = vec4(mix(uG, vec3(1.), exp(-x*x*60.)), o);\n#include <colorspace_fragment>\n}')); halo.visible = false; halo.renderOrder = 17; halo.frustumCulled = false; root.add(halo); let lit = 0;
   // lining up the auger: a ring on the grass where the bit will land, a ring round the mark, and the line between them
-  const land = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.5, 40).rotateX(-Math.PI / 2), ringMat(0.95)), dot = new THREE.Mesh(new THREE.CircleGeometry(0.09, 20).rotateX(-Math.PI / 2), ringMat(0.95)), goal = new THREE.Mesh(new THREE.RingGeometry(0.56, 0.64, 48).rotateX(-Math.PI / 2), ringMat(0.8)), link = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 1).rotateX(-Math.PI / 2), ringMat(0.7)), drop = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 1, 6), ringMat(0.5)), lining = [land, dot, goal, link, drop];
+  const land = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.5, 48).rotateX(-Math.PI / 2), ringMat(0.95)), dot = new THREE.Mesh(new THREE.CircleGeometry(0.06, 20).rotateX(-Math.PI / 2), ringMat(0.95)), goal = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.64, 48).rotateX(-Math.PI / 2), ringMat(0.8)), link = new THREE.Mesh(new THREE.PlaneGeometry(0.05, 1).rotateX(-Math.PI / 2), ringMat(0.7)), drop = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 1, 6), ringMat(0.5)), lining = [land, dot, goal, link, drop];
   for (const m of lining) { m.visible = false; m.renderOrder = 17; root.add(m); }
-  const gold = new THREE.Color('#ffd23c'), white = new THREE.Color('#ffffff'), tint = GRADES.map((q) => new THREE.Color(q.color)); let flash = 0; const flashAt = new THREE.Vector3();
+  const best = new THREE.Color(GLOW), white = new THREE.Color('#ffffff'), tint = WORD_TONE.map((c) => new THREE.Color(c)); let flash = 0; const flashAt = new THREE.Vector3();
   off.push(on('perfect', (d) => { if (d.quiet !== true) { flash = 1; flashAt.set(d.x, d.y - 1, d.z); } }));
 
   function update(dt, camera, pass) {
@@ -116,15 +130,17 @@ export function createFx({ scene, air = null }) {
     for (let i = bills.length - 1; i >= 0; i--) { const b = bills[i]; b.t += dt; const t = b.t / 1.05; if (t >= 1) { root.remove(b.s); b.s.material.dispose(); bills.splice(i, 1); continue; } const pop = b.t < 0.12 ? b.t / 0.12 * 1.25 : 1 + 0.25 * Math.max(0, 1 - (b.t - 0.12) / 0.1); b.s.position.y = b.y + 1.7 * (1 - (1 - t) ** 2.2); b.s.position.x += b.dx * dt; const d = b.s.position.distanceTo(camera.position), w = b.k * pop * Math.max(0.085 * d, 0.5); b.s.scale.set(w, w * 0.375, 1); b.s.material.opacity = clamp((1 - t) * 2.6); }
     const G = pass?.guide?.(); flash = Math.max(0, flash - dt * 3.2); drawWords(dt, camera); const banded = drawTarget(G, camera);
     const ring = !banded && G?.ring && G.err != null && G.err < 1.2; spot.visible = close.visible = !!ring;
-    if (ring) { const e = Math.max(0, -G.err), k = 0.27 + e * (G.hold ? 0.36 : 0.36), hotNow = e < 0.3; spot.position.set(G.x, G.y + 0.02, G.z); close.position.copy(spot.position); spot.quaternion.copy(camera.quaternion); close.quaternion.copy(camera.quaternion); close.scale.setScalar(k); close.material.opacity = clamp(1.15 - e / 5) * 0.8; close.material.color.copy(hotNow ? gold : white); spot.material.color.copy(G.hold ? gold : white); const s = G.hold ? 1.35 : 1; spot.scale.setScalar(s); if (e > 5.5) close.visible = false; }
-    if (flash > 0 && !ring && !banded) { close.visible = true; close.position.copy(flashAt); close.quaternion.copy(camera.quaternion); close.scale.setScalar(0.4 + (1 - flash) * 2); close.material.opacity = flash * 0.8; close.material.color.copy(gold); }
+    if (ring) { const e = Math.max(0, -G.err), k = 0.27 + e * (G.hold ? 0.36 : 0.36), hotNow = e < 0.3; spot.position.set(G.x, G.y + 0.02, G.z); close.position.copy(spot.position); spot.quaternion.copy(camera.quaternion); close.quaternion.copy(camera.quaternion); close.scale.setScalar(k * RL.size); close.material.opacity = clamp(1.15 - e / 5) * 0.8; close.material.color.copy(hotNow ? best : white); spot.material.color.copy(G.hold ? best : white); const s = (G.hold ? 1.35 : 1) * RL.size; spot.scale.setScalar(s); if (e > 5.5) close.visible = false; }
+    if (flash > 0 && !ring && !banded) { close.visible = true; close.position.copy(flashAt); close.quaternion.copy(camera.quaternion); close.scale.setScalar((0.4 + (1 - flash)) * RL.size); close.material.opacity = flash * 0.7; close.material.color.copy(best); }
     const Z = G?.landing, T = G?.aim; land.visible = dot.visible = drop.visible = !!Z; goal.visible = link.visible = !!(Z && T && !Z.plain && Z.d < 12);
     if (Z) {
       const c = Z.plain ? white : tint[Z.step ?? (Z.d < 0.3 ? 4 : Z.d < 1 ? 2 : 0)]; land.position.set(Z.x, 0.07, Z.z); dot.position.copy(land.position); drop.position.set(Z.x, 0.35, Z.z); drop.scale.set(1, 0.6, 1); for (const m of [land, dot, drop]) m.material.color.copy(c);
-      if (goal.visible) { goal.position.set(T.x, 0.07, T.z); goal.material.color.copy(c); goal.scale.setScalar(1 + 0.06 * Math.sin(performance.now() / 180)); link.visible = Z.d > 0.15; link.position.set((T.x + Z.x) / 2, 0.07, (T.z + Z.z) / 2); link.rotation.y = Math.atan2(T.x - Z.x, T.z - Z.z); link.scale.set(1, 1, Z.d); link.material.color.copy(c); }
+      if (goal.visible) { goal.position.set(T.x, 0.07, T.z); goal.material.color.copy(c);  link.visible = Z.d > 0.15; link.position.set((T.x + Z.x) / 2, 0.07, (T.z + Z.z) / 2); link.rotation.y = Math.atan2(T.x - Z.x, T.z - Z.z); link.scale.set(1, 1, Z.d); link.material.color.copy(c); }
     }
-    const pl = pass && ((pass.kind === 'dig' && pass.phase === 'drill') || (pass.kind === 'set' && pass.phase === 'plumb') || ((pass.kind === 'drive' || pass.kind === 'drivem') && (pass.phase === 'hold' || pass.phase === 'pound' || pass.phase === 'climb'))); plumb.visible = !!pl;
-    if (pl) { const L = Math.abs(pass.lean), S = G.live?.find((r) => r.name === 'Plumb')?.step ?? (L < 0.9 ? 4 : L < 3 ? 2 : 0); plumb.position.set(G.x, 3.4, G.z); plumb.scale.set(1, 6.8, 1); plumb.material.color.copy(tint[S]); plumb.material.opacity = S === 4 ? 0.95 : 0.7; }
+    const pl = pass && ((pass.kind === 'dig' && pass.phase === 'drill') || (pass.kind === 'set' && pass.phase === 'plumb') || ((pass.kind === 'drive' || pass.kind === 'drivem') && (pass.phase === 'hold' || pass.phase === 'pound' || pass.phase === 'climb'))); plumb.visible = !!pl; if (!pl) { lit = 0; halo.visible = false; }
+    if (pl) { const L = Math.abs(pass.lean), S = G.plumb ?? G.live?.find((r) => r.name === 'Plumb')?.step ?? (L < 0.9 ? 4 : L < 3 ? 2 : 0); plumb.position.set(G.x, 3.4, G.z); const dig = G.plumb != null, [, m] = dig ? leanTone(pass.lean) : [S, 0]; lit += ((S === 4 ? 1 : 0) - lit) * (1 - Math.exp(-dt * PLB.ease)); const w = PLB.thick + (PLB.lit - PLB.thick) * lit; plumb.scale.set(w, 6.8, w);
+      plumb.material.color.copy(tint[S]); if (m > 0 && S) plumb.material.color.lerp(tint[S - 1], m); plumb.material.opacity = S === 4 ? 1 : 0.8; halo.visible = lit > 0.02; haloU.uA.value = lit * PLB.glow; halo.position.copy(plumb.position); halo.scale.set(PLB.wide, 7.2, 1); halo.rotation.y = Math.atan2(camera.position.x - G.x, camera.position.z - G.z);
+    }
   }
   return { update, puff, clods, dispose() { off.forEach((f) => f()); scene.remove(root); } };
 }

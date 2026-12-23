@@ -13,6 +13,7 @@ import { drawFence, drawDeck, drawPole, drawSign, drawLater } from './fences.js'
 import { whenKit } from '../shared/kit.js';
 import { drawCar } from './cars.js';
 import { drawEdge } from './edges.js';
+import { drawCrop } from './country.js';
 import { Words } from './words.js';
 import { drawRoads, drawBlock, drawPath, lawnTint, GrassMap, Contact } from './ground.js';
 import { Leaves, makeLeafMats, growTree, growBush, growForestCard, growTuft } from './leaves.js';
@@ -34,8 +35,8 @@ const CELL = 230;                                     // feet of street per cell
 const REACH = { high: [165, 480, 340], low: [80, 260, 190] };   // up close within, down the street within, shadows within
 const KEEP = 34;                                      // built cells held on to after he has moved away
 const PARTS = ['paint', 'leaves', 'net', 'contact'];
-const FAR_ITEMS = new Set(['shed', 'workshop', 'pool', 'car', 'boat', 'gazebo', 'container']), MID_SKIP = new Set(['table', 'ball', 'planter', 'birdbath', 'wheelbarrow', 'bike', 'lounger', 'bbq', 'chairs', 'ring', 'path', 'rainbarrel', 'woodpile']);
-const DARK = { container: [10, 4], dumpster: [2.2, 3.9], pallets: [2.1, 2.1], piperack: [1.9, 5.2], drums: [2, 2], shed: [5, 4], workshop: [8, 6], car: [3, 7.6], bins: [2, 1.2], boat: [2.5, 8], roundPool: [8, 8], doghouse: [1.5, 2] };
+const FAR_ITEMS = new Set(['shed', 'workshop', 'pool', 'car', 'boat', 'gazebo', 'container', 'trailer', 'rig', 'boxtruck', 'tanker', 'tank', 'silo', 'driveshed', 'heap']), MID_SKIP = new Set(['table', 'ball', 'planter', 'birdbath', 'wheelbarrow', 'bike', 'lounger', 'bbq', 'chairs', 'ring', 'path', 'rainbarrel', 'woodpile']);
+const DARK = { trailer: [4.2, 24], rig: [4.2, 33.5], boxtruck: [4.2, 13], tanker: [4.2, 22], flat: [4.2, 22], driveshed: [19, 27], tractor: [3.6, 7.4], loaderbig: [4.6, 10], bale: [2.2, 2.2], trough: [3.4, 1.2], container: [10, 4], dumpster: [2.2, 3.9], pallets: [2.1, 2.1], piperack: [1.9, 5.2], drums: [2, 2], shed: [5, 4], workshop: [8, 6], car: [3, 7.6], bins: [2, 1.2], boat: [2.5, 8], roundPool: [8, 8], doghouse: [1.5, 2] };
 
 /** Many copies of one plant in one draw. Refilled when the cells up close change. */
 class Plants {
@@ -86,7 +87,7 @@ export class World {
     this.cells = []; const grid = [];
     I.zs.slice(0, -1).forEach((z0, r) => I.xs.slice(0, -1).forEach((x0, c) => {
       const x1 = I.xs[c + 1], z1 = I.zs[r + 1], n = Math.max(2, Math.round((x1 - x0) / CELL)), g = (grid[r] ||= [])[c] = { n, at: [] };
-      for (let k = 0; k < n; k++) for (const h of [0, 1]) { const q = { x0: x0 + (x1 - x0) * k / n, x1: x0 + (x1 - x0) * (k + 1) / n, z0: h ? (z0 + z1) / 2 : z0, z1: h ? z1 : (z0 + z1) / 2, lots: [], cars: [], poles: [], trees: [], bushes: [], signs: [], made: [null, null, null], shown: -1 }; this.cells.push(q); g.at.push(q); }
+      for (let k = 0; k < n; k++) for (const h of [0, 1]) { const q = { x0: x0 + (x1 - x0) * k / n, x1: x0 + (x1 - x0) * (k + 1) / n, z0: h ? (z0 + z1) / 2 : z0, z1: h ? z1 : (z0 + z1) / 2, lots: [], cars: [], poles: [], trees: [], bushes: [], signs: [], plots: [], crops: [], made: [null, null, null], shown: -1 }; this.cells.push(q); g.at.push(q); }
     }));
     const find = (a, v) => { let i = 0; while (i < a.length - 2 && v >= a[i + 1]) i++; return i; };
     const cellAt = (x, z) => { const r = find(I.zs, z), c = find(I.xs, x), g = grid[r][c], k = Math.max(0, Math.min(g.n - 1, Math.floor((x - I.xs[c]) / (I.xs[c + 1] - I.xs[c]) * g.n))); return g.at[k * 2 + (z > (I.zs[r] + I.zs[r + 1]) / 2 ? 1 : 0)]; };
@@ -95,6 +96,8 @@ export class World {
     for (const c of S.cars) cellAt(c.u, c.v).cars.push(c);
     for (const p of S.poles) { p.x = p.u; p.z = p.v; p.y = 0; cellAt(p.u, p.v).poles.push(p); }
     for (const s of S.signs) cellAt(s.u, s.v).signs.push(s);
+    for (const q of S.plots) cellAt(q.x, q.z).plots.push(q);
+    for (const q of S.crops) { const nx = Math.max(1, Math.round((q.x1 - q.x0) / 110)), nz = Math.max(1, Math.round((q.z1 - q.z0) / 110)); for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const p = { kind: q.kind, x0: q.x0 + (q.x1 - q.x0) * i / nx, x1: q.x0 + (q.x1 - q.x0) * (i + 1) / nx, z0: q.z0 + (q.z1 - q.z0) * j / nz, z1: q.z0 + (q.z1 - q.z0) * (j + 1) / nz, edge: [!i, !j, i === nx - 1, j === nz - 1] }; cellAt((p.x0 + p.x1) / 2, (p.z0 + p.z1) / 2).crops.push(p); } }      // a field in pieces, each with the cell it stands in
     for (const t of S.bushes) if (reach(t.x, t.z)) cellAt(t.x, t.z).bushes.push(t);
     const out = [0, 1, 2, 3].map(() => ({ b: new Builder(), L: new Leaves() })); for (const o of out) o.b.warp = drape;
     const side = (x, z) => out[x < I.u0 - 30 ? 0 : x > I.u1 + 30 ? 1 : z < 0 ? 2 : 3], FR = stream(S.seed, 'far trees');
@@ -115,7 +118,7 @@ export class World {
     for (const o of out) { if (o.b.tris) add(o.b.mesh(M.paint), false, false); if (o.L.tris) { const m = new THREE.Mesh(o.L.geometry(true), M.leaf); m.matrixAutoUpdate = false; add(m, false, false); } }
 
     // ── Signs with writing, wires between the poles and down to each house ──
-    for (const l of S.lots) if (l.shop && l.house.sign) { const g = l.house.sign, [wx, wz] = lotToWorld(l, g.x, g.z); words.plate(wx, g.y, wz, g.w, g.h, l.rot, g.text, 'shop', false); }      // the name over the shop's doors
+    for (const l of S.lots) if (l.inner && l.house.sign) { const g = l.house.sign, [wx, wz] = lotToWorld(l, g.x, g.z); words.plate(wx, g.y, wz, g.w, g.h, l.rot, g.text, 'shop', false); }      // the name over the shop's doors, and over everybody else's in the industrial area
     for (const s of S.signs) { s.words = words.q.length; if (s.kind === 'name') { words.plate(s.u, 9.75, s.v, 6, 0.85, 0, s.names[0], 'green'); words.plate(s.u, 8.8, s.v, 6, 0.85, Math.PI / 2, s.names[1], 'green'); } else if (s.kind === 'stop') words.plate(s.u + Math.sin(s.rot) * 0.11, 8, s.v + Math.cos(s.rot) * 0.11, 2.0, 0.95, s.rot, 'STOP', 'red', false); s.words = [s.words, words.q.length]; }
     this.words = add(words.mesh(), false); this.own.push(words.mat, words.tex);
     { const p = [], sag = (a, b, s) => { const n = 9; for (let i = 0; i < n; i++) for (const t of [i / n, (i + 1) / n]) p.push(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - 4 * s * t * (1 - t), a[2] + (b[2] - a[2]) * t); };
@@ -159,6 +162,8 @@ export class World {
       if (lod > 1) for (const f of lot.fences || []) if (f.kind === 'wood' || f.kind === 'hedge') { const w = f.kind === 'hedge' ? 1.3 : 0.2; contact.box(to, Math.min(f.a[0], f.b[0]) - w, Math.max(f.a[0], f.b[0]) + w, Math.min(f.a[1], f.b[1]) - w, Math.max(f.a[1], f.b[1]) + w, 1.6, 0.4); }
       if (lot === S.customer) for (const s of S.stakes) { const [x, z] = to(s.x, s.z); b.box(x - 0.09, 0, z - 0.09, x + 0.09, 2.6, z + 0.09, C('#c9a673')); for (const d of [1, -1]) b.out([[x + 0.09, 2.5, z + d * 0.01], [x + 1.1, 2.2, z + d * 0.01], [x + 0.09, 1.9, z + d * 0.01]], [0, 0, d], C('#ff5a1f')); }
     }
+    for (const q of c.plots) { b.push(q.x, 0, q.z, 0); if (lod) for (const it of q.items) { drawItem(ctx, it); const r = DARK[it.t]; if (r) contact.disc(q.x + it.x, q.z + it.z, 2, 4.2, 0.42); } for (const f of q.fences) drawFence(ctx, f, lod, stream(7, `plot/${q.x}`)); b.pop(); } if (lod && c.plots.length) yield;
+    for (const q of c.crops) { drawCrop(ctx, S, q); if (lod) yield; }
     for (const k of c.cars) { const at = mark(); b.push(k.u, -0.45, k.v, k.rot); drawCar(b, k.kind, k.col, lod); b.pop(); if (lod) { yield; const to = (x, z) => [k.u + z, k.v + x]; contact.box(to, -2.9, 2.9, -7.4, 7.4, 1.6, 0.62, -0.36); contact.fill(to, -2.9, 2.9, -7.4, 7.4, 0.62, -0.36); part(k, at); } }
     for (const p of c.poles) drawPole(b, p, p.v > 0 ? Math.PI / 2 : -Math.PI / 2, lod);
     if (lod) for (const s of c.signs) { const at = mark(); drawSign(b, s, s.u, 0, s.v); part(s, at); }
@@ -232,7 +237,7 @@ export class World {
 
   /** Beyond the town: fields, bush lots, hills. */
   country(S, M, add) {
-    const { land } = S, I = S.inner, K = S.crosses, V = S.streets, u0 = K[0] - 15.2, u1 = K[K.length - 1] + 15.2, v0 = V[0] - 15.2, v1 = V[V.length - 1] + 15.2, cu = (u0 + u1) / 2, W = u1 - u0, H = v1 - v0;
+    const { land } = S, I = S.inner, K = S.crosses, V = S.streets, T = S.town, u0 = I.u0 - 243, u1 = K[K.length - 1] + 15.2, v0 = V[0] - 15.2, v1 = V[V.length - 1] + 15.2, cu = (u0 + u1) / 2, W = u1 - u0, H = v1 - v0;
     /** A spot t (0..1) of the way round the far blocks and d feet out from them. */
     const round = (t, d) => { let q = t * 2 * (W + H), u, v; if (q < H) { u = u1; v = v0 + q; } else if ((q -= H) < W) { u = u1 - q; v = v1; } else if ((q -= W) < H) { u = u0; v = v1 - q; } else { u = u0 + q - H; v = v0; } const l = Math.hypot((u - cu) / W, v / H) || 1, dx = (u - cu) / W / l, dz = v / H / l, z = v + land.bend(u); return [u + dx * d, z + dz * d]; };
     const b = new Builder(), N = land.noise, rings = 44, seg = 168, pts = [];
@@ -244,13 +249,13 @@ export class World {
     const idx = pts.map((row) => row.map((p) => b.vert(p, normal(p[0], p[2]), color(p[0], p[2]), 0, 0, SKIN.field)));
     for (let i = 0; i < rings; i++) for (let k = 0; k < seg; k++) { const a = idx[i][k], c = idx[i + 1][k], d = idx[i + 1][k + 1], e = idx[i][k + 1]; b.i.push(a, e, d, a, d, c); }
     // The four corners between the far blocks.
-    const corners = [[u0, I.u0 - 389], [I.u1 + 389, u1]].flatMap(([a, c]) => [[v0, I.v0 - 15], [I.v1 + 15, v1]].map(([d, e]) => [a, c, d, e]));
-    for (const [a, c, d, e] of corners) { const n = 6, g = []; for (let i = 0; i <= n; i++) { g.push([]); for (let k = 0; k <= n; k++) { const x = a + (c - a) * i / n, z = d + (e - d) * k / n + land.bend(x); g[i].push(b.vert([x, land.height(x, z) - 0.06, z], normal(x, z), color(x, z), 0, 0, SKIN.field)); } } for (let i = 0; i < n; i++) for (let k = 0; k < n; k++) b.i.push(g[i][k], g[i][k + 1], g[i + 1][k + 1], g[i][k], g[i + 1][k + 1], g[i + 1][k]); }
+    const corners = [[I.u0 - 16, T.u0 - 15, 245], [I.u1 + 389, u1, 15]].flatMap(([a, c, g]) => [[v0, I.v0 - g], [I.v1 + g, v1]].map(([d, e]) => [a, c, d, e]));      // north and south of the farms, past what closes those sides, it is all country too
+    for (const [a, c, d, e] of corners) { const n = Math.max(6, Math.round((c - a) / 90)), nk = 6, g = []; for (let i = 0; i <= n; i++) { g.push([]); for (let k = 0; k <= nk; k++) { const x = a + (c - a) * i / n, z = d + (e - d) * k / nk + land.bend(x); g[i].push(b.vert([x, land.height(x, z) - 0.06, z], normal(x, z), color(x, z), 0, 0, SKIN.field)); } } for (let i = 0; i < n; i++) for (let k = 0; k < nk; k++) b.i.push(g[i][k], g[i][k + 1], g[i + 1][k + 1], g[i][k], g[i + 1][k + 1], g[i + 1][k]); }
     const gm = b.mesh(M.paint); gm.frustumCulled = false; add(gm, false, false);
     // Bush lots and tree lines. Thick along the edge of town, then wherever the land is wooded.
     const R = stream(S.seed, 'forest'), fir = [], leafy = [];
     const plant = (x, z, far) => { const f = R.chance(0.28), s = R.range(0.8, 1.35) * (1 + smooth(1400, 4600, far) * 1.3); (f ? fir : leafy).push({ x, z, s, rot: R.range(0, 6.28), tint: R.pick(f ? S.season.conifer : S.season.leaf) }); };
-    for (const [a, c, d, e] of corners) for (let k = 0; k < 110; k++) { const x = R.range(a + 24, c - 24), v = R.range(d + 24, e - 30); if (!S.marks.some((m) => Math.hypot(m.u - x, m.v - v) < 75)) plant(x, v + land.bend(x), 0); }
+    for (const [a, c, d, e] of corners) for (let k = 0, n = c - a > 1200 ? 330 : 110; k < n; k++) { const x = R.range(a + 24, c - 24), v = R.range(d + 24, e - 30); if (!S.marks.some((m) => Math.hypot(m.u - x, m.v - v) < 75)) plant(x, v + land.bend(x), 0); }
     for (let i = 0; i < 40000 && fir.length + leafy.length < 7000; i++) {
       const d = 14 + 5200 * Math.pow(R.next(), 1.6), [x, z] = round(R.next(), d);
       const w = N.fbm(x / 1100 + 5, z / 1100, 3), edge = d < 170 ? 0.8 : 0, row = Math.min(Math.abs(((x / 520) % 1 + 1) % 1 - 0.5), Math.abs(((z / 430) % 1 + 1) % 1 - 0.5)) > 0.47 ? 0.75 : 0;

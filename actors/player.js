@@ -5,13 +5,14 @@
 //   me.draw(dt, alpha)                     once per drawn frame (it draws the machines too)
 // me.state is the agreed player: { x, z, heading, speed, mode, pose, carry, path, facing }, plus
 //   near: 'truck' | 'auger' | null   what E would get into      busy: getting in or out      slow: 0..1, a pass can hold him back
-//   along: ft along the path.
+//   along: ft along the path.      bar: the wheelbarrow in his hands (actors/handles.js): then the wheel is what he turns round, and it has weight
 // path = { ax, az, bx, bz, side, max, auto }: side is feet to the right of a to b. forward/back moves along it, up to max.
 //   auto: he walks it by himself. facing: -1 makes him face the other way.
 // A pass may set state.mode itself; he hops on or off to match.
 import { emit } from '../shared/bus.js';
 import { E as EP, mine as myE } from '../shared/press.js';
 import { stool } from './poses.js';
+import { wheeled, push, lean, barOf } from './handles.js';
 
 const { sin, cos, abs, min, max, hypot, PI, exp } = Math;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, near = (v, to, s) => v < to ? min(to, v + s) : max(to, v - s), lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => Math.atan2(sin(a), cos(a)), smooth = (t) => t * t * (3 - 2 * t);
@@ -40,6 +41,13 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
     let nx = st.x + st.vx * dt, nz = st.z + st.vz * dt;
     if (world) { const r = world.slide(nx, nz, BODY); if (r.hit) { nx = r.x; nz = r.z; const into = st.vx * r.nx + st.vz * r.nz; if (into < 0) { st.vx -= into * r.nx; st.vz -= into * r.nz; } } }
     st.x = nx; st.z = nz; st.speed = hypot(st.x - prev.x, st.z - prev.z) / dt;
+  }
+  /** With a wheelbarrow in his hands (actors/handles.js). The same keys, the same way round as walking. The one in the yard leans in mayhem/barrow.js, the tool here. */
+  let clock = 0;
+  function wheel(dt, input, yaw, kind) {
+    const s = sin(yaw), c = cos(yaw), dx = -s * input.my + c * input.mx, dz = -c * input.my - s * input.mx, m = max(1, hypot(dx, dz)), was = st.heading, b = push(st, kind, { dx: dx / m, dz: dz / m, top: min((input.run ? RUN : WALK) * (LOAD[kind] ?? 1) * st.slow, st.top || 99) }, dt, world); spinV = 0; clock += dt;
+    if (kind === 'mixbarrow') { lean(b, { sp: max(0, b.v), turn: wrap(st.heading - was) / dt, wet: 0.6, level: 0.6, time: clock }, dt); b.tilt = clamp(b.tilt, -0.42, 0.42); st.steer = clamp(b.tilt / 0.65, -1, 1); }      // the mix in it is dry: it leans and wobbles, but it stays on its wheel
+    if (b.hit > 4) emit('clang', { what: 'barrow', x: st.x - sin(st.heading) * b.L, y: 1.2, z: st.z - cos(st.heading) * b.L, q: clamp(b.hit / 28, 0.12, 0.5) });
   }
   function follow(dt, input) {                                                  // beside the line
     const p = st.path, L = hypot(p.bx - p.ax, p.bz - p.az) || 1, ux = (p.bx - p.ax) / L, uz = (p.bz - p.az) / L, rx = -uz, rz = ux, want = (p.auto ? 1 : input.my > 0 ? input.my : input.my * 0.6) * p.max * st.slow;
@@ -70,7 +78,7 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
       if (hop.t >= T) { if (hop.dir < 0) { on = null; } else emit(hop.m.kind === 'truck' ? 'door' : 'step', { surface: 'concrete', x: hop.d.x, y: 3, z: hop.d.z, open: false, q: 0.7 }); hop.m.door(hop.d.side, false); hop = null; st.busy = false; }
     } else if (on) { if (input.use.pressed && !st.path && abs(on.state.speed) < 14) { if (on.bit?.depth > 0) later = 1.5; else if (abs(on.state.speed) < 2) getOut(); else leaving = true; } else if (later > 0) { later -= dt; if (!st.path && !(on.bit?.depth > 0)) { later = 0; getOut(); } } if (on) drive = input; }
     else {
-      if (st.path) follow(dt, input); else walk(dt, input, yaw);
+      const cart = st.path ? null : wheeled(st); if (!cart && st.bar) st.bar.on = null; if (st.path) follow(dt, input); else if (cart) wheel(dt, input, yaw, cart); else walk(dt, input, yaw);      // a piece of work that moves him comes first
       const n = st.path ? null : nearest(); st.near = n ? n.m.kind : null; if (n && input.use.pressed) { const c = EP.on ? doors().find((q) => myE('in:' + q.m.kind)) : n; if (c) getIn(c.m, c.d); }
       if (st.pose === 'drive' || st.pose === 'operate') st.pose = 'idle';           // off the machine any way at all (E, hopped, knocked, walked out): never seated on foot
       if (AUTO.has(st.pose) || (st.pose === 'barrow' && !st.carry)) st.pose = st.carry ? 'carry' : st.prop && CARRIED[st.prop] ? CARRIED[st.prop] : st.speed > 11 ? 'run' : st.speed > 0.6 ? 'walk' : 'idle';
@@ -100,6 +108,6 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
     const px = lerp(prev.x, st.x, a), pz = lerp(prev.z, st.z, a), gy = world?.y ? world.y(px, pz) : 0; lift += (gy - lift) * min(1, dt * 14); P.set(px, lift + (st.fly || 0) + stool(st.pose), pz); O.rotation.set(st.tip || 0, prev.heading + wrap(st.heading - prev.heading) * a, 0);
     person.update(dt, { pose: st.pose || 'idle', carry: st.carry || st.prop, speed: st.speed, steer: st.steer || 0, gas: st.gas || 0 });
   }
-  return { state: st, step, draw, person, machines, doors, /** Out of the seat, now. */ eject() { if (on) getOut(true); later = 0; leaving = false; }, get on() { return on; }, get hopping() { return !!hop; },
+  return { state: st, step, draw, person, machines, doors, /** Up onto this machine by this door, now (play/grabs.js). */ getOn(m, d) { if (on || hop || st.busy || st.path || m.taken) return false; getIn(m, d); return true; }, /** Out of the seat, now. */ eject() { if (on) getOut(true); later = 0; leaving = false; }, get on() { return on; }, get hopping() { return !!hop; },
     jump(nx, nz, h = st.heading) { st.x = prev.x = nx; st.z = prev.z = nz; st.heading = prev.heading = h; st.vx = st.vz = st.speed = 0; person.jump(nx, nz, h); } };
 }

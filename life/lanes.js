@@ -43,7 +43,8 @@ export function makeNet(T, R, seen = null) {
   /** The lane going this way past x = u on the main street. */
   const mainLane = (u, dir) => L.find((l) => flat(l) && N.nodes[l.from].z === 0 && Math.sign(-Math.sin(l.heading)) === dir && Math.min(l.x0, l.x1) - 23 <= u && Math.max(l.x0, l.x1) + 23 >= u);
   /** The whole main street from its far end, going this way. */
-  const fromEnd = (dir) => { let l = L.find((q) => isMain(q) && Math.sign(-Math.sin(q.heading)) === dir); for (let b; l && (b = back(l).find((q) => straight(q, l)));) l = b; return l; };
+  const fromEnd = (dir, P = null) => { let l = L.find((q) => isMain(q) && Math.sign(-Math.sin(q.heading)) === dir); for (let b; l && (b = back(l).find((q) => straight(q, l)));) l = b;
+    if (P) for (let b; l && (b = next(l).find((q) => straight(l, q))) && Math.hypot(b.x0 - P.x, b.z0 - P.z) > 1320 && (P.x - b.x0) * dir > 0;) l = b; return l; };      // a long way out: start him where nobody can see it yet, not a mile back
   const isMain = (l) => flat(l) && N.nodes[l.from].z === 0;
 
   // ── Out of sight ──

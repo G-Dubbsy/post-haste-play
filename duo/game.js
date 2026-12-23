@@ -70,7 +70,7 @@ export function makeDuo(role) {
     const st = P.me.state, B = P.build, tr = {}, meta = {}, o = { meta, track(k, a) { if (all || !same(sent[k], a)) tr[k] = sent[k] = a; } }, w = B.working ? 1 : 0, long = !w && you?.pipe && st.carry;
     meta.me = { m: st.mode, p: st.pose || 'idle', c: st.carry || '', t: st.prop || '', n: P.haul?.load?.arm?.n, w, l: long ? 1 : 0, d: round(B.money), b: round(B.best), h: B.hits || 0, q: round((B.sumQ || 0) * 100) / 100, u: stat.pulls, v: stat.holes, x: [round(B.cost || 0), B.bads || 0, B.awfuls || 0] }; o.track(`p${me0}`, [...sayBody(st), boss ? round((you?.y || 0) * 100) / 100 : 0, round((st.fly || 0) * 100) / 100, round((st.tip || 0) * 100) / 100, round((st.gas || 0) * 100) / 100]); if (long) o.track(`l${me0}`, sayPipe(you.pipe));
     for (const m of P.machines) if (boss ? D.body.machine !== m : P.me.on === m) o.track(`m${m.kind[0]}`, sayMachine(m));
-    if (boss) { meta.own = Object.fromEntries(P.machines.map((m) => [m.kind, P.me.on === m ? 'h' : D.body.machine === m ? 'g' : ''])); meta.gr = grab; meta.lo = held || ''; meta.ck = Math.floor(secs); if (P.haul) Object.assign(meta, P.haul.pack()); if (B.kit) Object.assign(meta, B.kit.pack()); teller?.(o, all || tick % 2 === 0); } else meta.g = D.ack;
+    if (boss) { meta.own = Object.fromEntries(P.machines.map((m) => [m.kind, P.me.on === m ? 'h' : D.body.machine === m ? 'g' : ''])); meta.gr = grab; meta.lo = held || ''; meta.ck = Math.floor(secs); if (P.haul) Object.assign(meta, P.haul.pack()); if (B.kit) Object.assign(meta, B.kit.pack()); if (P.wrap?.own) Object.assign(meta, P.wrap.pack()); teller?.(o, all || tick % 2 === 0); } else meta.g = D.ack;
     if (all) known = {}; const m = { t: 's', T: T() }, d = diff(known, meta), f = all ? D.sync.all() : D.sync.take(), k = JSON.stringify(B.wire); if (Object.keys(tr).length) m.m = tr; if (d) m.d = d; if (f) m.f = f; const ot = D.tsync && (all ? D.tsync.all() : D.tsync.take()); if (ot) m.o = ot; if (told.length) m.e = told.splice(0); if (k !== lastK || all) { lastK = k; m.k = B.wire; } send(m); tick++;
   }
   /** Somebody has just come in: tell them everything. */
@@ -88,6 +88,7 @@ export function makeDuo(role) {
   }
   function apply(m) {
     if (m.t === 'do' && m.w === 'tool') { if (boss) P.build.kit?.remote(m.v); return; }      // the big tools (play/tools.js)
+    if (m.t === 'do' && m.w === 'hose') { if (boss) P.wrap?.apply(m.v, 1); return; }      // the number of who asks: the host is 0 (play/hoselay.js)
     if (m.t === 'do' && m.w === 'haul') { if (boss) P.haul?.remote(m.v); return; }
     if (m.t === 'do') { if (boss && rec && mh.act) { D.body.state.carry = held; mh.act(rec, m.w, m.v); held = D.body.state.carry; } return; }
     if (m.t === 'end') { D.sync.put(m.f); ended = m.r; secs = m.r.secs; P.build.finish(); P.yard.getOut?.(); return; }
@@ -122,7 +123,7 @@ export function makeDuo(role) {
     const B = makeWork({ fence, hand, auger, pal, boss, shout: emit, free }); D.sync = makeFenceSync(fence, { boss }); D.tsync = makeTearSync(fence, { boss }); B.settle = () => { D.sync.settle(); D.tsync?.settle(); }; B.ctx.who = boss ? 0 : 1; return B;
   };
   /** Everybody else in the yard, as a list: { n, name, state, machine }. One today. Newer code goes through this and never asks for "the" friend. */
-  Object.defineProperty(D, 'mates', { get: () => (pal.on && D.body ? [{ n: 0, name: pal.name, state: D.body.state, machine: D.body.machine }] : []) });
+  Object.defineProperty(D, 'mates', { get: () => (pal.on && D.body ? [{ n: 0, name: pal.name, state: D.body.state, machine: D.body.machine, person: D.body.person }] : []) });
   /** play/yard.js, for two: same names, other rules. */
   D.yard = (G, { solid, parking }) => {
     const { build, fence } = G; let last = null, lone = 0; const duo = {

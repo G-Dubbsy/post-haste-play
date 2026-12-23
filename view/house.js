@@ -1,5 +1,7 @@
 // view/house.js — draws one house record. lod 2 = up close, 1 = next street, 0 = far.
 import { C, SKIN } from './builder.js';
+import { drawPlant } from './works.js';
+import { barn } from './field.js';
 
 const skinOf = (s) => [C(s[1]), SKIN[s[0]] ?? 0];
 
@@ -26,6 +28,7 @@ function hip(b, W, D, pitch, roof, trim, lod) {
 }
 
 export function drawHouse(b, H, lod) {
+  if (H.layout === 'unit') return drawPlant(b, H, lod); if (H.layout === 'barn') return barn(b, H, lod);
   const trim = C(H.trim), roof = C(H.roofCol), wall = skinOf(H.sid);
   for (const v of H.vols) {
     const w = v.x1 - v.x0, d = v.z1 - v.z0, cx = (v.x0 + v.x1) / 2, cz = (v.z0 + v.z1) / 2, sk = skinOf(v.skin), top = v.y + v.h;

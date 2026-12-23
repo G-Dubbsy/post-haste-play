@@ -30,7 +30,7 @@ export function makeTeller({ mh, crew, life, pal, me }) {
     out.meta.who = {}; const at = new Map((mh.people || []).map((p) => [p.id, p])); man(out, 'h', at.get('you'), me.state); if (at.get('pal')) man(out, 'g', at.get('pal'), at.get('pal').st); crew.forEach((c, i) => man(out, `c${i + 1}`, at.get(`crew${i + 1}`), c.state));
     const T = out.meta.it = {}; for (const t of mh.things.values()) {
       const D = t.data, o = T[t.id] = { k: t.kind }; if (D.owner) o.o = name(D.owner); if (D.tall) o.l = r2(D.tall); if (D.piece !== undefined) o.i = D.piece; if (t.kind === 'roll') { o.r = r1(D.left ?? 50); if (D.loose) o.go = 1; if (D.trail?.length) { o.w = {}; D.trail.forEach((a, i) => { o.w[i] = a.q ||= a.map(r2); }); } }
-      if (t.kind === 'barrow') { o.cf = r2(D.fill ?? 1); o.cs = r2(D.set ?? 0); o.ct = r2(D.tilt || 0); if (D.pusher) o.pu = name(D.pusher.id); }
+      if (t.kind === 'barrow') { o.cf = r2(D.fill ?? 1); o.cs = r2(D.set ?? 0); o.ct = r2(D.tilt || 0); if (D.out) o.co = 1; if (D.pusher) o.pu = name(D.pusher.id); }
       out.track(`t${t.id}`, [r2(t.cur[0]), r2(t.cur[1]), r2(t.cur[2]), r3(t.cur[3]), r3(t.cur[4]), r3(t.cur[5]), r3(t.cur[6])]);
     }
     life.crash?.say(out); if (slowly) tellFolk(out, life.state, [me.state, pal.state], life.knocks?.tab);
@@ -60,7 +60,7 @@ export function makeMirror({ track, now, ask, time, crew, y }) {
       if (!t) { t = { id, kind: o.k, K: KINDS[o.k], cur: a.slice(0, 7), prev: a.slice(0, 7), vel: [0, 0, 0], awake: true, age: 0, cool: 0, bang: 0, home: [a[0], a[2]], still: 0, data: { owner: rename(N, o.o), tall: o.l, piece: o.i, trail: [], left: 50 } }; things.set(id, t); }
       const c = t.prev; t.prev = t.cur; t.cur = c; let d = 0; for (let i = 0; i < 7; i++) { c[i] = a[i]; d += Math.abs(c[i] - t.prev[i]); } t.age += dt; for (let i = 0; i < 3; i++) t.vel[i] = (c[i] - t.prev[i]) / dt; t.still = d > 1e-5 ? 0 : t.still + 1; t.awake = t.still < 3;
       if (o.k === 'roll') { t.data.left = o.r; t.data.r = rollRadius(o.r); t.data.loose = !!o.go; for (const i in o.w || {}) t.data.trail[i] ||= o.w[i]; }
-      if (o.k === 'barrow') { t.data.fill = o.cf ?? 1; t.data.set = o.cs ?? 0; t.data.tilt = o.ct || 0; t.data.pusher = o.pu ? rename(N, o.pu) : null; }
+      if (o.k === 'barrow') { t.data.fill = o.cf ?? 1; t.data.set = o.cs ?? 0; t.data.tilt = o.ct || 0; t.data.out = !!o.co; t.data.pusher = o.pu ? rename(N, o.pu) : null; }
     }
     splats.length = 0; for (const k in now.sp || {}) { const a = now.sp[k]; splats.push({ id: Number(k), x: a[0], z: a[1], r: a[2], wet: a[3] }); }
     pairs.length = 0; for (const k in now.c2 || {}) { const a = now.c2[k]; pairs.push({ id: Number(k), kind: a[0], a: rename(N, a[1]), b: a[2] ? rename(N, a[2]) : null, x: a[3], y: a[4], z: a[5], heading: a[6], tilt: a[7], left: a[8] }); }

@@ -2,6 +2,9 @@
 import { C, SKIN } from './builder.js';
 import { drawCar } from './cars.js';
 import { into } from '../shared/kit.js';
+import { WORKS } from './works.js';
+import { FARM } from './country.js';
+import { FIELD } from './field.js';
 
 const WHITE = '#f3f0e8', TAU = Math.PI * 2;
 const GUV = { uv: [[0, 0], [1, 0], [1, 1], [0, 1]] };
@@ -214,7 +217,7 @@ const KIT = {
   pallets: (b, it) => into(b, ['concrete-pallet', 'fence-boards', 'temp-panels', 'concrete-pallet'][Math.floor(it.r * 4) % 4], { s: it.r > 0.5 && it.r < 0.75 ? 0.6 : 1 }),
 };
 export function drawItem(ctx, it) {
-  const f = DRAW[it.t]; if (!f) return;
+  const f = DRAW[it.t] || WORKS[it.t] || FARM[it.t] || FIELD[it.t]; if (!f) return;
   if (ctx.lod === 2 && !it.lite && KIT[it.t]) { ctx.b.push(it.x, it.y || 0, it.z, it.rot || 0); const ok = KIT[it.t](ctx.b, it); ctx.b.pop(); if (ok) return; }
   ctx.b.push(it.x, it.y || 0, it.z, it.rot || 0); f(ctx.b, it, ctx); ctx.b.pop();
 }

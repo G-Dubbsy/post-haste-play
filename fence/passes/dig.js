@@ -8,8 +8,9 @@
 // ALT over a bad hole fills it in, and you can dig it again.
 import { clamp, lerp, near, ramp, wob, lane } from './common.js';
 import { setLeanRight, missOf, nearestMark, refit } from '../model.js';
-import { fallBands, note, row, zone } from '../grade.js';
+import { GRADES, fallBands, note, row, zone } from '../grade.js';
 import { inWay, IN_WAY_SAY } from '../old.js';
+import { LEAN } from '../look.js';
 
 export const CATCH = 2, BAD = 0.9;
 const { hypot, abs, min, max, sin, cos } = Math;
@@ -21,8 +22,8 @@ export const inches = (d) => (d < 1.5 ? `${Math.max(1, Math.round(d * 12))} in.`
 /** What the driver has to do: fwd and right are how far the mark is ahead of the bit and to its right. */
 export const wayTo = (a, r) => (hypot(a, r) < 0.17 ? 'Right on it' : abs(r) > abs(a) ? `${r > 0 ? 'Right' : 'Left'} ${inches(abs(r))}` : `${a > 0 ? 'Forward' : 'Back'} ${inches(abs(a))}`);
 
-/** The live scale (fence/grade.js): degrees off plumb, how hard the bit is working, feet off the paint. */
-const PLUMB = fallBands(0.7, 6.3), LOAD = [0.5, 0.62, 0.75, 0.9], SPOT = fallBands(0.25, 1.45);
+/** The live scale (fence/grade.js): how hard the bit is working, feet off the paint. */
+const LOAD = [0.5, 0.62, 0.75, 0.9], SPOT = fallBands(0.25, 1.45);
 
 /** any: any mark on the fence, nearest first, whichever side it is on. any() gives the posts whose marks may be dug now (the old fence is out of there). */
 export function makeDig(ctx, side, rev = false, { any = null } = {}) {
@@ -59,14 +60,15 @@ export function makeDig(ctx, side, rev = false, { any = null } = {}) {
     P.target = f.spec.depth[P.post?.terminal ? 'term' : 'line']; P.leanV = g.tilt * 3; P.load = 0.1; P.stall = 0; P.band = null; P.t = 0; told = -9; off = dirt = 0; P.phase = 'drill'; ctx.emit('step', { surface: 'dirt', x: hx, y: 0, z: hz });
   };
   const lift = () => { P.phase = 'lift'; liftT = 0.42; armed = false; P.progress = 1 - left() / count; };
-  /** What the hole is worth: how plumb it went down, how near the paint, how smoothly. The live word and the pay both come from here. */
-  const worth = (deep = 1) => clamp((0.5 * (1 - ramp(abs(meanLean), 0.7, 7)) + 0.3 * (1 - ramp(P.spot, 0.25, 1.7)) + 0.2 * (1 - min(1, P.bites * 0.2))) * lerp(0.5, 1, deep));
+  /** What the hole is worth. The average lean of the whole hole gives the grade, by the very limits the upright line changes colour at (LEAN): white PERFECT, green GOOD, yellow OKAY, orange BAD, red REALLY BAD.
+   *  Off the paint and every time the bit grabbed only take away from that, and so does a hole that is too shallow. The live word and the pay both come from here. */
+  const worth = (deep = 1) => clamp((GRADES[zone(meanLean, LEAN)].q - 0.3 * ramp(P.spot, 0.25, 1.7) - 0.2 * min(1, P.bites * 0.2)) * lerp(0.5, 1, deep));
   const finish = () => {
     const p = P.post, h = hole, deep = ramp(P.depth / P.target, 0.6, 0.97); h.depth = P.depth; h.wide = clamp(wide, 0, 1); h.pile = P.depth * (1 + wide); h.open = true;
     if (!p) { ctx.emit('hole', { x: hx, y: 0, z: hz, q: 0.1, soil: g.soil, stray: 1 }); ctx.miss(0.35, 'wrong spot'); ctx.emit('digNote', { text: 'Nobody asked for a hole there' }); return lift(); }
     setLeanRight(p, meanLean, ux, uz); h.lean = p.lean; h.leanDir = p.leanDir;        // the crooked hole: the post starts out leaning this way
     p.depth = P.depth; p.off = 0; p.state = 'hole'; p.x = Math.round(hx * 1000) / 1000; p.z = Math.round(hz * 1000) / 1000; for (const r of f.runs) if (r.posts.includes(p.id)) refit(f, r);
-    const q = worth(deep); note(deep < 0.9 ? 'too shallow' : abs(meanLean) > 1.9 ? 'crooked' : P.spot > 0.65 ? 'off the paint' : P.bites > 1 ? 'the bit grabbed' : ''); p.digQ = h.q = q; p.q = q;
+    const q = worth(deep); note(deep < 0.9 ? 'too shallow' : abs(meanLean) > LEAN[1] ? 'crooked' : P.spot > 0.65 ? 'off the paint' : P.bites > 1 ? 'the bit grabbed' : ''); p.digQ = h.q = q; p.q = q;
     ctx.emit('hole', { x: hx, y: 0, z: hz, q, soil: g.soil, terminal: p.terminal }); ctx.hit(q, p.filled ? 6 : p.terminal ? 30 : 20, { x: hx, y: 2.2, z: hz }); lift();
   };
   /** Leave it half dug. */
@@ -151,7 +153,7 @@ export function makeDig(ctx, side, rev = false, { any = null } = {}) {
   };
   P.guide = () => {
     if (P.phase === 'drill' && f.snag) return { x: hx, z: hz, label: '', key: ['Space', `tap to tear the ${f.snag.what} off the bit (${f.snag.taps})`], lean: 0, load: 0, on: true };
-    if (P.phase === 'drill') return { x: hx, z: hz, label: P.load > 0.62 ? 'Let off!' : abs(P.lean) > 2.6 ? (P.lean > 0 ? 'Steer left' : 'Steer right') : 'Hold', lean: P.lean, load: P.load, on: true, live: [row('Plumb', P.lean, PLUMB), row('Bit load', P.load, LOAD, { one: true })], sofar: P.depth > P.target * 0.3 ? worth() : null };      // nothing to say about a hole that is hardly begun
+    if (P.phase === 'drill') return { x: hx, z: hz, label: P.load > 0.62 ? 'Let off!' : abs(P.lean) > LEAN[2] ? (P.lean > 0 ? 'Steer left' : 'Steer right') : 'Hold', lean: P.lean, load: P.load, on: true, plumb: zone(P.lean, LEAN), live: [row('Bit load', P.load, LOAD, { one: true })], sofar: P.depth > P.target * 0.3 && abs(P.lean) <= LEAN[2] ? worth() : null };      // no bar for the lean: the upright line has the colour of it (fence/look.js, LOOK.lean). Nothing to say about a hole that is hardly begun, or while it leans badly
     if (P.phase === 'fill') return { x: hx, z: hz, label: 'Filling it in' };
     const p = P.post, help = helping(), u = P.over, o = u && (u.hole.part || !u.post || P.check || missOf(u.post).d > 0.5 || u.post.lean > 4 || u.hole.q < 0.5) ? u : null, n = P.check ? badOnes().length : 0;
     const label = o || !p ? '' : P.near > 7 ? 'Drive to any paint mark' : help ? wayTo(P.fwd, P.right) : '';

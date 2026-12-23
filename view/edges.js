@@ -5,6 +5,7 @@ import { C, SKIN } from './builder.js';
 import { drawClosure } from './fences.js';
 import { stream } from '../gen/rand.js';
 import { DIM } from '../gen/street.js';
+import { shoulder } from './country.js';
 
 const RD = -0.45, CONC = '#b9b4aa', GALV = '#a3abae', STEEL = '#5d6a66', FAR = DIM.gap - 15, HW = 20;
 
@@ -20,12 +21,14 @@ const across = (b, x0, x1, pts, col, skin) => { for (let i = 0; i < pts.length -
 function ground(b, e, lawn) {
   const c = C(CONC), K = SKIN.concrete, r = DIM.road, [v0, v1] = e.verge, [c0, c1] = e.curb, we = e.side === 'W' || e.side === 'E';
   for (const [a, d] of [[v0, -r], [r, v1]]) grass(b, a, r + 0.6, d, DIM.bar, lawn);
-  for (const [a, d] of [[c0, -r], [r, c1]]) {
+  // along the country there is no curb and no walk, only the shoulder and the bank: all of the west side, and as far as the others run on past the town
+  for (const [a, d] of e.country ? [[v0, -r], [r, v1]] : we ? [] : [[v0, c0], [c1, v1]]) if (d - a > 1) shoulder(b, true, a, d, 0, 1, lawn);
+  if (!e.country) for (const [a, d] of [[c0, -r], [r, c1]]) {
     b.flat(a, r, d, r + 0.6, 0.02, c, K); b.flat(a, r - 1.3, d, r, RD + 0.03, c, K); b.out([[a, RD, r], [d, RD, r], [d, 0.02, r], [a, 0.02, r]], [0, 0, -1], c, K); const w = we ? 11 : 6; b.flat(a < -r ? a - w : a, DIM.walk0, d > r ? d + w : d, DIM.walk1, 0.05, c, K);   // round the corner, to the other street's walk
   }
   b.flat(-r - 0.2, r, r + 0.2, 60, RD, C('#706f70'), SKIN.asphalt);
   for (const s of [-1, 1]) { b.out([[s * r, RD, r], [s * r, RD, 60], [s * r, 0.02, 60], [s * r, 0.02, r]], [-s, 0, 0], c, K); b.flat(Math.min(s * r, s * (r + 0.6)), r, Math.max(s * r, s * (r + 0.6)), 60, 0.03, c, K); grass(b, Math.min(s * r, s * HW), 42, Math.max(s * r, s * HW), 60, lawn, 0.01); }
-  if (we) { for (const s of [-1, 1]) { const p = (a, d, z0, z1) => grass(b, Math.min(s * a, s * d), z0, Math.max(s * a, s * d), z1, lawn); p(c1, e.run[1], r, r + 0.6); p(v1, e.run[1], r, DIM.bar); p(559, e.run[1], FAR, 390); } }
+  if (we) { for (const s of [-1, 1]) { const p = (a, d, z0, z1) => grass(b, Math.min(s * a, s * d), z0, Math.max(s * a, s * d), z1, lawn); p(c1, e.run[1], r, r + 0.6); p(v1, e.run[1], r, DIM.bar); if (!e.country) p(559, e.run[1], FAR, 390); } }
 }
 
 // ── Small parts ──

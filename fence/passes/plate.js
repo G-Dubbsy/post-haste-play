@@ -4,7 +4,7 @@
 //   2 Drill    four anchor holes. Hold ACT, let go when the ring closes: too shallow and the anchor won't hold.
 //   3 Stand    tap ACT: the post goes down over the anchors.
 //   4 Tighten  four nuts. The driver comes round onto each: tap as it comes onto the ring.
-//   5 Plumb    A / D shim it plumb, ACT when the ring is gold.
+//   5 Plumb    A / D shim it plumb, ACT when the ring lights up.
 // Where a post was left is on the post (pl 0..4, ph holes or nuts done), so anybody can pick it up again.
 // Real sizes (src/reference/inventory.json): 4" x 4" x 1/4" base plate, black powder coat, four 3/8" x 3" wedge anchors.
 import { clamp, lane, brake, mine } from './common.js';
@@ -76,7 +76,7 @@ export function makePlate(ctx, side, rev = false) {
     if (P.phase === 'drill') return { ...at, y: 0.15, ring: true, err: P.err, bands: fallBands(0.08, 0.4, 1.6), hold: P.depth > 0.92 && P.depth < 1.08, ...(P.depth > 0.92 && P.depth < 1.12 ? { label: 'Let go!' } : {}), key: ['Space', step(2, `hold to drill anchor hole ${P.k + 1} of 4, let go when the ring closes`)] };
     if (P.phase === 'stand') return { ...at, y: 1.5, ring: true, err: 0, hold: true, key: ['Space', step(3, 'stand the post on the anchors')] };
     if (P.phase === 'tight') return { ...at, y: 0.3, ring: true, err: P.err, bands: beatBands(0.3), key: ['Space', step(4, `tap as the driver comes round: nut ${P.k + 1} of 4`)] };
-    return { ...at, y: f.spec.height * 0.6, ring: true, err: P.err, bull: P.lean * 0.12, bands: fallBands(0.45, 4, 0.12), live: [row('Plumb', P.lean, fallBands(0.45, 4))], hold: Math.abs(P.lean) < 0.5, key: ['A D', 'shim it plumb'], or: ['Space', step(5, 'lock it when the ring is gold')], lean: P.lean };
+    return { ...at, y: f.spec.height * 0.6, ring: true, err: P.err, bull: P.lean * 0.12, bands: fallBands(0.45, 4, 0.12), live: [row('Plumb', P.lean, fallBands(0.45, 4))], hold: Math.abs(P.lean) < 0.5, key: ['A D', 'shim it plumb'], or: ['Space', step(5, 'lock it when the ring lights up')], lean: P.lean };
   };
   P.cam = () => { const p = P.post; return !p || P.phase === 'walk' ? { dist: 12, height: 6.4, yaw: -0.3 * L.st, look: null, k: 2.4 } : { dist: 8.5, height: 4.6, yaw: -0.5 * L.st, look: { x: p.x, y: P.phase === 'plumb' ? 2.4 : 0.8, z: p.z }, k: 3.2 }; };
   P.pause = () => P.phase !== 'stand' || true;

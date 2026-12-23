@@ -20,9 +20,10 @@ import { RUST, lookOf } from '../shared/rust.js';
 import { SKINS } from '../shared/skins.js';
 import { rowsAt, POST, STRINGER } from '../fence/wood.js';
 import { stool } from '../actors/reach.js';
+import { barOf, lean, WHEEL } from '../actors/handles.js';
 
 const V3 = THREE.Vector3, { sin, cos, atan2, hypot, min, max, abs, PI } = Math, UP = new V3(0, 1, 0), wrap = (a) => atan2(sin(a), cos(a)), clamp = (v, a, b) => (v < a ? a : v > b ? b : v), smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-const STICK = new Set(['twister', 'hogrings', 'pliers', 'hammer', 'twiststick']), WORK = new Set(['tie', 'stoop']), AXLE = [0.63, -1.79], AHEAD = 5, TILT = 0.31, REACH = 1.95;
+const STICK = new Set(['twister', 'hogrings', 'pliers', 'hammer', 'twiststick']), WORK = new Set(['tie', 'stoop']), AXLE = [0.63, -1.79], AHEAD = WHEEL.mixbarrow, TILT = 0.31, REACH = 1.95, FIST = [0.942, 1.253, 4.415];
 /** How long a tool runs after its hit, seconds, and which hits make it jump. */
 const RUNS = { knockNail: 0.12, tie: 0.3, screw: 0.4, ratchet: 0.45, nail: 0.12, saw: 0.35, railJoin: 0.2, bandSaw: 0.4 };
 
@@ -35,7 +36,7 @@ export function makeCart(parent) {
   const g = new THREE.Group(), tip = new THREE.Group(), c = { g, tip, N, look: cartLook(), rough: N === 'wheelbarrow' && !lv ? 0 : SKINS[lv].rough, x: 0, z: 0, h: 0, tilt: 0, roll: 0, left: 1, was: 0, wheel: null }; g.add(tip); parent.add(g);
   const body = mesh(whole(N, { not: ['wheel'], key: 'cart', skin }), fin), wp = spot(N, 'wheel'), tray = spot(N, 'tray') || [0, 1.92, -0.17]; c.wheel = mesh(bits(N, ['wheel'], { skin }), fin); tip.position.set(0, AXLE[0], 0); body.position.set(0, -AXLE[0], -AXLE[1]); c.wheel.position.set(wp[0], wp[1] - AXLE[0], wp[2] - AXLE[1]);
   const mg = new THREE.SphereGeometry(1, 12, 6, 0, PI * 2, 0, PI / 2), n = mg.attributes.position, col = new Float32Array(n.count * 3); for (let i = 0; i < n.count; i++) { const w = 1 + 0.12 * sin(i * 5.3) * (n.getY(i) > 0.05 ? 1 : 0); n.setXYZ(i, n.getX(i) * w, n.getY(i) * w, n.getZ(i) * w); const k = 0.36 + 0.05 * sin(i * 2.7); col.set([k, k * 0.985, k * 0.95], i * 3); } mg.computeVertexNormals(); mg.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  c.mix = mesh(mg); c.mix.position.set(tray[0], tray[1] - AXLE[0] - 0.12, tray[2] - AXLE[1]); c.shovel = sg ? mesh(sg, fin) : new THREE.Group(); c.shovel.position.set(0.25, tray[1] - AXLE[0] + 0.3, tray[2] - AXLE[1] - 1.1); c.shovel.rotation.set(PI / 2 - 0.2, 0, 0.1, 'YXZ');
+  c.mix = mesh(mg); c.mix.position.set(tray[0], tray[1] - AXLE[0] - 0.12, tray[2] - AXLE[1]); c.shovel = sg ? mesh(sg, fin) : new THREE.Group(); c.shovel.position.set(0.25, tray[1] - AXLE[0] + 0.3, tray[2] - AXLE[1] - 2.3); c.shovel.rotation.set(PI / 2 - 0.02, 0, 0.22, 'YXZ');
   tip.add(body, c.wheel, c.mix, c.shovel); return c;
 }
 export function makeToolView({ scene, me, duo = null, crew = () => [], place = null }) {
@@ -99,12 +100,18 @@ export function makeToolView({ scene, me, duo = null, crew = () => [], place = n
 
   // ── What stands in the world ──
   function cartOf(h, st, pass, dt) {
-    const held = st.prop === 'mixbarrow' && !st.carry, working = held || pass?.kind === 'set' && (st.carry === 'mixbarrow' || h.cart?.near || st.pose === 'scoopL' || st.pose === 'scoopR'), c0 = h.cart; if (!working || !kitHere()) { if (c0) { c0.g.visible = false; if (pass?.kind !== 'set') c0.near = false; c0.held = false; } return; }
+    const held = st.prop === 'mixbarrow' && !st.carry, working = held || pass?.kind === 'set' && (st.carry === 'mixbarrow' || h.cart?.near), c0 = h.cart; if (!working || !kitHere()) { if (c0) { c0.g.visible = c0.push = false; if (c0.fists) h.person.grab(null); c0.fists = false; if (pass?.kind !== 'set') c0.near = false; c0.held = false; } return; }
     if (h.cart && h.cart.look !== cartLook()) { h.cart.g.removeFromParent(); h.cart = null; } const c = h.cart ||= makeCart(root), push = held || st.carry === 'mixbarrow'; if (!c) return; c.g.visible = true;
-    if (push || !c.near) { const hd = h.person.obj.rotation.y, o = h.person.obj.position, x = o.x - sin(hd) * AHEAD, z = o.z - cos(hd) * AHEAD, m = (x - c.x) * -sin(hd) + (z - c.z) * -cos(hd); if (abs(m) < 6) c.roll -= m / 0.63; Object.assign(c, { x, z, h: hd, y: o.y }); }
+    if (push && !c.push) { const a = st.bar?.from || (c.near ? { x: c.x, z: c.z, h: c.h } : null), o = h.person.obj.position; c.from = a && hypot(a.x - o.x, a.z - o.z) < 10 ? a : null; c.k = c.from ? 0 : 1; if (st.bar) st.bar.from = null; } c.push = push;      // from where it stood into his hands, not in one jump
+    if (push || !c.near) {
+      const o = h.person.obj.position; let hd = h.person.obj.rotation.y, x = o.x - sin(hd) * AHEAD, z = o.z - cos(hd) * AHEAD; if (c.k < 1) { c.k = min(1, c.k + dt / 0.32); const k = c.k * c.k * (3 - 2 * c.k), a = c.from; x = a.x + (x - a.x) * k; z = a.z + (z - a.z) * k; hd = a.h + wrap(hd - a.h) * k; }
+      const m = (x - c.x) * -sin(hd) + (z - c.z) * -cos(hd), y = place?.y?.(x, z) ?? o.y; if (abs(m) < 6) c.roll -= m / 0.63; const b = st.bar?.on ? st.bar : null, L = c.lean ||= { tilt: 0, tiltV: 0, t: 0 }; L.t += dt; if (b) L.tilt = b.tilt; else if (push && c.k >= 1 && abs(m) < 2) { lean(L, { sp: max(0, m / dt), turn: clamp(wrap(hd - c.h) / dt, -2, 2), wet: 0.6, level: 0.6, time: L.t }, min(dt, 0.04)); L.tilt = clamp(L.tilt, -0.42, 0.42); } else L.tilt *= Math.exp(-dt * 8);
+      Object.assign(c, { x, z, h: hd, y, up: atan2(o.y - y, 3.8) });
+    } else { if (c.lean) c.lean.tilt *= Math.exp(-dt * 8); c.up = 0; if (st === me.state) barOf(st).at = { x: c.x, z: c.z, h: c.h, soft: 1 }; }      // standing by the hole: that is where he takes the handles again
     c.near = true;
     c.tilt += ((push ? TILT : 0) - c.tilt) * min(1, dt * 9); const fill = pass?.fill ?? 0, pouring = pass?.phase === 'pour'; if (pouring && fill > c.was) c.left = max(0.12, c.left - (fill - c.was) * 0.3); else if (push && c.left < 1) c.left = min(1, c.left + dt * 0.25); c.was = pouring ? fill : 0;
-    c.g.position.set(c.x, c.y || 0, c.z); c.g.rotation.y = c.h; c.tip.rotation.x = -c.tilt; c.wheel.rotation.x = c.roll; { const old = c.N !== 'wheelbarrow', go = c.rough ? min(1, abs(c.roll - (c.r0 ?? c.roll)) / max(0.001, dt) / 6) : 0; c.r0 = c.roll; c.wob = (c.wob || 0) + ((old ? go : 0) - (c.wob || 0)) * min(1, dt * 6); c.tip.rotation.z = sin(c.roll) * 0.085 * c.wob; c.wheel.rotation.z = old ? 0.13 * sin(c.roll) : 0; c.tip.position.y = AXLE[0] + (old ? 0.045 * abs(sin(c.roll)) * c.wob : 0); if (c.rough && go > 0.2 && abs(c.roll - (c.sq ?? 0)) > PI / c.rough) { c.sq = c.roll; emit('squeak', { x: c.x, y: 1, z: c.z, q: 0.5 + go * 0.4, gain: c.rough }); } }      // the rusty one: its wheel is bent, so it hops, sways and squeals once every half turn. The first two levels only squeak a little, less often
+    c.g.position.set(c.x, c.y || 0, c.z); c.g.rotation.y = c.h; c.tip.rotation.x = -c.tilt - (push ? c.up || 0 : 0); c.wheel.rotation.x = c.roll; { const old = c.N !== 'wheelbarrow', go = c.rough ? min(1, abs(c.roll - (c.r0 ?? c.roll)) / max(0.001, dt) / 6) : 0; c.r0 = c.roll; c.wob = (c.wob || 0) + ((old ? go : 0) - (c.wob || 0)) * min(1, dt * 6); const tl = c.lean?.tilt || 0; c.tip.rotation.z = sin(c.roll) * 0.085 * c.wob + tl; c.tip.position.x = -sin(tl) * AXLE[0]; c.wheel.rotation.z = old ? 0.13 * sin(c.roll) : 0; c.tip.position.y = AXLE[0] + (old ? 0.045 * abs(sin(c.roll)) * c.wob : 0); if (c.rough && go > 0.2 && abs(c.roll - (c.sq ?? 0)) > PI / c.rough) { c.sq = c.roll; emit('squeak', { x: c.x, y: 1, z: c.z, q: 0.5 + go * 0.4, gain: c.rough }); } }      // the rusty one: its wheel is bent, so it hops, sways and squeals once every half turn. The first two levels only squeak a little, less often
+    if (push || c.fists) h.person.grab(push ? c.tip : null, FIST); c.fists = push;
     c.mix.scale.set(0.82, 0.16 + 0.42 * c.left, 1.02); c.mix.position.y = 1.02 + 0.1 * c.left; const act = st.pose === 'scoopL' || st.pose === 'scoopR'; c.shovel.visible = !act && st.carry !== 'shovel';
   }
   /** The level on the post while it is brought plumb. */
@@ -134,6 +141,7 @@ export function makeToolView({ scene, me, duo = null, crew = () => [], place = n
   const tv = {
     aim, update, root, hands, tip(d) { const h = fold(d); return h ? tipOf(h.person.prop) : null; },
     /** The next Project: what stood in the last yard goes. */
+    /** For the checks: the wheelbarrow he pushes, as drawn. */ cart: () => hands.get('me')?.cart?.tip || null,
     clear() { for (const h of hands.values()) { h.cart?.g.removeFromParent(); h.level?.removeFromParent(); h.long?.removeFromParent(); h.cart = h.level = h.long = null; } for (const r of reels) r?.removeFromParent(); reels.length = 0; },
     dispose() { for (const f of off) f?.(); root.removeFromParent(); },
   };

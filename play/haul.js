@@ -3,12 +3,12 @@
 //   const haul = makeHaul({ S, truck, auger, world, surface, yard, me });
 //   haul.step(input)    fixed step, before yard.step: E at the back of the trailer drops the ramps
 //   haul.hint(K)        { h, mark, loud } for the HUD, or null
-// The machine rides chained down (auger.ride) until the ramps drop. Then it is just a machine on a deck: back it off,
+// The machine rides chained down (auger.ride) until the ramps drop. Then it is just a machine on a deck: take it off,
 // or drive it off the side (2 ft drop, a thump and a bill). Never stuck: the deck and ramps only lift it, never hold it.
 import { TRUCK } from './tempload.js';
 import { makeTrailer, DECK_Y } from '../actors/trailer.js';
 import { emit } from '../shared/bus.js';
-import { mine as myE } from '../shared/press.js';
+import { E as EP, mine as myE } from '../shared/press.js';
 import { makeDrive } from './drive.js';
 import { makeLoad } from './load.js';
 import { makeShed } from './shed.js';
@@ -41,19 +41,19 @@ export function makeHaul({ S, truck, auger, loader = null, ex = null, world, sur
   function hopOff(walk) { onForks = false; me.ride = null; st.mode = 'walk'; st.fly = 0; if (walk) { const t = loader.forks.tip(), h = loader.state.heading, d = [1, -1].map((k) => ({ x: t.x + Math.cos(h) * k * 4.6, z: t.z - Math.sin(h) * k * 4.6 })).find((q) => world.free(q.x, q.z, 0.9)) || t; me.jump(d.x, d.z, h); } }
   let drive = makeDrive({ S, route, truck, trailer, me, build: yard.build, scene, say: (...a) => H.say(...a), look: (h) => H.look(h) }), first = true;
   const H = {
-    trailer, drive, load: null, /** Concrete on the pallet in the truck's box: what rides on top of it (play/tools.js). */ get pallet() { return goods.pallet; }, say() {}, /** Turn the camera to look this way, at once. */ look() {}, get chained() { return chained; }, get riding() { return riding; },
+    trailer, drive, load: null, /** The yard's wheelbarrows with wet concrete, is he pushing one that can stand here, and set it down beside him (mayhem/index.js, set in play/main.js). */ wet: () => [], pushing: () => false, park() {}, /** Concrete on the pallet in the truck's box: what rides on top of it (play/tools.js). */ get pallet() { return goods.pallet; }, say() {}, /** Turn the camera to look this way, at once. */ look() {}, get chained() { return chained; }, get riding() { return riding; },
     /** Once the level is known: the stock, the drop spots, the strip and the helper. */
     attach({ help, calm, scene, level = calm ? 0 : 1, you }) {
-      if (H.load) return; lvl = level; H.load = makeLoad({ S, yard, me, truck, trailer, world, scene, help, calm, you, cargo: goods, duo: duo ? { boss: duo.boss, ask: (w, v) => duo.ask(w, v) } : null });
+      if (H.load) return; lvl = level; H.load = makeLoad({ S, yard, me, truck, trailer, world, scene, help, calm, you, cargo: goods, wet: () => H.wet(), duo: duo ? { boss: duo.boss, ask: (w, v) => duo.ask(w, v) } : null });
       if (!calm) yard.par = Math.round(yard.par + 0.65 * yard.feet);      // the medals: time for your own trips to the truck (the drive is outside the clock)
       H.load.busy = () => chained; if (career) H.load.tied = () => me.on === loader && onDeck(loader);      // E at the back is for the ramps first
-      { const B = yard.build; B.need = (q, at) => H.load.short(q, at); B.hold = H.load.hold; B.onBegin = (q, at) => H.load.begin(q, at); B.feed = (q, at) => H.load.feed(q, at); B.armful = () => H.load.armful; B.putDown = () => H.load.putDown(); B.wordOf = (k) => H.load.word(k); } if (duo) { H.load.pal = () => (duo.pal.on ? { k: KIND[duo.now.me?.c] || null, name: duo.pal.name } : null); } H.load.toolNear = () => !!H.toolNear?.();
-      H.shed = makeShed({ L: H.load, truck, trailer, world, scene, me, build: yard.build, level, duo: guest ? duo : null, say: (...a) => H.say(...a) }); drive.lost = () => H.shed.count;
+      { const B = yard.build; B.need = (q, at) => H.load.short(q, at); B.hold = H.load.hold; B.onBegin = (q, at) => H.load.begin(q, at); B.feed = (q, at) => H.load.feed(q, at); B.armful = () => H.load.armful || (!!B.foot && H.pushing()); B.putDown = (q) => { H.load.putDown(); if (me.state.carry === 'barrow') H.park(q?.side); }; B.wordOf = (k) => H.load.word(k); } if (duo) { H.load.pal = () => (duo.pal.on ? { k: KIND[duo.now.me?.c] || null, name: duo.pal.name } : null); } H.load.toolNear = () => !!H.toolNear?.();
+      H.shed = makeShed({ L: H.load, truck, trailer, world, scene, me, build: yard.build, level, duo: guest ? duo : null, say: (...a) => H.say(...a) }); drive.lost = () => H.shed.count; drive.before = () => { if (EP.point && H.load?.arm) H.load.storeIn({ sp: null }); };
     },
     /** Lines for the results card. */
     rows() { const r = drive.result; if (!r) return ''; const c = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`; const L = H.load, more = L?.extra ? `<tr><td>More stuff brought out</td><td>-$${L.extra}</td></tr>` : '', trips = L ? `<tr><td>Trips: you ${L.trips.me}, helper ${L.trips.helper}</td><td></td></tr>` : ''; return (r.skipped ? '<tr><td>Drive</td><td>skipped</td></tr>' : `<tr><td>Drive ${c(r.secs)}, tip</td><td>$${r.tip}</td></tr>${r.clean ? '<tr><td>Nothing lost off the load</td><td>$100</td></tr>' : ''}`) + trips + more + (H.shed?.rows() || ''); },
     /** Drop the ramps and let the machine go. */
-    unchain() { if (!chained) return; if (guest) duo.ask('haul', { u: 1 }); chained = false; if (cargo) cargo.taken = false; trailer.ramps(true); emit('digNote', { text: 'Ramps down. Get on and back it off', who: 'you' }); },
+    unchain() { if (!chained) return; if (guest) duo.ask('haul', { u: 1 }); chained = false; if (cargo) cargo.taken = false; trailer.ramps(true); emit('digNote', { text: 'Ramps down. Get on and take it off the trailer', who: 'you' }); },
     /** Career: the machine on the trailer now, or null. */
     get cargo() { return cargo; }, onDeck,
     /** Career, at the shop: the yard crew puts machine m on the trailer, tied down (null: none). The one that was on goes to park(it). */
@@ -76,7 +76,7 @@ export function makeHaul({ S, truck, auger, loader = null, ex = null, world, sur
     step(input) {
       if (chained && cargo) cargo.taken = true;      // nobody climbs on it while it's tied down
       if (guest) {
-        const N = duo.now; if (N.hl && N.hl !== H.seen) { H.seen = N.hl; H.load?.unpack(N.hl); } H.load?.unpackGround(N.hb, N.hp); H.shed?.unpack(N.hd); if (N.hc === 0 && chained) { chained = false; auger.taken = false; trailer.ramps(true); } if (N.th != null && me.on !== truck) trailer.aim(N.th); drive.paint(N.dv === 1);
+        const N = duo.now; if (N.hl && N.hl !== H.seen) { H.seen = N.hl; H.load?.unpack(N.hl); } H.load?.unpackGround(N.hb, N.hp); H.load?.lose(N.hx); H.shed?.unpack(N.hd); if (N.hc === 0 && chained) { chained = false; auger.taken = false; trailer.ramps(true); } if (N.th != null && me.on !== truck) trailer.aim(N.th); drive.paint(N.dv === 1);
         truck.wearing.unpack(N.w1); trailer.wearing.unpack(N.w2);      // the dents and the dirt the host has on them
         // the drive is over: out at the door, once (joined after it: stay where the link put you)
         if (N.dv === 1) { put = false; if (!seen && hypot(truck.state.x - S.truck.x, truck.state.z - S.truck.z) > 60) { seen = true; H.look(truck.state.heading); } } else if (N.dv === 0 && !ride) put = true;
@@ -88,11 +88,11 @@ export function makeHaul({ S, truck, auger, loader = null, ex = null, world, sur
       else if (input.use.pressed && myE('ride') && canRide()) { ride = true; input.use.pressed = false; emit('door', { x: st.x, y: 3, z: st.z, open: false, q: 0.6 }); }
       if (first) { first = false; if (drive.on) H.say('Drive to the Project. Hold Enter to skip the drive', 6); } drive.step(1 / 60);
       if (loader && lvl && !career && !drive.on && H.load && told2 < 9 && (told2 += 1 / 60) >= 9) H.say("The shop's skid steer and mini excavator are by the doors. Forks for bundles, a boom for holes", 7);
-      H.shed?.step(input); if (H.load && !(career && yard.build.done)) { if (!drive.on) H.load.start(); H.load.step(input); }
+      if (H.load) H.load.road = EP.point && (drive.on || (guest && duo.now.dv === 1)); H.shed?.step(input); if (H.load && !(career && yard.build.done)) { if (!drive.on) H.load.start(); H.load.step(input); }
       if (career && !chained && !riding) { const q = rigs.find((m) => m !== cargo && me.on !== m && onDeck(m)); if (q && !onDeck(cargo)) { if (cargo) cargo.reach = REACH.get(cargo); cargo = q; was = trailer.lift(q.state.x, q.state.z); } }      // driven up the ramps: this one rides now
       if (career && !chained && input.use.pressed && myE('ramps') && H.nearRamps && !me.on && !st.busy && !st.carry) { trailer.ramps(!trailer.rampsDown); input.use.pressed = false; emit('digNote', { text: trailer.rampsDown ? 'Ramps up' : 'Ramps down. Drive a machine up onto the trailer', who: 'you' }); }
       sore -= 1 / 60; told -= 1 / 60; if (!cargo) { if (trailer.rampsDown && truck.state.on && abs(truck.state.speed) > 2) trailer.ramps(false); return; } const a = cargo.state, on = trailer.lift(a.x, a.z), mine = me.on === cargo;
-      if (chained && input.use.pressed && myE('rear') && H.nearRear && !me.state.busy) { H.unchain(); input.use.pressed = false; }
+      if (chained && !H.load?.road && input.use.pressed && myE('rear') && H.nearRear && !me.state.busy) { H.unchain(); input.use.pressed = false; }
       // nobody on it and sitting on the deck: it goes where the trailer goes
       if (!chained) { if (on != null && !mine && !cargo.taken && !riding && abs(a.speed) < 0.5) { const l = trailer.local(a.x, a.z); Object.assign(seat, { lx: l.lx, lz: l.lz, dh: a.heading - trailer.state.heading }); riding = true; } else if (riding && (mine || cargo.taken)) riding = false; }
       if (on != null && mine) { const lim = !career ? -4.4 : cargo === loader ? 0.6 : -7 + cargo.solid.hz, l = trailer.local(a.x, a.z); if (l.lz < lim) { const w = trailer.at(l.lx, lim); a.x = w.x; a.z = w.z; a.speed = Math.max(0, a.speed); } }   // the headboard and the rolls stop it
@@ -105,9 +105,11 @@ export function makeHaul({ S, truck, auger, loader = null, ex = null, world, sur
     /** For play/pick.js: the ramps, the passenger door, the forks, and whatever the load has to offer. */
     choices() {
       if (me.on || ride || onForks || st.busy || st.carry) return []; const L = []; if (canFork()) { const p = loader.forks.tip(); L.push({ key: 'forks', x: p.x, z: p.z, y: 3, r: 1, w: 1, say: 'Ride the forks', bare: true }); } if (canRide()) { const d = doorAt(); L.push({ key: 'ride', x: d.x, z: d.z, y: 5, r: 1, w: -1, say: 'Ride along', bare: true }); }
-      if (career && !chained && H.nearRamps) { const r = trailer.at(0, 15.8); L.push({ key: 'ramps', x: r.x, z: r.z, y: 2.5, r: 1.5, w: 0, say: trailer.rampsDown ? 'Put the ramps up' : 'Put the ramps down' }); } if (chained && cargo && H.nearRear) { const r = trailer.rear(); L.push({ key: 'rear', x: r.x, z: r.z, y: 4, r: 2.5, w: -2, say: 'Drop the ramps' }); }
+      if (career && !chained && H.nearRamps) { const r = trailer.at(0, 15.8); L.push({ key: 'ramps', x: r.x, z: r.z, y: 2.5, r: 1.5, w: 0, say: trailer.rampsDown ? 'Put the ramps up' : 'Put the ramps down' }); } if (chained && cargo && !H.load?.road && H.nearRear) { const r = trailer.rear(); L.push({ key: 'rear', x: r.x, z: r.z, y: 4, r: 2.5, w: -2, say: 'Drop the ramps' }); }
       return [...L, ...(H.shed?.choices?.() || []), ...(H.load && !drive.on && !(career && yard.build.done) ? H.load.choices?.() || [] : [])];
     },
+    /** For the list of what is next (play/todo.js): the machine still has to come off the trailer. '' when it doesn't. */
+    next() { if (!cargo || yard.build.done || !(yard.waiting || (duo && cargo !== loader && (chained || !cargo.taken) && yard.fence.posts.some((p) => p.state === 'mark' && !p.driven && !p.plate)))) return ''; const a = cargo.state; return chained || trailer.lift(a.x, a.z) != null ? `Take the ${cargo.name || 'walk-behind auger'} off the trailer` : ''; },
     hint(K) {
       if (onForks) return { h: abs(loader.state.speed) < 8 ? K('E', 'Hop off the forks') : 'Hang on!', loud: false };
       if (canFork()) return { h: K('E', 'Ride the forks'), loud: true };
@@ -119,11 +121,11 @@ export function makeHaul({ S, truck, auger, loader = null, ex = null, world, sur
       const sh = H.shed?.hint(K); if (sh?.h) return sh; if (drive.on) { const d = drive.hint(K); return sh && d && !me.on ? { ...d, mark: sh.mark } : d; } const fh = loader && me.on === loader && !(career && onDeck(loader)) && H.load?.forkHint(K); if (fh) return fh; const lh = !chained && (!riding || H.load?.arm) && !(career && me.on && me.on === cargo && onDeck(cargo)) && H.load?.hint(K); if (lh) return lh;
       if (career && H.nearRamps) return { h: K('E', trailer.rampsDown ? 'Ramps up' : 'Ramps down'), loud: true }; if (!cargo) return sh || null;
       const a = cargo.state, r = trailer.rear(), on = trailer.lift(a.x, a.z), nm = cargo.name || 'auger', Nm = nm[0].toUpperCase() + nm.slice(1), late = career && yard.build.done;
-      if (chained) { if (late) return null; if (me.on === truck) return { h: K('E', `Get out and unload the ${nm}`), mark: [r.x, 3, r.z, 'Ramps'] }; if (me.on) return null; if (H.nearRear) return { h: K('E', 'Drop the ramps'), loud: true }; return yard.waiting ? { h: `Unload the ${nm} off the trailer`, mark: [r.x, 3, r.z, 'Ramps'] } : null; }
-      if (me.on === cargo && on != null) return { h: late && riding ? K('E', 'Get off. It rides here') : `${K('S', 'Back it down the ramps')}`, loud: true };
-      if (on != null && !me.on && yard.waiting && !late) return me.state.near === cargo.kind ? { h: K('E', `Get on the ${nm}`), loud: true } : { h: `Get on the ${nm} and back it off`, mark: [a.x, 6, a.z, Nm] };
+      if (chained) { if (late) return null; if (me.on === truck) return { h: K('E', 'Get out'), mark: [r.x, 3, r.z, 'Ramps'] }; if (me.on) return null; if (H.nearRear) return { h: K('E', 'Drop the ramps'), loud: true }; return yard.waiting ? { h: H.next(), mark: [r.x, 3, r.z, 'Ramps'] } : null; }
+      if (me.on === cargo && on != null) return { h: late && riding ? K('E', 'Get off. It rides here') : K('S', 'Down the ramps'), loud: true };
+      if (on != null && !me.on && yard.waiting && !late) return me.state.near === cargo.kind ? { h: K('E', `Get on the ${nm}`), loud: true } : { h: H.next(), mark: [a.x, 6, a.z, Nm] };
       return sh || null;
     },
   };
-  return H;
+  H.hint.next = H.next; return H;      // the screen gets it along with the hint
 }
