@@ -97,4 +97,4 @@ addEventListener('pagehide', () => { if (link.open) link.send({ t: 'Bye' }); });
 addEventListener('keydown', (e) => { if (e.code === 'Escape' && frame && role === 'host' && !$('card').hidden && $('close')) hide(); });
 // a controller works these cards too. The game inside keeps still meanwhile (play/main.js, input.card)
 { const pad = makePadCard({ up: () => ($('card').hidden ? null : $('card')) }); let t = 0; const turn = (now) => { requestAnimationFrame(turn); const g = [...(navigator.getGamepads?.() || [])].find((p) => p && p.connected), dt = Math.min(0.05, (now - t) / 1000); t = now; if (g) pad(g, dt); }; requestAnimationFrame(turn); }
-if (CAREER) { role = 'host'; yard = { seed: 0, level: keep('ph3d.mayhem') || 'some', n: 1, want: {}, career: 1, co: null }; open(); office(); } else first();
+if (CAREER) { role = 'host'; yard = { seed: 0, level: keep('ph3d.mayhem') || 'some', n: 1, want: Q.get('point') ? { point: Q.get('point') } : {}, career: 1, co: null }; open(); office(); } else first();

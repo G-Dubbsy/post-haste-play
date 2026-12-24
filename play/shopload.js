@@ -17,7 +17,7 @@ import { emit } from '../shared/bus.js';
 
 const { hypot, sin, cos, abs, ceil, max, min, atan2 } = Math, up = (s) => s[0].toUpperCase() + s.slice(1);
 /** How much room a pile takes, from its middle, along and across. */
-const SIZE = { posts: [5.5, 1.5], pipe: [11, 1.5], concrete: [3.5, 3.5], mesh: [3, 4], gate: [3, 3], panel: [5, 3] };
+const SIZE = { posts: [5.5, 1.5], pipe: [11, 1.5], concrete: [3.5, 3.5], mesh: [3, 4], gate: [3, 3], panel: [5, 3] }, FLAT = [6.8, 3.8];      // FLAT: the panels and the gate of a temp fence, 12 ft long, lying down
 
 export function makeShopLoad({ X, co, shop, homes, curb, inShopBox, room, weights, pay, cash }) {
   const { me, truck, haul, hud, world } = X, trailer = haul.trailer, st = me.state, duo = X.duo || null, guest = !!duo?.guest, name = (k) => haul.load.word(k).replace('the ', '');
@@ -28,7 +28,7 @@ export function makeShopLoad({ X, co, shop, homes, curb, inShopBox, room, weight
   const lying = () => haul.load?.loose.filter((q) => here(q.x, q.z)) || [], rest = () => { const n = Object.fromEntries(KINDS.map((k) => [k, 0])); for (const q of lying()) n[q.k] += q.n; return n; };
   const tools = () => [...(X.kit?.list.values() || [])].filter((t) => t.s === 'd' && here(t.x, t.z));
   /** Close enough to put something on the truck or the trailer. */
-  const atTruck = () => !me.on && !!haul.load?.close();
+  const atTruck = () => !me.on && !!haul.load?.close(st.tool === 'mixbarrow' ? 7 : 1.5);      // the wheelbarrow is pushed ahead of him: its nose stops him 5 ft short
   /** How many more of a kind the truck takes. */
   const space = (k, n) => (on ? fits(haul.load.onTruck, k, n, room(), weights(haul.load)) : n), more = (want) => topOff(haul.load.onTruck, want, room(), weights(haul.load));
 
@@ -46,7 +46,7 @@ export function makeShopLoad({ X, co, shop, homes, curb, inShopBox, room, weight
   /** What the Project still wants and nobody has: not on the truck, in a box, in anybody's arms or lying anywhere. */
   function missing(L) { const n = {}, pal = L.pal?.()?.k; for (const k of KINDS) { const want = L.spots.reduce((a, sp) => a + max(0, (sp.want[k] || 0) - (sp.used[k] || 0) - (sp.have[k] || 0)), 0); n[k] = max(0, want - (L.onTruck[k] || 0) - L.loose.reduce((a, q) => a + (q.k === k ? q.n : 0), 0) - (L.arm?.k === k ? L.arm.n : 0) - (pal === k ? ARM[k][0] : 0)); } return n; }
   function putOut(n, T = []) {
-    const L = haul.load, was = new Map(lying().map((q) => [q.k, q])), items = [...KINDS.filter((k) => n[k] > 0 && !was.has(k)).map((k) => ({ k, n: n[k], size: SIZE[k] })), ...(T.length ? [{ T, size: [T.length * 2, 2.5] }] : [])];
+    const L = haul.load, was = new Map(lying().map((q) => [q.k, q])), items = [...KINDS.filter((k) => n[k] > 0 && !was.has(k)).map((k) => ({ k, n: n[k], size: X.fence.spec.temp && (k === 'panel' || k === 'gate') ? FLAT : SIZE[k] })), ...(T.length ? [{ T, size: [T.length * 2, 2.5] }] : [])];
     for (const k of KINDS) if (n[k] > 0 && was.has(k)) L.more(was.get(k), n[k]);
     for (const it of places(items)) if (it.k) L.stock(it.k, it.n, ...it.at); else X.kit.yardOut(T, it.at);
   }
@@ -80,7 +80,7 @@ export function makeShopLoad({ X, co, shop, homes, curb, inShopBox, room, weight
       return [full ? 'The truck is full. Drive off' : out.length ? 'Load the truck' : 'All loaded. Drive off', ...out, ...(done.length ? [`On the truck: ${done.join(', ')}`] : []), ...(out.length && cost ? [`Drive off and the crew loads the rest: ${cash(cost)}`] : [])];
     },
     hint(K) {
-      const L = haul.load; if (!on || !L || st.busy) return null; if (haul.ride) return { h: K('E', 'Get out and load'), mark: null }; if (me.on === truck) return SL.left ? { h: `${K('E', 'get out')}`, mark: undefined } : null; if (me.on) return undefined;
+      const L = haul.load; if (!on || !L || st.busy) return null; if (haul.ride) return { h: K('E', 'Get out and load'), mark: null }; if (me.on === truck) return SL.left ? { h: `${K('E', 'get out')}`, mark: undefined } : null; if (me.on) return L.forkHint(K) || { h: K('E', 'Get off'), mark: null };
       const p = trailer.at(0, 0), to = [p.x, 5, p.z, 'Truck'], close = atTruck(); if (L.arm) { const it = L.arm.n === 1 ? 'it' : 'them'; return space(L.arm.k, 1) ? { h: close ? K('E', `Put ${it} on the truck`) : `${up(name(L.arm.k))}: to the truck`, mark: close ? null : to, loud: close } : { h: `The truck is full. ${K('E', `put ${it} down`)}`, mark: null, loud: true }; }
       if (st.tool) return { h: K('E', close ? `Put ${BIG[st.tool].the} on the truck` : `Put down ${BIG[st.tool].the}`), mark: close ? null : to, loud: close };
       // the nearest pile the truck has room for, not the kind a friend is carrying when there is another

@@ -97,7 +97,8 @@ export function makeRoll(ctx, O, run, live = null) {
     // the roll drifts off line by itself; A/D bring it back
     P.d += (wob(run.id + 3, P.t * 0.7) * 1.25 + mx * 2.6) * dt * (act ? 1 : 0.2); P.d = clamp(P.d, -1.6, 1.6); sumD += Math.abs(P.d) * dt; nD += dt;
     const v = act ? 4.4 + 2.4 * ctx.flow() : 0; player.path = L.path(0.3, L.len + 1.5, L.st * 2.3, brake(P.m + 0.6 - k + 6, v)); }
-    if (act && (!foot || k - 0.6 > P.m)) { P.m = clamp(Math.max(P.m, foot ? Math.min(k - 0.6, P.m + 0.4) : k - 0.6), 0, run.len); M.state = 'rolling'; M.from = rev ? 0 : 1; M.rolled = Math.max(0, run.len - P.m); M.rollD = P.d * 0.8; M.slack = 0; if ((P.stepT = (P.stepT || 0) - dt) <= 0) { P.stepT = 0.38; const [x, z] = L.at(P.m); ctx.emit('meshStep', { x, y: 1, z, q: 0.6 }); } }
+    const home = foot && P.m > 0.3 && k > run.len - 2.8 && P.m > run.len - 4;      // in a corner the next side stops him two feet short: the last of it comes along by itself
+    if (act && (!foot || home || k - 0.6 > P.m)) { P.m = clamp(Math.max(P.m, home ? Math.max(P.m + 4.5 * dt, Math.min(k - 0.6, P.m + 0.4)) : foot ? Math.min(k - 0.6, P.m + 0.4) : k - 0.6), 0, run.len); M.state = 'rolling'; M.from = rev ? 0 : 1; M.rolled = Math.max(0, run.len - P.m); M.rollD = P.d * 0.8; M.slack = 0; if ((P.stepT = (P.stepT || 0) - dt) <= 0) { P.stepT = 0.38; const [x, z] = L.at(P.m); ctx.emit('meshStep', { x, y: 1, z, q: 0.6 }); } }
     while (bayAt < P.bays.length - 1 && P.m >= P.bays[bayAt + 1] - 0.05) { const q = clamp((P.bayQ[bayAt] ?? 1) * (1 - clamp((nD ? sumD / nD : 0) - 0.25) * 0.9)); P.bayQ[bayAt] = q; sumD = nD = 0; const [x, z] = L.at(P.m); ctx.hit(q, 6, { x, y: H, z }); bayAt++; }
     P.progress = P.m / run.len;
     if (P.m >= run.len - 0.25) {

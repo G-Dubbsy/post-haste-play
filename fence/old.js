@@ -25,7 +25,7 @@ export const TEAR_TIPS = {
   snip: 'Walk along the old fence and tap <b>Space</b>on every tie. At a post, hold <b>Space</b>to unwind it. Miss one and the mesh hangs up on it',
   roll: 'Walk along the fence: the old mesh rolls up as you go. <b>A</b><b>D</b>keep the roll straight',
   unrail: 'Tap <b>Space</b>on the ring to knock the rail loose at the cap, then hold <b>Space</b>to lower it. Let go too soon and it drops',
-  pull: 'At the post: <b>A</b><b>D</b>rock it loose in time with the rings, then hold <b>Space</b>to lift it out. Machine close by: <b>Q</b>hooks the chain',
+  pull: 'At the post: <b>A</b><b>D</b>rock it loose in time with the rings, then hold <b>Space</b>to lift it out. With a machine parked beside it, <b>Q</b>hooks on the chain',
   scrap: 'Walk to the scrap, <b>Space</b>picks it up. Carry it to the light by the trailer, <b>Space</b>puts it on. Concrete is heavy: get help',
 };
 /** Odds of an old fence on a back yard Project (gen/project.js): about 1 in 4. */

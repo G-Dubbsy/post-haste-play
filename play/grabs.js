@@ -54,7 +54,7 @@ export function makeGrabs({ me, world, truck, trailer, rigs, yard, kit, load, ha
   /** The work on the fence. Two pieces of work in one place: the first one shows, the next when it is done. */
   function work(L) {
     const B = yard().build, f = yard().fence, at = []; for (const o of B.tempSpots || NONE) { const Z = spot(o.x, o.z, AIM.r.work); if (o.long) Object.assign(Z, { h: o.h, c: cos(o.h), s: sin(o.h), b: o.long }); L.push({ key: `job:${o.id}`, id: o.id, q: o.q, pt: o, sort: 'work', x: o.x, z: o.z, kind: 'work', zone: Z, y: 4.2, s: 'job', sSay: '', soft: o.dead }); }      /* temp fence (duo/tempwork.js) */ if (!B.foot || B.done || (st.carry && !B.armful?.())) return;
-    for (const o of B.spotsNow) { const [x, z] = markOf(f, o.q, o); if (at.some((p) => hypot(p[0] - x, p[1] - z) < 3)) continue; at.push([x, z]); L.push({ key: `job:${o.id}`, id: o.id, q: o.q, pt: o, sort: 'work', x, z, kind: 'work', zone: spot(x, z, AIM.r.work), y: 4.2, s: 'job', sSay: '' }); }
+    for (const o of B.spotsNow) { const [x, z] = markOf(f, o.q, o), G = o.q.kind === 'gate' && o.q.run, sd = o.q.side; if (at.some((p) => hypot(p[0] - x, p[1] - z) < (p[2] === o.q.kind ? 3 : 1.5))) continue; at.push([x, z, o.q.kind]); L.push({ key: `job:${o.id}`, id: o.id, q: o.q, pt: o, /* a gate is all of its opening */ ends: G ? [sd.ax + sd.ux * G.s0, sd.az + sd.uz * G.s0, sd.ax + sd.ux * (G.s0 + G.len), sd.az + sd.uz * (G.s0 + G.len)] : null, sort: 'work', x, z, kind: 'work', zone: spot(x, z, AIM.r.work), y: 4.2, s: 'job', sSay: '' }); }
   }
   /** Material on the ground. Every one is there by itself, however they lie across each other: any post is as good as the next. With the key held down the nearest others of its kind come along too (G.next). */
   function piles(L, ld, M) {
@@ -128,7 +128,7 @@ export function makeGrabs({ me, world, truck, trailer, rigs, yard, kit, load, ha
      */
     facing(L, x, z, h, was = null) {
       let b = null, bs = 1e9; const fx = -sin(h), fz = -cos(h); for (const o of L) {
-        if (o.s !== 'job') continue; const kept = o.key === was, ax = o.pt.x, az = o.pt.z, ux = o.x - ax, uz = o.z - az, n = ux * ux + uz * uz, k = n && !o.pt.r ? max(0, min(1, ((x - ax) * ux + (z - az) * uz) / n)) : 1, dx = ax + ux * k - x, dz = az + uz * k - z, d = hypot(dx, dz), mx = ax + ux * 0.5 - x, mz = az + uz * 0.5 - z, c = max(d ? (dx * fx + dz * fz) / d : 1, (mx * fx + mz * fz) / (hypot(mx, mz) || 1)), cx = x + fx * AIM.ahead, cz = z + fz * AIM.ahead, j = n && !o.pt.r ? max(0, min(1, ((cx - ax) * ux + (cz - az) * uz) / n)) : 1, off = hypot(ax + ux * j - cx, az + uz * j - cz);
+        if (o.s !== 'job') continue; const kept = o.key === was, G = o.ends, ax = G ? G[0] : o.pt.x, az = G ? G[1] : o.pt.z, ux = (G ? G[2] : o.x) - ax, uz = (G ? G[3] : o.z) - az, n = ux * ux + uz * uz, k = n && !o.pt.r ? max(0, min(1, ((x - ax) * ux + (z - az) * uz) / n)) : 1, dx = ax + ux * k - x, dz = az + uz * k - z, d = hypot(dx, dz), mx = ax + ux * 0.5 - x, mz = az + uz * 0.5 - z, c = max(d ? (dx * fx + dz * fz) / d : 1, (mx * fx + mz * fz) / (hypot(mx, mz) || 1)), cx = x + fx * AIM.ahead, cz = z + fz * AIM.ahead, j = n && !o.pt.r ? max(0, min(1, ((cx - ax) * ux + (cz - az) * uz) / n)) : 1, off = hypot(ax + ux * j - cx, az + uz * j - cz);
         if (d > AIM.catch + (kept ? 0.8 : 0) || (d > 1.2 && c < (kept ? 0.2 : 0.45))) continue; const v = off + d * 0.3 - (kept ? AIM.keep : 0); if (v < bs) { bs = v; b = o; }
       } return b;
     },

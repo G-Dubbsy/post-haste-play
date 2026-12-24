@@ -244,7 +244,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
     places() { if (!L.ready || !(foot() || PT?.())) return []; const T0 = pad(); return [...spots.map((sp, i) => ({ key: `store:${i}`, sp, x: sp.x, z: sp.z, h: sp.h, w: BOX.w, d: BOX.d, any: KINDS.some((k) => sp.have[k] > 0) })), { ...T0, any: !TH && KINDS.some((k) => onTruck[k] > 0) }]; },      // temp fence: everything is taken off the trailer itself, the pad is only for putting it back
     canStore: (c) => !!BACK[c], /** Swinging a post or a pipe round: let go now and one of them flies. */ get flying() { return !!arm && (arm.k === 'posts' || arm.k === 'pipe') && !!L.swing && abs(you()?.pipe?.om || 0) > 2.4; }, /** Is Space held down? (play/aim.js) */ swing: false,
     /** Temp fence: the stacks on the trailer. deckObj: what is drawn of each (play/temp.js). */
-    decks() { if (!TH || !L.ready) return []; const s = trailer.state; return Object.entries(DECK).filter(([k]) => onTruck[k] > 0).map(([k, [x, z, a, b]]) => { const p = trailer.at(x, z); return { k, n: onTruck[k], obj: onDeck(k), zone: { ...zoneAt(p.x, p.z, AIM.round), h: s.heading, c: cos(s.heading), s: sin(s.heading), a, b, top: 3, spot: false } }; }); }, fromDeck(k) { const why = L.room(k); if (why !== true) return why; if (onTruck[k] <= 0) return 'none'; takeOff(k, 1); gain(k); return true; },
+    decks() { if (!TH || !L.ready || L.shop) return []; const s = trailer.state; return Object.entries(DECK).filter(([k]) => onTruck[k] > 0).map(([k, [x, z, a, b]]) => { const p = trailer.at(x, z); return { k, n: onTruck[k], obj: onDeck(k), zone: { ...zoneAt(p.x, p.z, AIM.round), h: s.heading, c: cos(s.heading), s: sin(s.heading), a, b, top: 3, spot: false } }; }); }, fromDeck(k) { const why = L.room(k); if (why !== true) return why; if (onTruck[k] <= 0) return 'none'; takeOff(k, 1); gain(k); return true; },
     /** What he carries goes in the box, or back on the truck. */
     storeIn(p) {
       const k = arm ? arm.k : BACK[st.carry], n = arm ? arm.n : 1; if (!k) return 'other'; const fit = p.sp ? min(n, roomFor(p.sp, k)) : L.shop && L.space ? L.space(k, n) : n;
@@ -270,7 +270,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
     get arm() { return arm; }, get trip() { return trip; }, get loose() { return loose; }, get strip() { return strip.style.opacity === '1'; },
     word: (k) => WORD[k],
     // ── At the shop (play/shopload.js) ── shop: is there loading going on. shopAt(x, z): is that at the shop. space(k, n): how many of them the truck still takes. The host puts the piles there
-    shop: false, shopAt: null, shopMid: null, space: null, close: () => byTruck(st.x, st.z, 1.5), /** What is in his arms goes on the truck from here. */ get onIt() { return L.shop && !!arm && !me.on && L.close() && (!L.space || L.space(arm.k, 1) > 0); }, stock: (k, n, x, z, h) => lay(k, n, x, z, h), more(q, n) { loose = loose.filter((o) => o !== q); q.g.removeFromParent(); lay(q.k, q.n + n, q.x, q.z, q.h, q.id); }, fewer: (q, n) => less(q, n),
+    shop: false, shopAt: null, shopMid: null, space: null, close: (pad = 1.5) => byTruck(st.x, st.z, pad), /** What is in his arms goes on the truck from here. */ get onIt() { return L.shop && !!arm && !me.on && L.close() && (!L.space || L.space(arm.k, 1) > 0); }, stock: (k, n, x, z, h) => lay(k, n, x, z, h), more(q, n) { loose = loose.filter((o) => o !== q); q.g.removeFromParent(); lay(q.k, q.n + n, q.x, q.z, q.h, q.id); }, fewer: (q, n) => less(q, n),
     /** Temp fence: what is in his arms, for duo/tempwork.js. use: one of them is on the fence now. next: what to fetch, and the nearest place that has it. */
     hold: !TH ? null : {
       get k() { return arm?.k || null; }, get n() { return arm?.n || 0; }, get word() { return arm ? WORD[arm.k].replace('the ', '') : ''; }, get say() { return arm ? T.count(arm.k, arm.n) : ''; },
@@ -338,7 +338,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
       if (!PT?.() && !arm && st.carry && BACK[st.carry] && U.pressed && !me.on && !busy && helperOn) { const sp = inSpot(st.x, st.z, 1); if (sp) { const k = BACK[st.carry], n = st.carry === 'posts' ? 3 : st.carry === 'sticks' ? 3 : 1; U.pressed = false; st.carry = null; st.pose = 'idle'; drop(sp, k, n); } }
       // glow: the spot that wants what you hold
       const want = arm ? wantsMost(arm.k) : null; for (const sp of spots) { const m = sp.glow.material; m.opacity += (((sp === want) ? 0.22 + 0.12 * sin(performance.now() / 160) : 0) - m.opacity) * 0.2; }
-      st.armful = arm && !lent ? arm.n : 0; if (TH) stock1(); pileOn(me.person, lent ? null : T ? T.arm(arm?.k) : arm?.k, arm?.n); if (helperOn && !still && host) helper();
+      st.armful = arm && !lent ? arm.n : 0; if (TH && !L.shop) stock1(); pileOn(me.person, lent ? null : T ? T.arm(arm?.k) : arm?.k, arm?.n); if (helperOn && !still && host) helper();
     },
     /** For play/pick.js: a pile on the grass, the truck, a box with more than it needs. */
     choices() {

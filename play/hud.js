@@ -49,7 +49,7 @@ export function makeHud({ S, yard, me, auger, truck, input, cam, phone, duo = nu
     /** Show where the trouble is for a while, even in the middle of work. */
     trouble(secs) { redT = secs; }, troubleAt: null, goose: null, hail: null,
     bar, todo,
-    hideCard() { el.card.classList.add('gone'); },
+    hideCard() { el.card.classList.add('gone'); if (el.card.contains(document.activeElement)) document.activeElement.blur(); },      // or Space presses the button he clicked last, unseen
     /** Back to the finished card after walking around. */
     again() { if (!carded || !el.card.classList.contains('gone')) return carded; show2(); return true; }, street: null, pick: null, standing: 0,
     start() { for (const e of [el.where, el.purse]) show(e, true); api.say(`${words()}. ${num} ${S.name}`, 5); },

@@ -60,7 +60,7 @@ export const AIM = {
   /** section: the whole piece of fence he points at (play/section.js). line: how strong its edge is, busy: while he works on it, tint: the face of it. friend, friendTint: what the others are at. least, most: the edge in feet, far: how much it grows for each foot away. */
   section: { line: 0.8, busy: 0.3, tint: 0.07, friend: 0.26, friendTint: 0.03, least: 0.05, most: 0.16, far: 0.0032 },
   /** hose: how wide the line along a garden hose is, feet. */
-  hose: 0.09,
+  hose: 0.09, /** With a fence in front of him as well, the circle has to be this close to the hose, feet, or the fence wins. */ hoseOn: 0.3,
   circle: { color: '#ffffff', line: 0.1, rest: 0.4, lit: 0.95, through: 0.5 },
   /** Middle to edge, and the colour, by sort. Each sort has its own shape as well, so nobody has to tell the colours apart. Only for what has no body to light: work on the fence, the step of a machine. */
   r: { tool: 0.9, machine: 1.2, material: 1.2, work: 0.9, other: 1.2, hose: 0.3 },

@@ -201,7 +201,7 @@ export function makeFWire(ctx, run, rev = false) {
       P.mode = 'roll'; player.pose = 'pull'; if (!P.on1) { if (!pullTo(P, player, ...L.at(clamp(P.m - 2.4, 0.5, L.len), RL), dt)) return; P.on1 = true; P.v = 0; }
       const side0 = (player.x - L.ox) * L.rx + (player.z - L.oz) * L.rz - RL, gap = P.m - 2.4 - s, on = gap < 2.4 && abs(side0) < 2.6, go = clamp(-(sin(player.heading) * L.ux + cos(player.heading) * L.uz), 0, 1) * (player.speed || 0), push = on && go > max(0.8, P.v * 0.6);
       P.v = clamp(P.v + ((push ? WORK.push * (1 + 0.5 * P.help) : on ? -WORK.hold : -WORK.coast * 2) + 0.5 * wob(run.id + 9, P.m * 0.05) * (P.v > 1 ? 1 : 0)) * dt, 0, 14); P.m = min(L.len, max(P.m + P.v * dt, s + 1.4));
-      player.path = null; player.facing = 0; player.top = gap < 0 ? max(0.6, P.v * 0.9) : on ? P.v + 1.2 : max(9, P.v + 3); P.walks = true; P.want = () => { const [x, z] = L.at(L.len, RL); return { x, z, h: Math.atan2(-L.ux, -L.uz) }; };
+      player.path = null; player.facing = 0; player.top = gap < 0 ? max(2, P.v * 0.9) : on ? P.v + 1.2 : max(9, P.v + 3); P.walks = true; /* right up against it he still walks fast enough to get it going */ P.want = () => { const [x, z] = L.at(L.len, RL); return { x, z, h: Math.atan2(-L.ux, -L.uz) }; };
       while (bi < at.length - 1 && P.m > at[bi]) { P.dv += (wob(run.id * 3 + bi, 4.4) > 0 ? 1 : -1) * 1.3; bi++; } P.d = clamp(side0, -1.9, 1.9); P.dv -= P.dv * 2.4 * dt; const off = (P.dv + wob(run.id + 31, P.m * 0.13) * 1.1 * clamp(P.v / 5)) * dt; if (on) { player.x += L.rx * off; player.z += L.rz * off; }
       if (abs(side0) > AWAY || gap > 34 || s < -AWAY) { P.quit = true; return; } rolling(player); return;
     }
