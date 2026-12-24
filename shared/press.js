@@ -7,4 +7,4 @@
 export const E = { on: false, key: null, at: null, job: null, point: false, put: null, fit: null };
 export const mine = (k) => !E.on || E.key === k;
 /** Work that is ready to start, for play/pick.js. need: the big tool it wants and you haven't got ("the chop saw"), or nothing. again: you left off in the middle. */
-export const startChoice = (x, z, name, need = '', again = false) => ({ key: 'start', x, z, y: 5, near: 4, w: need ? 3.5 : 1, say: `${again ? 'Carry on' : 'Start'}: ${name[0].toLowerCase()}${name.slice(1)}${need ? `. You need ${need} first` : ''}`, bare: true });
+export const startChoice = (x, z, name, need = '', again = false) => ({ key: 'start', x, z, y: 5, near: 4, w: need ? 3.5 : 1, say: `${again ? 'Carry on' : 'Start'}: ${name[0].toLowerCase()}${name.slice(1)}${need ? `. Grab ${need} first` : ''}`, bare: true });

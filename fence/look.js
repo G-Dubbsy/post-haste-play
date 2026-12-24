@@ -60,7 +60,7 @@ export const AIM = {
   circle: { color: '#ffffff', line: 0.1, rest: 0.4, lit: 0.95, through: 0.5 },
   /** Middle to edge, and the colour, by sort. Each sort has its own shape as well, so nobody has to tell the colours apart. Only for what has no body to light: work on the fence, the step of a machine. */
   r: { tool: 0.9, machine: 1.2, material: 1.2, work: 0.9, other: 1.2, hose: 0.3 },
-  color: { tool: '#3f9bff', machine: '#7a3cf0', material: '#e83fb0', work: '#8be9ff', other: '#9fb4c8' },
+  color: { tool: '#3f9bff', machine: '#7a3cf0', material: '#e83fb0', work: '#8be9ff', other: '#9fb4c8', /** The tool he needs and hasn't got (play/toolglow.js). */ need: '#ffe14d' },
   faint: 0.34, edge: { tool: 0.65, material: 0.4, other: 0.55 }, lit: 0.95, line: 0.09, glow: 0.3,
   /** Storage: the pad beside the trailer, long and deep. (An orange box is as big as it is painted.) */
   pad: { w: 5.4, d: 3.4 },

@@ -12,10 +12,11 @@ const RIM = (near, far) => (s) => { s.vertexShader = s.vertexShader.replace('#in
     #endif
     nE = normalize(mat3(modelViewMatrix) * nE + vec3(1e-5)); gl_Position = projectionMatrix * vec4(mvPosition.xyz + nE * (${near} + ${far} * -mvPosition.z), 1.0);`); };
 
-export function makeGlow(scene) {
+/** wide: a wider edge, for the one thing he has to find (play/toolglow.js). */
+export function makeGlow(scene, wide = false) {
   const root = new THREE.Group(); root.name = 'aim glow'; root.matrixWorldAutoUpdate = false; scene.add(root); let on = '', parts = [], t = 0;
   const edge = new THREE.MeshBasicMaterial({ side: THREE.BackSide, toneMapped: false, fog: false }), glow = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  edge.onBeforeCompile = RIM('0.015', '0.0032');
+  edge.onBeforeCompile = wide ? RIM('0.02', '0.0056') : RIM('0.015', '0.0032'); edge.customProgramCacheKey = () => (wide ? 'wide edge' : 'edge');
   // the faint edge on everything near that can be pointed at: thinner, see-through, one material each so it can fade by itself
   const thin = new Map(), spare = [], paper = () => { const m = new THREE.MeshBasicMaterial({ side: THREE.BackSide, transparent: true, opacity: 0, toneMapped: false, fog: false }); m.onBeforeCompile = RIM('0.012', '0.0026'); m.customProgramCacheKey = () => 'faint edge'; return m; };
   const bar = new THREE.BoxGeometry(1, 1, 1), warm = [edge, glow].map((m) => { const q = new THREE.Mesh(bar, m); q.scale.setScalar(0.001); q.position.y = -5; scene.add(q); return q; });      // drawn once, too small to see, so the first real one doesn't stall the picture
@@ -30,7 +31,7 @@ export function makeGlow(scene) {
     /** c: the lit one, or null. y: how high the ground is. */
     set(dt, c, y) {
       const all = [].concat(c?.obj || []).filter((o) => o?.parent), id = all.map((o) => o.id).join(); if (id !== on) { clear(); on = id; if (id) { warm.forEach((q) => q.removeFromParent()); solids(all, 80, (m) => parts.push(twin(m, edge), twin(m, glow))); } }
-      t += dt; if (c) { edge.color.set(AIM.color[c.sort]); glow.color.set(AIM.color[c.sort]); } glow.opacity = AIM.glow * (0.7 + 0.3 * Math.sin(t * 5)) * (c?.soft ? 0.4 : 1);
+      t += dt; if (c) { edge.color.set(AIM.color[c.sort]); glow.color.set(AIM.color[c.sort]); } glow.opacity = AIM.glow * (0.7 + 0.3 * Math.sin(t * 5)) * (c?.soft ? 0.4 : 1); if (c?.beat) { edge.color.multiplyScalar(0.7 + 0.3 * Math.sin(t * 4)); if (c.flash) { edge.color.set('#ffffff'); glow.opacity = 0.2 + 0.7 * c.flash; } }      // beat: the edge breathes. flash: 1 to 0, once
       parts.forEach(follow);
       const F = c?.frame; frame.forEach((m, i) => { m.visible = !!F; if (!F) return; const [ax, az, bx, bz, h] = F, L = Math.hypot(bx - ax, bz - az), g = y(ax, az); m.material.color.set(AIM.color[c.sort]); m.rotation.y = -Math.atan2(bz - az, bx - ax); if (i < 2) { m.position.set(i ? bx : ax, g + h / 2, i ? bz : az); m.scale.set(0.12, h, 0.12); } else { m.position.set((ax + bx) / 2, g + (i === 2 ? 0.15 : h), (az + bz) / 2); m.scale.set(L, 0.12, 0.12); } });
     },
