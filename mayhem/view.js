@@ -72,7 +72,7 @@ export function makeView(M, { scene, dust = null } = {}) {
         o.position.set(lerp(p.prev.x, s.x, a), 0, lerp(p.prev.z, s.z, a)); o.rotation.set(0, p.prev.h + wrap(s.heading - p.prev.h) * a, 0); if (p.eye) { v2.set(...p.eye); p.person.look(v2); } else p.person.look(null);
         p.person.update(dt, { pose: POSE[p.mode] || (p.kind === 'you' && s.pose === 'dust' ? 'dust' : 'idle'), carry: s.carry || s.prop, gas: p.u, speed: s.speed, steer: p.mode === 'inHole' ? (p.rock || 0) : p.pipe ? clamp(p.pipe.om / 6, -1, 1) : (s.steer || 0) }); settle(p, lift);
       } else if (F.driving(p)) { const m = p.me; if (m?.hopping) o.position.y = max(o.position.y, gy(o.position.x, o.position.z)); }
-      else settle(p, lift);
+      else settle(p, lift + (p.person.over || 0));      // over: up a ladder, on the step box, in the air (actors/player.js, duo/puppet.js)
     }
     // hat, mud, loads
     const g = p.hat || !v.bare ? v.full : v.bare; if (p.person.mesh.geometry !== g && !(g === v.full && p.person.mesh.geometry === p.person.far)) p.person.mesh.geometry = g;

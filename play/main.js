@@ -35,6 +35,7 @@ import { makeHaul } from './haul.js';
 import { makeTemp } from './temp.js';
 import { clearBehind } from './curb.js';
 import { planRoute } from './route.js';
+import { makeFolks } from './folks.js';
 import { nextAt, leave, clearOld, arrive } from './nextyard.js';
 import { dressProject } from '../gen/project.js';
 import { offers, projectAt, jobSeed, unpack, fenceUp, townBook, lastTown, closeTown } from './town.js';
@@ -51,6 +52,7 @@ import { makeGates } from './gates.js';
 import { makePick } from './pick.js';
 import { makeAim } from './aim.js';
 import { makeGrabs } from './grabs.js';
+import { makeSections, ptOf } from './section.js';
 import { E } from '../shared/press.js';
 import { startKit } from '../shared/kit.js';
 import { loadPhysics } from '../mayhem/world.js';
@@ -78,8 +80,8 @@ const duo = Q.get('duo') && parent !== window && parent.PHLINK ? (await import('
 
 // ── The town, and which address on its street this time. ?seed= the town, ?at= the address; neither: back to the street you were fencing ──
 // What fence they want: not too like the last three you built. Two players: the town and the address decide, so both get the same one.
-// ── Career (play/careerplay.js): ?career=1, or the Career button on the first card. One player for now. A day at the shop, its board of calls ──
-const CAREER = !duo && Q.get('career') === '1' ? await import('./careerplay.js') : null, CB = CAREER ? CAREER.boot() : null;
+// ── Career (play/careerplay.js): ?career=1, or the Career button on the first card. A day at the shop, its board of calls. With a friend the host's page is inside friend.html (duo/shell.js) ──
+const CAREER = Q.get('career') === '1' && (!duo || parent.PHLINK.yard.career) ? await import('./careerplay.js') : null, CB = CAREER ? CAREER.boot(duo) : null;
 const want = ask(), lastThree = () => { if (duo) return null; try { const m = JSON.parse(localStorage.getItem('ph3d.projects') || '[]'); return Array.isArray(m) ? m.filter((q) => q && typeof q === 'object') : []; } catch { return []; } }, memory = lastThree();
 let seed = CB ? CB.seed : Q.get('seed') ? Number(Q.get('seed')) >>> 0 : lastTown()?.seed ?? newSeed() % 1000000, S = CB?.S || null, book = CB?.book || null, project = CB?.project || null;
 for (let i = 0, at = Q.get('at'); i < 60 && !project; i++, at = null) {
@@ -90,7 +92,7 @@ for (let i = 0, at = Q.get('at'); i < 60 && !project; i++, at = null) {
 }
 const cameFrom = CB ? null : Q.get('from'); Q.delete('from'); if (cameFrom) clearOld(S, cameFrom);      // the last yard, and where the truck stood (play/nextyard.js)
 if (!CB) { Q.set('seed', seed); Q.set('at', S.at); history.replaceState(null, '', `?${Q}`); dressProject(S, project); }      // Career dresses every call on the board before the town is drawn
-let job = jobSeed(S, seed); const up = Object.entries(book.done).filter(([k]) => k !== S.at).map(([k, t]) => [k, unpack(t)]).filter(([, f]) => f); for (const [k, f] of up) fenceUp(S, k, f);      // the ones already built stay up
+let job = jobSeed(S, seed); const up = Object.entries(book.done).filter(([k]) => k !== S.at || CB?.since?.[k]).map(([k, t]) => [k, unpack(t)]).filter(([, f]) => f); for (const [k, f] of up) fenceUp(S, k, f);      // the ones already built stay up
 
 const phone = matchMedia('(pointer: coarse)').matches, set = { high: Q.get('gfx') ? Q.get('gfx') !== 'low' : !phone };
 // The canvas has no see-through channel, so the page behind never shows in soft leaf edges (white sparkle along the far skyline). three always asks for one, so the context is made here.
@@ -108,7 +110,7 @@ await models;
 clearBehind(S, world); const home = CB ? CAREER.parkAt(CB, world) : null, truck = makeTruck({ ...(home || S.truck), world, surface }), auger = makeAuger({ x: 0, z: 0, world, surface }); let C = S.customer; const hx = (home ? CB.shop : C).side > 0 ? Math.PI : 0, SH = CB ? CB.shop : C.shop ? C : null;      // Career: the morning starts at the shop
 // the shop keeps a skid steer with forks on its apron, nose to the drive
 const loader = SH ? (() => { const hs = SH.house, [x, z] = lotToWorld(SH, hs.x0 + 29, -11), [fx, fz] = lotToWorld(SH, hs.x0 + 34, -11); return makeLoader({ x, z, heading: Math.atan2(-(fx - x), -(fz - z)), world, surface }); })() : null, ex = SH ? (() => { const hs = SH.house, [x, z] = lotToWorld(SH, hs.x0 + 19.5, -13), [fx, fz] = lotToWorld(SH, hs.x0 + 19.5, -8); return makeExcavator({ x, z, heading: Math.atan2(-(fx - x), -(fz - z)), world, surface }); })() : null, rigs = [truck, auger, loader, ex].filter(Boolean);
-const person = makePerson(duo ? duo.look : { seed: 7, role: 'foreman' }), beside = guest ? [5, -5, 8, -8].find((d) => world.free(S.truck.x + C.side * 3 + d, C.side * 25.5, 1.2)) ?? 3 : 0, me = makePlayer({ x: (home || S.truck).x + (home ? CB.shop : C).side * 3 + beside, z: (home ? CB.shop : C).side * 25.5, heading: hx, world, surface, person, machines: rigs });
+const person = makePerson(duo ? duo.look : { seed: 7, role: 'foreman' }), beside = guest ? [5, -5, 8, -8].find((d) => world.free((home || S.truck).x + (home ? CB.shop : C).side * 3 + d, (home ? CB.shop : C).side * 25.5, 1.2)) ?? 3 : 0, me = makePlayer({ x: (home || S.truck).x + (home ? CB.shop : C).side * 3 + beside, z: (home ? CB.shop : C).side * 25.5, heading: hx, world, surface, person, machines: rigs });
 let yard = makeYard({ S, world, me, auger, loader, ex, seed: job, duo, project, keep: !!CB }), { build, fence } = yard; E.point = Q.get('point') === '1' && !CB && !Q.get('bot') && Q.get('auto') !== '1' && !fence.old && !['wood', 'temp', 'farm', 'panel'].some((k) => fence.spec[k]);      // ?point=1, on chain link: point at it (play/aim.js). Everything else stays as it was
 const haul = makeHaul({ S, truck, auger, loader, ex, world, surface, yard, me, scene, duo, career: !!CB, route: CB || duo?.guest || Q.get('drive') === '0' ? null : (cameFrom && arrive(S, world, surface, cameFrom)) || planRoute(S, world, job) }), { trailer } = haul;
 scene.add(truck.obj, trailer.obj, auger.obj, person.obj); if (loader) scene.add(loader.obj); if (ex) scene.add(ex.obj);
@@ -134,7 +136,7 @@ const hud = makeHud({ S, yard, me, auger, truck, input, cam, phone, duo }); hud.
 const beacon = makeBeacon({ scene, y: place.y, small: E.point }); hud.beacon = (m) => beacon.set(m, m && E.point ? grabs.nearTo(m[0], m[2]) : null);
 on('digNote', (d) => !d.far && hud.say(d.text, 3.2)); let tuts = 0;
 on('crooked', (d) => { if (tuts++ % 2 === 0 || d.q < 0.2) hud.say(`Neighbour: "${TUTS[(tuts + seed) % TUTS.length]}"`, 4); });
-duo?.wire({ S, me, truck, auger, loader, ex, yard, build, fence, life, help, world, place, scene, hud, view, cam, haul, get wrap() { return wrap; } });
+duo?.wire({ S, me, truck, auger, loader, ex, yard, build, fence, life, help, world, place, scene, hud, view, cam, haul, get wrap() { return wrap; }, get folks() { return folks; } });
 
 sound.onmute = (m) => hud.say(m ? 'Sound off' : 'Sound on', 1.5);
 
@@ -148,7 +150,7 @@ async function stir() {
 }
 const onWall = (side) => { for (const r of side.runs.map((k) => fence.runs[k])) { const k = r.s0 + r.len / 2; r.phys = mh.wall({ x: side.ax + side.ux * k, z: side.az + side.uz * k, hx: r.len / 2, hz: 0.15, rot: -Math.atan2(side.uz, side.ux), top: 5 }); } }; const offWall = (r) => { if (r.phys) mh.unwall?.(r.phys); r.phys = null; }; yard.onWall = onWall; yard.offWall = offWall;
 hud.onIntro = (row) => { for (const l of LEVELS) { const b = document.createElement('button'); b.className = 'pick'; b.innerHTML = `${l.name}<small>${l.note}</small>`; b.onclick = () => { how = l; if (duo) parent.PHLINK.yard.level = l.id; localStorage.setItem('ph3d.mayhem', l.id); for (const q of row.children) q.classList.toggle('on', q === b); }; b.classList.toggle('on', l === how); row.append(b); } };
-const atFeet = (K) => (!how.level || !mh.prompt ? '' : wrap?.hint(K) || mh.prompt(you, K)), plain = (k, w) => w;      // a gate comes after whatever is at your feet
+let folks = null; const atFeet = (K) => (!how.level || !mh.prompt ? '' : wrap?.hint(K) || mh.prompt(you, K)), plain = (k, w) => w;      // a gate comes after whatever is at your feet
 let gates = makeGates({ fence, me, yard, redo: (r, wait) => yard.redo(r, wait), can: () => !duo || !build.done }); build.auto = !!bot || Q.get('auto') === '1';      // a page that plays itself starts its own work
 let temp = makeTemp({ fence, yard, haul, trailer: haul.trailer, mh: () => mh, level: () => how.level, me, duo, seed: job });      // temp fence panels: the trailer load and the wind (play/temp.js)
 const tryLevels = Q.get('levels'), levels = CB ? () => levelsOf(CB.co.tools) : /^[0-5]+$/.test(tryLevels || '') ? () => Object.fromEntries(STEPPED.map((id, i) => [id, +(tryLevels[i] ?? tryLevels.at(-1))])) : null;      // the company's tools. ?levels=5 or ?levels=012345 outside Career: to look at them (dev/levels-look.mjs)
@@ -156,11 +158,12 @@ kit = makeTools({ scene, me, yard, haul, truck, place, duo, mix, loaded: CB ? ()
 // What E will do is chosen in one place and said before you press it (play/pick.js)
 const RIDE = { truck: 'Drive the truck', loader: 'Drive the skid steer', auger: 'Get on the auger', ex: 'Get on the mini excavator' }, digsNow = () => !build.pass && !build.hands && build.plan?.kind === 'dig' && !build.cut?.has(build.plan.side.i);
 const doors = () => me.doors().map(({ m, d }) => { const k = m.kind, off = build.stop === m; const big = k === 'truck'; return { key: `in:${k}`, x: big ? d.x : m.state.x, z: big ? d.z : m.state.z, y: big ? 6 : 5, r: big ? 1 : 4, w: off ? -3 : k !== 'truck' && digsNow() ? 0 : 1, say: off ? `Get on the ${m.name || 'auger'} and move it off the fence line` : RIDE[k] || `Get on the ${m.name || k}`, obj: m.obj, soft: true }; });
-const eList = () => [yard.choices?.(), kit.choices(), gates.choices(), haul.choices(), wrap?.choices(), how.level ? mh.offers?.(you) : null, doors()];
-const grabs = E.point ? makeGrabs({ me, world, truck, trailer, rigs, yard: () => yard, kit: () => kit, load: () => haul.load, haul, gates: () => gates, wrap: () => wrap, mh: () => (how.level ? mh : null), you: () => you }) : null;      // ?point=1: point at it (play/aim.js)
+const eList = () => [yard.choices?.(), kit.choices(), gates.choices(), folks?.choices(), haul.choices(), wrap?.choices(), how.level ? mh.offers?.(you) : null, doors()];
+const grabs = E.point ? makeGrabs({ me, world, truck, trailer, rigs, yard: () => yard, kit: () => kit, load: () => haul.load, haul, gates: () => gates, wrap: () => wrap, mh: () => (how.level ? mh : null), you: () => you, folks: () => folks?.choices() }) : null;      // ?point=1: point at it (play/aim.js)
 const pick = E.point ? makeAim({ scene, cam, me, y: place.y, world, grabs, load: () => haul.load, kit: () => kit, work: () => yard.choices?.()[0] || null, free: () => { const s = me.state; if (playing && build.done && !shots.glided && !me.on) return 'hush'; return playing && (!haul.drive.on || haul.load?.road) && !me.on && !me.hopping && s.mode === 'walk' && !s.busy && !s.path && !yard.working && you.mode === 'free' && !you.pair; } }) : makePick({ scene, cam, me, y: place.y, free: () => { const s = me.state; if (playing && build.done && !shots.glided && !me.on && !build.auto) return 'hush'; return playing && !build.auto && !me.on && !me.hopping && s.mode === 'walk' && !s.busy && !s.carry && !yard.working && you.mode === 'free' && !you.barrow && !you.pair; }, sources: eList });
 if (E.point) view.tip = () => pick.tip;
 const toolglow = makeToolGlow({ scene, cam, me, y: place.y, kit: () => kit, pick: () => pick });      // the tool he needs next, and where it is
+const sections = E.point ? makeSections({ scene, y: place.y }) : null, lightUp = () => { const P = yard.working && !me.on ? build.pass : null, o = pick.job; sections.draw({ fence, cam, own: !playing || build.done ? null : o ? { q: o.q, pt: o.pt } : P?.task ? { q: P.task, pt: ptOf(fence, P.cp ?? -1) } : null, busy: !o, friends: playing && !build.done ? build.picks.map((k) => ({ q: k.q, pt: ptOf(fence, k.cp) })) : [] }); };      // the whole piece of fence he points at
 const zones = Q.get('zones') === '1' ? (await import('./zones.js')).makeZones({ scene, me, sources: eList, build: () => build, fence: () => fence, load: () => haul.load, y: place.y, free: (x, z) => world.free(x, z, 0.85) }) : null;      // a debug view: every place where a key does something, on the ground
 hud.picking = () => (E.on ? pick : null);
 hud.gate = () => (atFeet(plain) || !gates.near() ? '' : gates.fix ? 'fix' : 'gate');
@@ -180,7 +183,7 @@ on('gloveBack', (d) => { if (d.who === 'you') hud.say(d.bored ? 'He dropped your
 on('gooseHit', (d) => { if (d.who === 'you') hud.say('Goosed!', 1.6); });
 on('ghOut', (d) => { if (d.who === 'you') hud.say(d.bonk ? 'Right on the head!' : 'Evicted!', 1.8); });
 hud.troubleAt = () => mh.troubles?.mark(you) || null; if (yard.dock) yard.dock.traffic = (x, z, r) => life.state.cars.cars.some((k) => k.mode !== 'away' && k.mode !== 'parked' && !k.gone && Math.hypot(k.x - x, k.z - z) < r); life.set({ movers: () => { const d = mh?.troubles?.state.dv; return d?.active ? [{ x: d.x, z: d.z, h: d.h, v: Math.abs(d.v), back: d.v < 0, W: 8.2, L: 24.5 }] : []; } }); hud.goose = () => !!mh.troubles?.shooHint(you); hud.hail = () => mh.troubles?.waveHint?.(you) || null;
-hud.extra = () => { const n = mh.count; const rows = [...knocks.rows(), ['Knocked down', n.knocks], ['Fell in a hole', n.holes], ['Concrete spilled', n.spills], ['Carries tipped', n.tips], ['Groundhogs plugged', n.groundhogs], ['Sprinklers shut off', n.taps], ['Gloves rescued', n.gloves], ['Goose attacks', n.gooseHits], ['Gnomes on the bill', n.gnomes ? `${n.gnomes}, -$${n.gnomes * 10}` : 0], ['Cans sent flying', n.cans], ['Wound round the auger', n.wraps]].filter((r) => r[1]); if (n.longest.ft > 8) rows.push(['Longest flight', `${Math.round(n.longest.ft)} ft`]); return rows.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join(''); };
+hud.extra = () => { const n = mh.count; const rows = [...folks.rows(), ...knocks.rows(), ['Knocked down', n.knocks], ['Fell in a hole', n.holes], ['Concrete spilled', n.spills], ['Carries tipped', n.tips], ['Groundhogs plugged', n.groundhogs], ['Sprinklers shut off', n.taps], ['Gloves rescued', n.gloves], ['Goose attacks', n.gooseHits], ['Gnomes on the bill', n.gnomes ? `${n.gnomes}, -$${n.gnomes * 10}` : 0], ['Cans sent flying', n.cans], ['Wound round the auger', n.wraps]].filter((r) => r[1]); if (n.longest.ft > 8) rows.push(['Longest flight', `${Math.round(n.longest.ft)} ft`]); return rows.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join(''); };
 
 // ── Light: mid afternoon when you pull up, low sun when the last tie goes on ──
 let hour = 15, lit = -9;
@@ -215,7 +218,7 @@ function step() {
   // i.yaw is which way the picture faces: a push on a post follows it. (This note sat mid-line from 499c0fa to 2026-12-21 and hid the rest of the line: the game stepped before Start and passing cars were not solid.)
   const i = input.step(H); i.yaw = bot ? undefined : Math.atan2(cam.matrixWorld.elements[8], cam.matrixWorld.elements[10]); duo?.pre(H); if (!playing) return; cars();
   if (bot && build.pass && yard.working) { const b = bot(H, build, me.state); i.mx = b.mx; i.my = b.my; i.act.pressed = b.act && !i.act.down; i.act.down = b.act; if (b.alt !== undefined) { i.alt.pressed = b.alt && !i.alt.down; i.alt.down = b.alt; } }
-  pick.step(i, i.yaw); { const bad = yard.working && !me.on && you.mode === 'free' ? mh.troubles?.mark(you) : null; pick.note = bad && Math.hypot(bad[0] - me.state.x, bad[2] - me.state.z) < 10 ? { x: bad[0], y: bad[1], z: bad[2], say: 'Step off the work first. It waits for you' } : null; }
+  pick.step(i, i.yaw); folks.step(H, i); { const bad = yard.working && !me.on && you.mode === 'free' ? mh.troubles?.mark(you) : null; pick.note = bad && Math.hypot(bad[0] - me.state.x, bad[2] - me.state.z) < 10 ? { x: bad[0], y: bad[1], z: bad[2], say: 'Step off the work first. It waits for you' } : null; }
   wrap?.step(i); haul.step(i); yard.step(H, i); temp?.step(); kit.step(i); if (!E.point && (E.on || !atFeet(plain))) gates.step(i); kit.last(i, !!atFeet(plain)); haul.after(); help.update(); if (!guest) help.slip(H, mh, cam, how.level); mh.busy = yard.working && !build.pass?.free; mh.step(H, i, view.yaw); wrap?.after(); if (E.point) grabs.rest(H); crash.level = how.level; crash.step(H, mh, duo, Math.hypot(i.mx, i.my) > 0.3); knocks.step(H); duo?.post(H);
   if (i.honk.pressed && !me.on) emit('horn', { who: 'player', x: me.state.x, y: 5, z: me.state.z }); CR?.step(H, i); hotwire.step(H, i, fence, build);
 }
@@ -225,7 +228,7 @@ function frame(real) {
   driveview.aim({ fence, pass: yard.working ? build.pass : null, others: duo?.others }); toolview.aim({ fence, pass: build.pass, others: duo?.others, grip: steel.grip }); const kick = mh.draw(dt, a); if (kick) view.shake(kick); const L = mh.lens(real, view.yaw, cam.aspect), look = input.takeLook(); if (me.on?.boom && !input.eye && !(me.on.bit.depth > 0.05)) look.x = look.y = 0; look.hand = !!(look.x || look.y); tellView(real); view.zoom = L.zoom; look.x += L.x; look.y += L.y; if (build.done) finished += dt;
   const framed = yard.working && !!build.pass && !build.pass.free && !build.pass.walks && !build.going && (!duo || you.mode === 'free') && !me.on && !build.done; view.hint = framed ? shotOf(build.pass) : null; if (framed && build.kickNow > kicked + 0.04) view.shake(build.kickNow * 0.7); kicked = build.kickNow;
   shots.update(dt, look, { pass: false, aim: yard.aim, finish: build.done && !shots.glided && finished > 0.2 });
-  crash.draw(); spill.update(dt); standing.update(cam); steel.update(dt, { player: me.state, pass: build.pass, others: duo?.others }); tear?.update(dt); duo?.draw(cam); kit.draw(dt); toolview.update(dt, { fence, pass: build.pass, others: duo?.others, strung: steel.strung }); driveview.update(dt, { fence, pass: yard.working ? build.pass : null, others: duo?.others }); pullrig.update(dt, fence); fx.update(dt, cam, build.pass); marks.update(dt); dust.update(dt); beacon.update(dt, me.state); daylight(dt); cam.updateMatrixWorld(); town.update(cam); life.listen((cam.position.x + me.state.x) / 2, (cam.position.z + me.state.z) / 2, Math.atan2(cam.matrixWorld.elements[8], cam.matrixWorld.elements[10])); life.update(dt, cam); wrap?.draw(); pick.draw(dt, input.device === 'touch'); toolglow.draw(dt, playing && !build.done); if (zones && playing) zones.draw(dt); hud.update(dt, { playing, finished, glided: shots.glided });
+  crash.draw(); folks.draw(dt); spill.update(dt); standing.update(cam); steel.update(dt, { player: me.state, pass: build.pass, others: duo?.others }); tear?.update(dt); duo?.draw(cam); kit.draw(dt); toolview.update(dt, { fence, pass: build.pass, others: duo?.others, strung: steel.strung }); driveview.update(dt, { fence, pass: yard.working ? build.pass : null, others: duo?.others }); pullrig.update(dt, fence); fx.update(dt, cam, build.pass); marks.update(dt); dust.update(dt); beacon.update(dt, me.state); daylight(dt); cam.updateMatrixWorld(); town.update(cam); life.listen((cam.position.x + me.state.x) / 2, (cam.position.z + me.state.z) / 2, Math.atan2(cam.matrixWorld.elements[8], cam.matrixWorld.elements[10])); life.update(dt, cam); wrap?.draw(); pick.draw(dt, input.device === 'touch'); toolglow.draw(dt, playing && !build.done); if (sections) lightUp(); if (zones && playing) zones.draw(dt); hud.update(dt, { playing, finished, glided: shots.glided });
   gl.info.reset(); gl.render(scene, cam);
 }
 let raf = 0, n = 0, ft = 0, worst = 0, slow = 0;
@@ -244,7 +247,7 @@ addEventListener('keydown', (e) => { if (e.repeat || e.ctrlKey) return; if (e.co
 $('stats').hidden = Q.get('stats') !== '1';
 const start = async () => {
   gl.domElement.focus(); if (!bot) { try { gl.domElement.requestPointerLock()?.catch?.(() => {}); } catch { /* drag to look instead */ } }
-  fence.hard = how.level; haul.attach({ help, calm: !how.level, scene, level: how.level, you: () => you }); haul.toss = (v, up) => mh.toss?.(you, v, up); if (haul.load) haul.load.goose = hud.goose; try { await stir(); } catch (e) { console.warn('Knockdowns are off:', e); } playing = true; hud.start();
+  fence.hard = how.level; haul.attach({ help, calm: !how.level, scene, level: how.level, you: () => you }); haul.toss = (v, up) => mh.toss?.(you, v, up); if (haul.load) haul.load.goose = hud.goose; try { await stir(); } catch (e) { console.warn('Knockdowns are off:', e); if (duo && !duo.playing) duo.begin(mh, you, 0); } playing = true; hud.start();
 };
 
 // ── Career: the next Project in the same page. The old fence stays standing; everything that belonged to its yard is put away ──
@@ -252,23 +255,24 @@ async function switchTo(lot, J, R) {
   const kept = build.done; if (kept) standing.keep(fence, steel); else steel.dispose(); tear?.dispose(); temp?.dispose(); gates.dispose?.(); wrap?.dispose(); wrap = null; yard.dispose?.();
   for (const c of help.crew) c.person.obj.removeFromParent(); haul.load?.dispose(); haul.shed?.dispose?.(); haul.load = null; haul.shed = null; if (mh.dispose) mh.dispose(); mh = await makeMayhem({ level: 0 }); you = mh.you(me);
   crash.makeRoom(() => false); CAREER.aim(S, lot, world); C = S.customer; project = J; job = jobSeed(S, seed);
-  yard = makeYard({ S, world, me, auger, loader, ex, seed: job, project: J, keep: true, digger: CR.digger(J) }); build = yard.build; fence = yard.fence;
+  yard = makeYard({ S, world, me, auger, loader, ex, seed: job, duo, project: J, keep: true, digger: CR.digger(J) }); build = yard.build; fence = yard.fence;
   haul.retarget(yard, R?.(S.truck)); steel = createFenceView({ scene, renderer: gl, fence, ground: yard.ground, dress, seed: job }); life.set({ fence });
-  help = makeHelp({ S, yard, world, truck, auger, seed: job }); scene.add(...help.crew.map((c) => c.person.obj)); help.crew.forEach((c) => mh.crew(c)); shots = makeShots({ cam, view, world, build, me, folk: () => [me.state, ...help.crew.map((c) => c.state || c.st).filter(Boolean)] });
+  help = makeHelp({ S, yard, world, truck, auger, seed: job }); scene.add(...help.crew.map((c) => c.person.obj)); help.crew.forEach((c) => mh.crew(c)); duo?.retarget({ yard, build, fence, help }); shots = makeShots({ cam, view, world, build, me, folk: () => [me.state, ...help.crew.map((c) => c.state || c.st).filter(Boolean)] });
   kit.dispose(); kit = makeTools({ scene, me, yard, haul, truck, place, duo, mix, loaded: CB ? () => CB.co.tools.loaded : null, levels, byHand: () => !!yard.byHand?.(), say: (s) => hud.say(s, 3) }); toolview.clear(); driveview.clear(); pullrig.clear(); dust.retarget({ fence, build }); marks.retarget({ yard, fence }); marks.crew(help.crew); crash.makeRoom(offWork(fence, yard.lay.spots)); knocks.reset();
   hud.retarget(yard); tear = makeTear({ scene, gl, fence, dress, env: steel.envMap, seed: job, me, trailer, world, mh: () => mh, you: () => you, duo, build }); yard.onWall = onWall; yard.offWall = offWall; finished = 0; kicked = 0;
-  gates = makeGates({ fence, me, yard, redo: (r) => yard.redo(r), can: () => true }); build.auto = !!bot || Q.get('auto') === '1'; temp = makeTemp({ fence, yard, haul, trailer: haul.trailer, mh: () => mh, level: () => how.level, me, duo, seed: job });
-  if (playing) { fence.hard = how.level; haul.attach({ help, calm: !how.level, scene, level: how.level, you: () => you }); haul.toss = (v, up) => mh.toss?.(you, v, up); if (haul.load) haul.load.goose = hud.goose; try { await stir(); } catch (e) { console.warn('Knockdowns are off:', e); } }
+  gates = makeGates({ fence, me, yard, redo: (r, wait) => yard.redo(r, wait), can: () => !duo || !build.done }); build.auto = !!bot || Q.get('auto') === '1'; temp = makeTemp({ fence, yard, haul, trailer: haul.trailer, mh: () => mh, level: () => how.level, me, duo, seed: job });
+  if (playing) { fence.hard = how.level; haul.attach({ help, calm: !how.level, scene, level: how.level, you: () => you }); haul.toss = (v, up) => mh.toss?.(you, v, up); if (haul.load) haul.load.goose = hud.goose; try { await stir(); } catch (e) { console.warn('Knockdowns are off:', e); if (duo && !duo.playing) duo.begin(mh, you, 0); } }
   steel.relight(gl, clamp((hour - 16) / 3)); lit = -9; return kept;
 }
-const CR = CAREER ? CAREER.makeCareer({ boot: CB, gl, S, world, scene, truck, auger, loader, ex, me, haul, hud, view, input, life, get kit() { return kit; }, marks, get help() { return help; }, get yard() { return yard; }, get build() { return build; }, get fence() { return fence; }, get how() { return how; }, get playing() { return playing; }, get mh() { return mh; }, switchTo, bot }) : null;
-const G = window.PH = { get wrap() { return wrap; }, driveview, pullrig, hotwire, get tools() { return kit; }, toolglow, get temp() { return temp; }, get gates() { return gates; }, duo, book, standing, THREE, S, scene, cam, gl, me, truck, auger, loader, ex, trailer, haul, get yard() { return yard; }, get build() { return build; }, get fence() { return fence; }, view, get shots() { return shots; }, input, world, town, sky, hud, life, sound, get help() { return help; }, crash, knocks, spill, beacon, dust, marks, zones, get steel() { return steel; }, toolview, get tear() { return tear; }, get career() { return CR; }, get wrap() { return wrap; }, get mh() { return mh; }, get you() { return you; }, pick, grabs, E, frame, step, set, fps: 0, start, another, get hour() { return hour; },
+const CR = CAREER ? CAREER.makeCareer({ boot: CB, gl, S, world, scene, truck, auger, loader, ex, me, haul, hud, view, input, life, get kit() { return kit; }, marks, get help() { return help; }, get yard() { return yard; }, get build() { return build; }, get fence() { return fence; }, get how() { return how; }, get playing() { return playing; }, get mh() { return mh; }, get you() { return you; }, switchTo, bot, duo }) : null; if (duo) duo.career = CR;
+folks = makeFolks({ S, life, me, haul, hud, cam, scene, duo, seed, y: place.y, get yard() { return yard; }, get build() { return build; }, get fence() { return fence; }, get level() { return how.level; } });      // the customer, the neighbours, the kid's ball
+const G = window.PH = { folks, sections, get wrap() { return wrap; }, driveview, pullrig, hotwire, get tools() { return kit; }, toolglow, get temp() { return temp; }, get gates() { return gates; }, duo, book, standing, THREE, S, scene, cam, gl, me, truck, auger, loader, ex, trailer, haul, get yard() { return yard; }, get build() { return build; }, get fence() { return fence; }, view, get shots() { return shots; }, input, world, town, sky, hud, life, sound, get help() { return help; }, crash, knocks, spill, beacon, dust, marks, zones, get steel() { return steel; }, toolview, get tear() { return tear; }, get career() { return CR; }, get wrap() { return wrap; }, get mh() { return mh; }, get you() { return you; }, pick, grabs, E, frame, step, set, fps: 0, start, another, get hour() { return hour; },
   key(code, down = true) { dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, key: code, bubbles: true })); },
   run(sec, keys = [], each = null) { for (const k of keys) G.key(k); for (let i = 0; i < sec * 60; i++) { frame(H); if (each?.(i / 60)) break; } for (const k of keys) G.key(k, false); } };
 await gl.compileAsync(scene, cam); frame(1 / 60); frame(1 / 60); view3d.style.visibility = ''; go(); setTimeout(startKit, 60);      // the kit comes in behind the start card (shared/kit.js)
   if (how.level && !guest) setTimeout(loadPhysics, 600);
 if (duo) {
-  const mate = () => { const e = document.querySelector('.mate'); if (e) e.textContent = duo.mateReady ? `${duo.pal.name} is here and ready.` : `${duo.pal.name} is still loading. You can start now, they will drop in.`; }; duo.onMate = mate;
-  duo.onGo = async (level, at) => { how = LEVELS.find((l) => l.id === level) || LEVELS[1]; if (at) me.jump(...at); duo.restore(); hud.hideCard(); await start(); if (!input.locked) hud.say('Click the picture to look around with the mouse', 5); };
-  duo.whileHidden((dt) => { acc = Math.min(acc + dt, 0.5); while (acc >= H - 1e-7) { step(); acc -= H; } life.state.update(dt); }); if (guest) hud.wait(duo.pal.name); else hud.intro(start); duo.ready(); mate();
+  const mate = () => { const e = document.querySelector('.mate'), f = $('friend'); if (f) f.hidden = parent.PHLINK.linked; if (e) e.textContent = CR && !parent.PHLINK.linked ? '' : duo.mateReady ? `${duo.pal.name} is here and ready.` : `${duo.pal.name} is still loading. You can start now, they will drop in.`; }; duo.onMate = mate;
+  duo.onGo = async (level, at, call) => { how = LEVELS.find((l) => l.id === level) || LEVELS[1]; if (CR) await CR.follow(call); if (at) me.jump(...at); duo.restore(); hud.hideCard(); await start(); if (!input.locked) hud.say('Click the picture to look around with the mouse', 5); };
+  duo.whileHidden((dt) => { acc = Math.min(acc + dt, 0.5); while (acc >= H - 1e-7) { step(); acc -= H; } life.state.update(dt); }); if (guest && CR) CR.wait(); else if (guest) hud.wait(duo.pal.name); else (CR || hud).intro(start); duo.ready(); mate();
 } else if (CR) CR.intro(start); else if (Q.get('go') === '1') { hud.hideCard(); start().then(() => { if (!input.locked && !bot) hud.say('Click the picture to look around with the mouse', 5); }); } else hud.intro(start);

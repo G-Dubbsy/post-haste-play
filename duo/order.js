@@ -3,10 +3,11 @@
 // You build whichever part of the fence you like, in any order. Only the fence itself has rules, and only for the stretch they are about:
 //   the old fence out of a side     before new work on that side. A hole only waits for what stands right where it goes (fence/old.js inWay), and its post goes in as soon as it is dug
 //   a hole                          before its post
-//   every post of a stretch set     before its rail, stringers, panels, wire or gate   (a stretch runs from one end, corner or gate post to the next)
+//   its end and corner posts set and every line post dug (or driven)     before its top rail   (a stretch runs from one end, corner or gate post to the next)
+//   every post of a stretch set     before its mesh, stringers, panels, wire or gate: they are fastened to the posts
 //   the rail                        before the mesh, the mesh before the ties, the ties before the hog rings, the rings before the barbed wire
 //   the stringers of a bay          before its boards, every board on a side before its post tops
-//   the end and corner posts        before the driven ones between them, where those are set in concrete: they hold the string. Not on farm fence: all its posts in any order
+//   posts                           in any order, every kind, by anybody (his answer, 2026-12-23: let people make mistakes). Line posts driven before the ends stand have no string to go by: they wander more
 //   the machine with the pounder    one player at a time (duo/drivework.js)
 //   temp fence                      bases, then panels, then clamps and sandbags, then the gate
 //   farm fence                      a brace once its two posts stand, the wire once every post of the stretch stands, then staples and clips, then the hot wire where the Project has one
@@ -27,6 +28,13 @@ const NUM = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight
 /** The short names over the columns of the what-is-left board (play/left.js). The scrap has a line of its own. */
 export const COL = { down: 'Dig', snip: 'Old', roll: 'Old', unrail: 'Old', pull: 'Old', dig: 'Dig', set: 'Set', drive: 'Drive', drivem: 'Drive', plate: 'Bolt', rail: 'Rail', mesh: 'Mesh', ties: 'Ties', rings: 'Rings', barb: 'Barb', stringer: '2x4s', board: 'Boards', tops: 'Tops', panel: 'Panels', gate: 'Gate', base: 'Bases', tpanel: 'Panels', clamp: 'Clamps', bag: 'Bags', tgate: 'Gate', fset: 'Set', fbrace: 'Brace', fwire: 'Wire', fclip: 'Clips', fhot: 'Hot', fplug: 'Plug', funplug: 'Plug' };
 
+/** The one lock on the order (his answer, 2026-12-23): no top rail till the end and corner posts are set and every line post is dug, or driven. What is missing, in one line, or ''. */
+export function railWait(f, r) {
+  const a = r.posts.map((i) => f.posts[i]), ends = a.filter((p) => p.terminal && p.state !== 'set').length, line = a.filter((p) => !p.terminal), dig = line.filter((p) => !p.driven && !p.plate && p.state !== 'hole' && p.state !== 'post' && p.state !== 'set').length, drive = line.filter((p) => (p.driven || p.plate) && p.state !== 'set').length, L = [];
+  if (ends) L.push(`set ${num(ends)} end or corner post${ends > 1 ? 's' : ''}`); if (dig) L.push(`dig ${num(dig)} line post hole${dig > 1 ? 's' : ''}`); if (drive) L.push(`drive ${num(drive)} line post${drive > 1 ? 's' : ''}`);
+  return L.length ? `No top rail here yet: ${L.join(' and ')} first` : '';
+}
+
 /** What is missing before this piece may start: one plain sentence. '' when nothing is. at: where you stand, for what is only about the spot you are at. */
 export function why(f, q, at = null) {
   const r = q.run, sd = q.side; if (f.live && shocks(q.kind)) return 'The hot wire is live. Unplug it first';
@@ -36,14 +44,14 @@ export function why(f, q, at = null) {
     if (m) return IN_WAY_SAY[m.w]; if (q.kind !== 'set') return 'Take the old fence out of this side first';
   }
   /** So many of these posts are not standing yet. */
-  const stand = (ids, driven = true) => {
-    const a = ids.map((i) => f.posts[i]).filter((p) => p.state !== 'set' && (driven || (!p.driven && !p.plate))), n = a.length, gate = q.kind === 'gate' || q.kind === 'tgate', what = f.spec.temp ? 'base' : gate ? 'gate post' : a.every((p) => p.driven) && driven ? (a.some((p) => p.terminal) ? 'post' : 'line post') : !driven ? 'end and corner post' : 'post'; if (!n) return '';
+  const stand = (ids) => {
+    const a = ids.map((i) => f.posts[i]).filter((p) => p.state !== 'set'), n = a.length, gate = q.kind === 'gate' || q.kind === 'tgate', what = f.spec.temp ? 'base' : gate ? 'gate post' : a.every((p) => p.driven) ? (a.some((p) => p.terminal) ? 'post' : 'line post') : 'post'; if (!n) return '';
     const which = `${n === ids.length || gate ? '' : 'last '}${n > 1 || n < ids.length ? `${num(n)} ` : ''}${what}${n > 1 ? 's' : ''}`.replace('last one ', 'last '), dig = a.filter((p) => p.state === 'mark' && !p.driven).length;
     if (f.spec.temp) return `Put the ${which} down first`; if (a.every((p) => p.driven)) return `Drive the ${which} first`; return dig === n ? `Dig and set the ${which} first` : `Set the ${which} first`;
   };
   switch (q.kind) {
     case 'dig': return 'Dig the holes here first'; case 'set': case 'fset': return 'Dig the holes here first';
-    case 'plate': case 'base': return ''; case 'drive': case 'drivem': return f.spec.farm ? '' : stand(sd.posts, false);
+    case 'plate': case 'base': return ''; case 'drive': case 'drivem': return ''; case 'rail': return railWait(f, r);
     case 'mesh': return stand(r.posts) || 'Hang the top rail here first'; case 'ties': return 'Roll out and pull the mesh here first'; case 'rings': return 'Tie the mesh here first'; case 'barb': return 'Hog ring the bottom wire here first';
     case 'board': return stand(r.posts) || 'Put the stringers up here first'; case 'tops': return 'Nail the boards on this side first';
     case 'clamp': case 'bag': return 'Stand the panels up here first'; case 'tgate': return stand(r.posts) || 'Stand the panels on both sides of the opening first';

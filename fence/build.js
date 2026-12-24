@@ -41,19 +41,20 @@ export function makeCtx(B, fence, shout) {
   const grade = (step, when, at) => { const t = now(); if (Math.abs(t - told) < 0.09) return; told = t; shout('grade', { step, when, ...at }); };
   return {
     /** A hit that pays nothing by itself, or is paid later. */
-    grade: (q, at) => grade(stepOf(q), takeWhen(), at),
+    grade: (q, at) => { if (B.pass) B.pass.got = true; grade(stepOf(q), takeWhen(), at); },
     fence, emit: (t, d) => shout(t, d),
     flow: () => clamp(B.streak / 18),                       // 0..1, how well it's going right now. Speeds your hands and feet.
     kick: (k) => { B.kickNow = Math.max(B.kickNow, k); },
     /** It went wrong. why: what to say under REALLY BAD, null: say nothing (it was not a slip). */
     miss: (keep = 0.35, why = '') => {
-      B.streak = Math.floor(B.streak * keep); const w = takeWhen(); if (why === null) return; const g = B.pass?.guide?.(), e = B.pass?.err;
+      const w = takeWhen(); if (why === '' && B.pass?.foot && !B.pass.got) return;      // he walked up to it and has not got one yet: nothing has started, so nothing went wrong
+      B.streak = Math.floor(B.streak * keep); if (why === null) return; const g = B.pass?.guide?.(), e = B.pass?.err;
       const pays = !twice() && now() - slipped > SLIP_GAP; if (pays) { slipped = now(); B.money -= SLIP; B.cost = (B.cost || 0) + SLIP; B.awfuls = (B.awfuls || 0) + 1; B.slips = (B.slips || 0) + 1; }
       if (g && (g.x || g.z)) { const at = { x: g.x, y: (g.y ?? 2) + 0.8, z: g.z }; grade(0, why || w || (e < 0 ? 'early' : e > 0 ? 'late' : ''), at); if (pays) shout('money', { amount: -SLIP, q: 0, streak: B.streak, ...at }); }
     },
     /** Pays by the step it falls in (fence/grade.js). less: part pay, for a second try. quiet: true for one of many at once, no word. */
     hit: (raw, base, at, quiet = false, less = 1) => {
-      const step = stepOf(raw), q = GRADES[step].q, when = takeWhen(); if (quiet !== true) grade(step, when, at);
+      if (B.pass) B.pass.got = true; const step = stepOf(raw), q = GRADES[step].q, when = takeWhen(); if (quiet !== true) grade(step, when, at);
       if (twice()) { if (q >= 0.8) B.streak = Math.min(24, B.streak + 1); else if (q < 0.5 && !quiet) B.streak = Math.floor(B.streak * 0.5); return; }
       const full = payFor(base, q), amount = full > 0 ? full * less : full; B.money += amount; if (step <= BAD) { B.cost = (B.cost || 0) + payFor(base, GRADES[GOOD].q) - full; if (step) B.bads = (B.bads || 0) + 1; else B.awfuls = (B.awfuls || 0) + 1; } B.hits = (B.hits || 0) + 1; B.sumQ = (B.sumQ || 0) + q; B.best += payFor(base, 1);
       if (q >= 0.8) B.streak = Math.min(24, B.streak + 1); else if (q < 0.5 && !quiet) B.streak = Math.floor(B.streak * 0.5);

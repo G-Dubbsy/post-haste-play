@@ -37,7 +37,7 @@ export function layRow({ sp, box, ids, wide, open }) {
   return best;
 }
 
-export function makeGrabs({ me, world, truck, trailer, rigs, yard, kit, load, haul, gates, wrap, mh, you }) {
+export function makeGrabs({ me, world, truck, trailer, rigs, yard, kit, load, haul, gates, wrap, mh, you, folks = null }) {
   const st = me.state; let line = null, lineF = null, last = [], fresh = [], tick = 0, moved = new Map(); void trailer;      // fresh: put down since the last look round, so two things let go of together don't land on each other
   const lined = () => { const f = yard().fence; if (f !== lineF) { lineF = f; line = lineOf(f).map(([x, z]) => ({ kind: 'work', zone: spot(x, z, AIM.r.work) })); } return line; };
 
@@ -47,7 +47,7 @@ export function makeGrabs({ me, world, truck, trailer, rigs, yard, kit, load, ha
   /** The work on the fence. Two pieces of work in one place: the first one shows, the next when it is done. */
   function work(L) {
     const B = yard().build, f = yard().fence, at = []; if (!B.foot || B.done || (st.carry && !B.armful?.())) return;
-    for (const o of B.spotsNow) { const [x, z] = markOf(f, o.q, o); if (at.some((p) => hypot(p[0] - x, p[1] - z) < 3)) continue; at.push([x, z]); L.push({ key: `job:${o.id}`, id: o.id, sort: 'work', x, z, kind: 'work', zone: spot(x, z, AIM.r.work), y: 4.2, s: 'job', sSay: '' }); }
+    for (const o of B.spotsNow) { const [x, z] = markOf(f, o.q, o); if (at.some((p) => hypot(p[0] - x, p[1] - z) < 3)) continue; at.push([x, z]); L.push({ key: `job:${o.id}`, id: o.id, q: o.q, pt: o, sort: 'work', x, z, kind: 'work', zone: spot(x, z, AIM.r.work), y: 4.2, s: 'job', sSay: '' }); }
   }
   /** Material on the ground. Every one is there by itself, however they lie across each other: any post is as good as the next. With the key held down the nearest others of its kind come along too (G.next). */
   function piles(L, ld, M) {
@@ -79,6 +79,7 @@ export function makeGrabs({ me, world, truck, trailer, rigs, yard, kit, load, ha
       for (const p of ld?.places?.() || []) { const it = arm && (arm.n === 1 ? `the ${nameOf(arm.k, 1)}` : `the ${nameOf(arm.k, 2)}`); if (!arm && bare && !p.any) continue; const back = p.sp ? 'in the box' : 'back on the truck'; L.push({ key: p.key, sort: 'material', area: p, x: p.x, z: p.z, y: 3.4, place: true, eSay: arm ? `Put ${it} ${back}` : bare ? (p.sp ? 'Look in the box' : 'Look on the truck') : `Put it ${back}`, e: !wheels() && (arm || bare || ld.canStore(st.carry)) ? () => (arm || !bare ? ld.storeIn(p) : ld.openMenu(p)) : null }); }
       for (const h of W?.own?.lines() || []) L.push({ key: `hose:${h.i}`, sort: 'other', line: h, x: h.x, z: h.z, r: AIM.r.hose, y: 1.8, obj: h.obj, eSay: 'Take hold of the hose', e: bare && !arm && !wheels() ? () => W.own.take(h.i, h.x, h.z) : null });
       for (const c of haul.choices()) { const shed = c.key.startsWith('shed:'); L.push({ key: c.key, sort: shed ? 'material' : 'machine', kind: shed ? 'shed' : 'step', x: c.x, z: c.z, zone: spot(c.x, c.z, AIM.r.machine), y: c.y, obj: c.obj, via: true, [shed ? 'e' : 's']: true, [shed ? 'eSay' : 'sSay']: c.say }); }
+      for (const c of folks?.() || []) L.push({ key: c.key, sort: 'other', kind: 'other', x: c.x, z: c.z, zone: spot(c.x, c.z, AIM.r.machine), y: c.y, moving: true, sSay: c.say, s: () => { c.do(); return true; } });      // play/folks.js
       if (M && y) {
         for (const c of M.offers(y)) { const k = c.at.k; if (k === 'pick' || k === 'barrow') continue; const join = k === 'join'; L.push({ key: c.key, sort: 'other', kind: 'other', x: c.x, z: c.z, zone: spot(c.x, c.z, AIM.r.other), y: c.y, obj: c.obj, moving: k !== 'join', [join ? 'eSay' : 'sSay']: c.say, [join ? 'e' : 's']: () => { M.take(y, c.at); return true; } }); }
         for (const t of M.things.values()) {
@@ -113,6 +114,16 @@ export function makeGrabs({ me, world, truck, trailer, rigs, yard, kit, load, ha
     on: (o, x, z, size = AIM.size) => !!o.zone && far(o.zone, x, z) <= o.zone.p + size,
     /** How far it is from him: to the thing itself, not to its middle. */
     from: (o, x, z) => (o.area ? outside(o.area, x, z) : o.zone ? far(o.zone, x, z) : hypot(o.x - x, o.z - z)),
+    /**
+     * Nothing under the circle: the piece of work he stands at and roughly faces. For a stretch that is anywhere from its end post to its ring. The one nearest to the circle, so at a corner the side he looks at, and the
+     * one it was stays until another is clearly nearer or he turns away from it (AIM.catch, AIM.keep).
+     */
+    facing(L, x, z, h, was = null) {
+      let b = null, bs = 1e9; const fx = -sin(h), fz = -cos(h); for (const o of L) {
+        if (o.s !== 'job') continue; const kept = o.key === was, ax = o.pt.x, az = o.pt.z, ux = o.x - ax, uz = o.z - az, n = ux * ux + uz * uz, k = n && !o.pt.r ? max(0, min(1, ((x - ax) * ux + (z - az) * uz) / n)) : 1, dx = ax + ux * k - x, dz = az + uz * k - z, d = hypot(dx, dz), mx = ax + ux * 0.5 - x, mz = az + uz * 0.5 - z, c = max(d ? (dx * fx + dz * fz) / d : 1, (mx * fx + mz * fz) / (hypot(mx, mz) || 1)), cx = x + fx * AIM.ahead, cz = z + fz * AIM.ahead, j = n && !o.pt.r ? max(0, min(1, ((cx - ax) * ux + (cz - az) * uz) / n)) : 1, off = hypot(ax + ux * j - cx, az + uz * j - cz);
+        if (d > AIM.catch + (kept ? 0.8 : 0) || (d > 1.2 && c < (kept ? 0.2 : 0.45))) continue; const v = off + d * 0.3 - (kept ? AIM.keep : 0); if (v < bs) { bs = v; b = o; }
+      } return b;
+    },
     next(k, x, z) { let b = null, bd = AIM.pile; for (const o of last) if (o.k === k && o.e && !o.area) { const d = far(o.zone, x, z); if (d < bd) { bd = d; b = o; } } return b; },
     here: (k, x, z) => last.reduce((n, o) => (o.k === k && !o.area && far(o.zone, x, z) < AIM.pile ? n + o.n : n), 0),
     /** Nothing at all within 4 ft of it. */

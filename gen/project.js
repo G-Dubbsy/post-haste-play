@@ -48,6 +48,9 @@ function tieIn(H, s, R, back = true) {
     if (H.windows.some((w) => w.face === (s > 0 ? 'r' : 'l') && abs(w.z - z) < w.w / 2 + 0.8 && w.y < 4)) continue;
     return { x: x + s * 0.45, z };
   }
+  if (!back) return null;      // the front yard has its own way out
+  // the outer wall stops further forward (a garage in front that sticks out): on to the wall that is there, never an end in the grass
+  for (const k of [3, 4.5, 2.2, 6, 8, 1.4]) { const z = H.back + k, x = wallAt(H, s, z); if (x === null || wallAt(H, s, z - 0.8) !== x) continue; if (H.chimney && abs(H.chimney.x - x) < 3 && abs(z - H.chimney.z) < H.chimney.d / 2 + 1.4) continue; if (k > 1.4 && H.windows.some((w) => w.face === (s > 0 ? 'r' : 'l') && abs(w.z - z) < w.w / 2 + 0.8 && w.y < 4)) continue; return { x: x + s * 0.45, z }; }
   return null;
 }
 const weigh = (R, list) => { let t = 0; for (const [, w] of list) t += w; let r = R.next() * t; for (const [k, w] of list) if ((r -= w) <= 0) return k; return list[0][0]; };
@@ -55,7 +58,7 @@ const weigh = (R, list) => { let t = 0; for (const [, w] of list) t += w; let r 
 /** One try at a shape. null when this lot can't take it. */
 function layout(S, shape, R, try_ = 0) {
   const C = S.customer, H = C.house, L = S.line, cw = L.cw, hw = C.w / 2, back = L.back, o = L.open;
-  const a = tieIn(H, o, R) || { x: (o > 0 ? H.x1 : H.x0) + o * 0.45, z: H.back + 3 }, b = tieIn(H, -o, R) || { x: (o > 0 ? H.x0 : H.x1) - o * 0.45, z: H.back + 3 };
+  const last = (s) => ({ x: (wallAt(H, s, H.back + 3) ?? (s > 0 ? H.x1 : H.x0)) + s * 0.45, z: H.back + 3 }), a = tieIn(H, o, R) || last(o), b = tieIn(H, -o, R) || last(-o);
   const retA = abs(o * cw - a.x), retB = abs(o * cw + b.x), walk = (seg, ret, from = 3) => ({ side: seg, at: min(from, ret - 6) + 2, width: 4 });
   const ring = [[a.x, a.z], [o * cw, a.z], [o * cw, back], [-o * cw, back], [-o * cw, b.z], [b.x, b.z]];
   const byHouse = () => (retA >= 9 ? { gates: [walk(0, retA)], gate: 'walk gate by the house' } : { gates: [{ side: 1, at: 5.5, width: 4 }], gate: 'walk gate round the corner' });

@@ -28,7 +28,7 @@ export function makeRings(ctx, run, rev = false) {
     if (!foot && P.i === i0 && P.hand > from + (from < 1.2 ? (P.back ? 1.9 : 4) : P.back ? 0.8 : 1)) { P.back = true; player.pose = 'idle'; player.path = { ...L.path(L.len + 2, 0.9, -L.st * LANE, 9), auto: true }; return; }
     if (b) {
       const err = P.err = P.hand - b.s, [x, z] = L.at(b.s);
-      if (input.act?.pressed) {
+      if (input.act?.pressed || P.grab) {
         if (foot ? tapped(ctx, P, input, err, b.w) : err > -b.w * 1.3) { const q = P.i > i0 ? beatQ(err, b.w) : firstQ(err, b.w); score(b, q); ctx.emit('tie', { x, y: RING_Y, z, q, ring: true }); ctx.hit(q, 3, { x, y: 1.6, z }); ctx.kick(0.05); } else if (!foot) { slow = 0.2; ctx.miss(0.5); }
       } else if (!foot && P.i > i0 && (err > b.w || (L.along(player) > L.len - 1 && (P.end = (P.end || 0) + dt) > 0.9))) { score(b, 0); P.end = 0; ctx.miss(); }
     }

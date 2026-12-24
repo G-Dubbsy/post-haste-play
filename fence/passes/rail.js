@@ -20,7 +20,8 @@ export function makeRail(ctx, run, rev = false) {
   beats.sort((a, b) => a.s - b.s);
   const P = { kind: 'rail', run, side, progress: 0, done: false, hand: -2, beats, i: 0, beat: beats[0], count: beats.length, t: 0, slow: 0, shove: 0 };
   const R = run.rail, old = R.rev === rev && R.done?.length ? R.done : null, i0 = old ? old.length : 0; R.rev = rev; if (!old) { R.sticks = []; R.to = 0; R.wire = 0; R.done = []; }
-  const slopAt = (b) => (b.post ? 1 - (b.post.setQ ?? 1) : 1 - Math.min(...[run.bays.map((i) => f.bays[i])[bayOf(b.s)]].flatMap((y) => [f.posts[y.a].setQ ?? 1, f.posts[y.b].setQ ?? 1])));
+  const holds = (p) => (p.state === 'set' ? p.setQ ?? 1 : 0.5);      // only a hole there yet, or concrete that is still wet: the rail hangs loose at that spot
+  const slopAt = (b) => (b.post ? 1 - holds(b.post) : 1 - Math.min(...[run.bays.map((i) => f.bays[i])[bayOf(b.s)]].flatMap((y) => [holds(f.posts[y.a]), holds(f.posts[y.b])])));
   const bayOf = (s) => { const k = rev ? run.len - s : s; let j = 0; while (j < run.bays.length - 1 && k > run.at[j + 1] + 0.01) j++; return j; };
   for (const b of beats) { b.slop = clamp(slopAt(b) * 1.15); b.w = 1.0 * (1 - 0.5 * b.slop); b.q = -1; }
   let ns = 0;

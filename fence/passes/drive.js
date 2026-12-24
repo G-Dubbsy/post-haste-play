@@ -41,7 +41,12 @@ export const DRIVE = {
 /** A rock: how fast the post goes through it (1 = no rock) with the gas pounder, the hand driver and the machine, and how hard it is knocked over. */
 export const ROCK = { gas: 0.25, hand: 0.35, mach: 0.35, first: 108, knock: 81, every: 0.5, loose: 0.42 };      // his answer, 2026-12-22: a quarter of the speed, and the knock half as big again as it was (72 and 54)
 /** The step ladder. over: handles higher than this over the grass need it (gas pounder, hand driver). reach: how high he likes them over his boots. most: the highest step. */
-export const LADDER = { over: [7.7, 6.9], reach: [6.1, 5.5], handle: [0.55, -0.82], most: 7, step: 0.27, ring: 0.36, beat: 1.5, rock: 0.7 };
+export const LADDER = { over: [7.7, 6.9], reach: [6.1, 5.5], handle: [0.55, -0.82], most: 7, step: 0.34, ring: 0.36, beat: 1.5, rock: 0.7, on: 0.45, back: 0.35, ease: 9 };
+/** How tall the one step ladder of this Project is, feet: tall enough for its tallest post. */
+const HIGH = new WeakMap();
+export function ladderHigh(f) { if (!HIGH.has(f)) { let n = 0; for (const p of f.posts) if (p.driven) n = max(n, stepFor(f, { ...p, state: 'stake' }, true)); HIGH.set(f, max(5, n + 1.2)); } return HIGH.get(f); }
+/** How far out from the middle of the ladder its steps are, y feet up. */
+export const stepOut = (y, high) => 0.95 - 0.79 * clamp(y / high);
 /** The machine: how far from the post it stands, how far its arm sits to one side, how fast it rolls and turns, and what it changes in DRIVE. */
 export const MACH = { loader: { reach: 6.9, side: 0, seat: [0, 2.95, 0.35] }, ex: { reach: 8.2, side: 0.55, seat: [-1.32, 2.5, 0.2] }, roll: 9, turn: 2.6, beat: 0.42, tune: { drift: 2.1, run: 0.3, feet: 0.85 } };
 // What the ground does to a post going in. fast: speed. grip: how far down before it starts to hold and when it is solid. drift: wander.
@@ -90,7 +95,7 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
   let Y, D, T, tall; const pick = (p) => { Y = makeOf(f, p); D = tuneOf(Y, mach); T = driveDepth(f, p); tall = tallOf(f, p); };
   const P = { kind: mach ? 'drivem' : 'drive', mach, side, lane: L, progress: 0, done: !left().length, phase: 'walk', post: left()[0] || null, count: mine.length, lean: 0, leanV: 0, bias: 0, grip: 0, near: 9, t: 0, deep: 0, target: 0, gas: mach || (ctx.has?.('pounder') ?? true), swing: 0, step: 0, climb: 0, lad: false, on: false, rock: false };
   if (P.post || mine[0]) { pick(P.post || mine[0]); P.target = T; }
-  let first = P.post, F = FEEL.loam, up = 0, away = 0, want = 0, band = null, loose = 0, hit = 0, bang = 0, wobble = 0, beat = 0, went = null, me = null, h = 0, stall = 0;
+  let first = P.post, F = FEEL.loam, up = 0, away = 0, want = 0, band = null, loose = 0, hit = 0, bang = 0, wobble = 0, beat = 0, went = null, me = null, h = 0, stall = 0, loosely = 1, rise = 0, pace1 = 0;
   const across = pusher(-L.uz, L.ux, 'mx'), along = (p) => (p.mx - L.ox) * L.ux + (p.mz - L.oz) * L.uz, rig = () => rigOf(f, side), K = () => MACH[rig().kind] || MACH.loader;
   /** Which side of the line the machine works from: the yard side, unless there is no room for it there. */
   let lat = mach ? (() => { const r = K().reach, ok = (k) => !f.freeAt || mine.every((p) => { const [x, z] = L.at(along(p), k * r); return f.freeAt(x, z); }); return r * (ok(L.inR) || !ok(-L.inR) ? L.inR : -L.inR); })() : 0;
@@ -108,6 +113,8 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
   P.carry = (dt, st) => { if (!P.on || hypot(st.x - rig().x, st.z - rig().z) > 4) return; h += clamp(wrap(st.heading - h), -MACH.turn * dt, MACH.turn * dt); put(st); };
   const getOff = () => { if (!P.on) return; P.on = rig().on = false; const lost = me && hypot(me.x - rig().x, me.z - rig().z) > 4; parkRig(f); if (me && !lost) { const [x, z] = door(); me.x = x; me.z = z; me.pose = 'idle'; me.path = null; } };
   // ── the ladder ──
+  /** He is on it: how high, and how far back from where he works. Up to the steps while he climbs, in over them once he is up. actors/player.js brings him to the grass when nobody says this any more. */
+  const perch = (player, climbing, dt) => { rise = clamp(rise + (climbing ? 5 : -5) * dt); player.up = P.step; player.back = rise * rise * (3 - 2 * rise) * (stepOut(P.step, ladderHigh(f)) + LADDER.back); player.rung = 3; };
   const needs = (p) => !mach && stepFor(f, p, !P.gas) > 0, laid = (p) => f.lad?.at === p.id;
   const lay = (x, z) => { f.lad = { x, z, h: atan2(-L.ux, -L.uz), at: null }; P.lad = false; };
   /** Is he there yet? Round the fence, not through it. */
@@ -121,8 +128,10 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
     if (was && laid(was)) { f.lad.at = null; if (P.post && needs(P.post)) P.lad = true; }      // it comes along to the next one
     if (mach && foot) P.phase = 'ride'; if (!P.post) { P.done = true; P.progress = 1; if (P.lad && me) lay(me.x, me.z); if (!(mach && foot)) getOff(); }      // on his own feet he may go straight on to another side with it: duo/work.js
   };
+  /** The ends and corners in concrete hold the string. Without it he can drive all he likes, only it wanders more. Farm fence has no string. */
+  const strung = () => !!f.spec.farm || side.posts.every((i) => { const o = f.posts[i]; return o.driven || o.plate || o.state === 'set'; });
   const start = (p) => {
-    pick(p); P.target = T; F = FEEL[p.ground.soil] || FEEL.loam; P.note = F.note || ''; P.leanV = 0; away = 0; band = null; loose = 0; P.step = P.climb = 0; P.rock = false;
+    pick(p); P.target = T; F = FEEL[p.ground.soil] || FEEL.loam; loosely = strung() ? 1 : 1.35; P.note = loosely > 1 ? 'No string yet: the end posts are not set. It wanders more' : F.note || ''; P.leanV = 0; away = 0; band = null; loose = 0; P.step = P.climb = rise = pace1 = 0; P.rock = false;
     if (p.state === 'post') { p.drop = 0; P.deep = want = clamp(T - p.high / 12, 0, T + D.deepest / 12); P.lean = P.bias = leanRight(p, L.ux, L.uz); P.phase = needs(p) ? 'climb' : 'hold'; return; }
     p.state = 'post'; P.deep = want = 0; P.lean = P.bias = p.ground.tilt * 1.6; p.drop = 1; up = 0; sees(p); P.phase = 'stand'; ctx.emit('carryGrab', { x: p.x, y: 2, z: p.z, q: 0.5 });
   };
@@ -141,7 +150,7 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
   /** The post in the ground, whatever is going on: it leans, he pushes, the ground holds. down: it is being driven right now. */
   function sway(dt, input, down, pace) {
     const G = F.grip || [0.14, 0.85], help = clamp(ctx.help?.() || 0), mx = across(input), p = P.post, own = lerp(1, D.held, help) * (1 + wobble); P.grip = ramp(P.deep / T, ...G) * (P.rock ? 1 - ROCK.loose : 1); const free = 1 - 0.93 * P.grip; P.helped = help > 0;
-    if (down) { P.bias += (wob(p.id * 7 + 3, P.t * 0.75) * D.drift * (F.drift || 1) + P.lean * D.run) * free * own * pace * dt; P.bias += (P.lean - P.bias) * D.take * max(0.35, pace) * dt; }
+    if (down) { P.bias += (wob(p.id * 7 + 3, P.t * 0.75) * D.drift * (F.drift || 1) * loosely + P.lean * D.run) * free * own * pace * dt; P.bias += (P.lean - P.bias) * D.take * max(0.35, pace) * dt; }
     if (help) P.bias -= P.bias * help * 2.2 * free * dt;
     P.leanV += (mx * 74 * free - (P.lean - P.bias) * 13 * free) * dt; P.leanV -= P.leanV * (3.6 + 26 * P.grip) * dt; P.lean = clamp(P.lean + P.leanV * dt, -11, 11);
   }
@@ -190,8 +199,9 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
       if (input.act?.pressed && beat > 0.12) { const q = beatQ(P.err, LADDER.ring); wobble = (1 - q) * LADDER.rock; f.lad = { x: player.x, z: player.z, h: player.heading, at: p.id, rock: 1 - q }; P.lad = false; P.err = null; P.tiltL = 0; ctx.grade?.(q, { x: player.x, y: 4, z: player.z }); ctx.emit('railStep', { x: player.x, y: 1, z: player.z, q }); if (q < 0.5) ctx.emit('digNote', { text: 'The ladder rocks. The post is harder to keep plumb from up there' }); P.phase = 'walk'; P.ask = false; first = p; } return;
     }
     if (P.phase === 'stand') { up += dt / D.up; const k = clamp(up); p.drop = 1 - k * k * (3 - 2 * k); player.gas = 1 - k; if (up >= 1) { p.drop = 0; P.phase = needs(p) ? 'climb' : 'hold'; P.leanV = P.lean > 0 ? 8 : -8; ctx.emit('postDrop', { x: p.x, y: 0, z: p.z, q: 0.5, terminal: false, driven: true, wood: Y.wood }); ctx.kick(0.25); } return; }
-    if (P.phase === 'climb') {      // up the ladder, a step at a time
-      const n = stepFor(f, p, !P.gas), was = P.step; if (!laid(p)) { P.phase = 'walk'; return; } if (input.my > 0.2) P.climb = min(1, P.climb + dt / (LADDER.step * n)); P.step = Math.floor(P.climb * n + 1e-6); if (P.step !== was) ctx.emit('step', { surface: 'concrete', x: player.x, y: P.step, z: player.z, q: 0.5 });
+    if (P.phase === 'climb') {      // up the ladder and down again, as he holds the key
+      const n = max(1, stepFor(f, p, !P.gas, true)), was = P.step; if (!laid(p)) { P.phase = 'walk'; return; } const go = abs(input.my || 0) > 0.2 ? clamp(input.my, -1, 1) : 0; pace1 += clamp(go / LADDER.step - pace1, -dt * LADDER.ease, dt * LADDER.ease); P.step = clamp(P.step + pace1 * dt, 0, n); if (P.step === 0 && pace1 < 0 || P.step >= n) pace1 = 0; P.climb = P.step / n; if (Math.floor(P.step) !== Math.floor(was)) ctx.emit('step', { surface: 'concrete', x: player.x, y: P.step, z: player.z, q: 0.5 });
+      player.pose = 'climb'; player.gas = P.step; perch(player, true, dt);
       sway(dt, { ...input, my: 0 }, false, 0); sees(p); if (P.climb >= 1) { P.phase = 'hold'; away = -9; } return;
     }
     const off = (P.deep - T) * 12;      // inches past the ring
@@ -200,7 +210,7 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
       if (input.act?.pressed || (input.my > 0.3 && !across.deep && (away += dt) > 0.5)) finish(); return;
     }
     if (p.state === 'stake') p.state = 'post';      // two players: the other one laid it down as he let go of it, and it is in your hands
-    P.phase = act ? 'pound' : 'hold'; pound(dt, input, act); P.close = P.phase === 'pound' && P.deep > T - 0.12; sees(p); if (P.step) P.step = min(P.step, stepFor(f, p, !P.gas, true));      // he comes down as it goes down
+    P.phase = act ? 'pound' : 'hold'; pound(dt, input, act); P.close = P.phase === 'pound' && P.deep > T - 0.12; sees(p); if (P.step) { P.step = max(min(P.step, stepFor(f, p, !P.gas, true)), P.step - 2.2 * dt); perch(player, false, dt); if (!act && input.my < -0.3 && !across.deep) { P.phase = 'climb'; pace1 = 0; return; } }      // he comes down as it goes down, and by himself with S
     if (!(input.my > 0.3)) away = 0; else if (!act && !across.deep) away += dt;      // walking on leaves it as it stands
     if (!act && abs(off) <= D.ok) finish(); else if (!act && off > D.ok) { P.phase = 'deep'; away = 0; } else if (away > 0.5 && P.deep > T * 0.6) finish();
   };
@@ -225,7 +235,7 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
     if (R) return { x: R.x, y: 4, z: R.z, label: `To the ${rigName(f)}` };
     if (P.phase === 'ride') return { x: p.mx, z: p.mz, label: P.can ? '' : 'Drive it up to a post', key: P.can ? ['Space', p.state === 'post' ? 'carry on with this post' : 'drive this post'] : null, or: P.can ? ['E', 'get off'] : null, mark: [p.mx, 4, p.mz, 'Drive this post'] };
     if (P.phase === 'lset') return { ...at, y: 3.4, ring: true, err: P.err, bands: LEVEL, key: ['Space', 'stand the ladder level, tap on the ring'] };
-    if (P.phase === 'climb') return { ...at, on: true, label: '', key: ['W', 'hold to climb the ladder'] };
+    if (P.phase === 'climb') return { ...at, on: true, label: '', key: P.step > 0.05 ? ['W S', 'up and down the ladder'] : ['W', 'hold to climb the ladder'] };
     if (P.phase === 'walk') return { ...at, x: p.mx, z: p.mz, label: P.near > 0.3 ? (P.lad ? 'Ladder to the post' : P.post === first ? 'To the post' : 'To the next post') : '', key: P.near > 0.3 ? null : ['Space', p.state === 'post' ? 'carry on with this post' : 'stand the post up'] };
     if (P.phase === 'stand') return { ...at, on: true, label: 'Up it goes' };
     const high = (T - P.deep) * 12; Object.assign(at, { live: [row('Plumb', P.lean * (stand(p)[1] < 0 ? -1 : 1), PLUMB), row('Depth', -high, DEEP, { fill: true })], sofar: worth(min(0, high)) });
@@ -236,7 +246,7 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
   };
   P.cam = () => {      // the machine from behind, up high and a little to one side: the post leans across the screen
     if (P.phase === 'walk' || P.phase === 'mount' || !P.post) return mach ? { dist: 21, height: 11, yaw: (Math.PI / 2 - 1) * sign(lat), look: null, k: 2.2 } : { dist: 12, height: 6.4, yaw: -0.3 * L.st, look: null, k: 2.4 };
-    const p = P.post, hi = tall + p.high / 12, tallK = P.phase === 'climb' || P.step ? 1.18 : 1; return { dist: (mach ? 17 : 11.5) * tallK, height: mach ? 11 : 5.6 * tallK, yaw: mach ? (Math.PI / 2 + (stand(p)[1] < 0 ? 1 : -1)) * sign(lat) : (stand(p)[1] < 0 ? Math.PI - 0.55 : -0.55) * L.st, look: { x: p.x, y: clamp(hi * 0.5, 2.7, mach || P.step ? 6 : 4.6), z: p.z }, k: 2.8 };
+    const p = P.post, hi = tall + p.high / 12, upK = P.phase === 'climb' ? 1 : clamp(P.step), tallK = 1 + 0.18 * upK; return { dist: (mach ? 17 : 11.5) * tallK, height: mach ? 11 : 5.6 * tallK, yaw: mach ? (Math.PI / 2 + (stand(p)[1] < 0 ? 1 : -1)) * sign(lat) : (stand(p)[1] < 0 ? Math.PI - 0.55 : -0.55) * L.st, look: { x: p.x, y: clamp(hi * 0.5, 2.7, mach ? 6 : lerp(4.6, 6, upK)), z: p.z }, k: 2.8 };
   };
   Object.defineProperties(P, { byHand: { get: () => !P.gas }, /** Where the machine's front points. */ face: { get: () => h } });
   Object.defineProperty(P, 'waits', { get: () => P.phase === 'walk' && P.post === first && !(mach && !P.on) });

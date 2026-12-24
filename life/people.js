@@ -104,6 +104,7 @@ export function makePeople(T, seed, { emit = () => {} } = {}) {
   const beside = (c, side, back = 0) => [c.x + Math.cos(c.h) * side * (c.W / 2 + 1.5) + Math.sin(c.h) * back, c.z - Math.sin(c.h) * side * (c.W / 2 + 1.5) + Math.cos(c.h) * back];
   const A = {
     people, doors, lawns, window: win, level: 1, kid, customer, mowHand,
+    /** For play/folks.js: somebody new, still indoors, and how anybody here gets about. */ hire: (role) => add(role, { hidden: true, pace: 4.6 }), kit: { exit, goHome, stroll, gaitPose, set, busy, go, walk, face },
     /** The seed the next one out will have (see add), so the drawing can have the body ready. */
     get nextSeed() { return (seed * 31 + (id + 1) * 977) >>> 0; },
     /** The bus let a kid off. */
@@ -125,6 +126,7 @@ export function makePeople(T, seed, { emit = () => {} } = {}) {
         p.mt += dt; p.lookAt = null; if (p.hidden && p.mode !== 'wait' && p.mode !== 'inside') continue;
         if (p.fall) { if (fall(p, dt, { open: T.nav.open, ground: T.ground, emit })) onward(p); if (p.dog) p.dog.v = 0; continue; }
         if (p === kid) { biking(p, dt, W); p.y = T.ground(p.x, p.z); continue; }
+        if (p.mode === 'task' && p.task) { p.y = T.ground(p.x, p.z); p.task(p, dt, W); continue; }      // somebody with something to do at the Project (play/folks.js)
         if (p.mode === 'exit') { const h = p.home, d = doorOf(h); if (p.mt > 0.45 && !p.path) goBy(p, [h.sill, h.top, h.foot]); if (p.path && walk(T, p, dt, 3.6, { turn: 6, stop: 0.7, ease: false })) { p.free = false; p.y = 0; d.want = 0; p.next(); } else { if (p.path && p.i > 1) d.want = 0; p.y = porchY(h, p.x, p.z); } p.pose = gaitPose(p); }
         else if (p.mode === 'toDoor') { if (stroll(p, dt, W, p.pace > 8 ? p.pace * 0.8 : p.pace, { stop: 0.9 })) { if (busy(p.home)) { p.mt = 0; } else { p.free = true; goBy(p, [p.home.top, p.home.sill, p.home.inside]); set(p, 'enter'); } } p.pose = gaitPose(p); p.y = T.ground(p.x, p.z); }
         else if (p.mode === 'enter') { const h = p.home, d = doorOf(h); if (p.i >= 2) d.want = 1; const at = Math.hypot(p.x - h.sill[0], p.z - h.sill[1]), hold = at < 1.4 && d.open < 0.7 && p.i === 3; const done = hold ? (p.v = 0, false) : walk(T, p, dt, 3.2, { turn: 7, stop: 0.6, ease: false }); p.y = porchY(h, p.x, p.z); p.pose = gaitPose(p); if (done) { d.want = 0; emit('screenDoor', { x: d.x, z: d.z, gain: 0.8 }); p.free = false; if (p.then === 'gone') p.gone = true; else if (p.then === 'inside') { p.hidden = true; set(p, 'inside'); comeOut = R.range(60, 120); } else { p.hidden = true; set(p, 'wait'); mowAt = R.range(25, 60); } } }

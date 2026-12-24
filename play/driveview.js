@@ -11,11 +11,11 @@ import { emit, on } from '../shared/bus.js';
 import { mats } from '../actors/mats.js';
 import { lookOf } from '../shared/rust.js';
 import { SKINS } from '../shared/skins.js';
-import { POSES, K, SIDES } from '../actors/poses.js';
+import { POSES, K, SIDES, rungs } from '../actors/poses.js';
 import { kitHere, whole, bits, spot } from '../shared/kit.js';
 import { postPoint } from '../fence/shape.js';
 import { makeOf, tallOf, anyDriven } from '../fence/driven.js';
-import { stepFor, LADDER } from '../fence/passes/drive.js';
+import { stepFor, ladderHigh, stepOut, LADDER } from '../fence/passes/drive.js';
 import { Shape } from '../actors/shape.js';
 import { makeMastRig } from './mastrig.js';
 import { hue } from '../view/fxpool.js';
@@ -40,7 +40,7 @@ const mesh = (g, m = 'cloth') => { const o = new THREE.Mesh(g, mats[m]); o.castS
 /** A step ladder, open, `high` feet: its feet on the ground at the origin, the steps toward +z (him). */
 const ladders = new Map();
 function ladderOf(high) {
-  if (ladders.has(high)) return ladders.get(high); const S = new Shape(), Y = '#e3b21c', z0 = 0.95, z1 = 0.16, zAt = (y) => z0 + (z1 - z0) * y / high;
+  if (ladders.has(high)) return ladders.get(high); const S = new Shape(), Y = '#e3b21c', zAt = (y) => stepOut(y, high), z0 = zAt(0), z1 = zAt(high);
   for (const k of [-1, 1]) { S.bar([k * 0.8, 0.04, z0], [k * 0.52, high, z1], 0.055, Y, 6); S.bar([k * 0.8, 0.04, -z0], [k * 0.5, high, -z1], 0.045, Y, 6); S.bar([k * 0.72, high * 0.36, zAt(high * 0.36)], [k * 0.72, high * 0.36, -zAt(high * 0.36)], 0.025, '#8d979b', 5); for (const z of [z0, -z0]) S.box(0.2, 0.1, 0.24, k * 0.8, 0.05, z, '#26292b', { r: 0 }); }
   for (let y = 1; y < high - 0.4; y++) { const w = 1.6 - 0.56 * y / high; S.box(w, 0.07, 0.4, 0, y - 0.035, zAt(y) - 0.1, '#c9d0d3', { r: 0 }); if (y % 2) S.bar([-w / 2, y, -zAt(y)], [w / 2, y, -zAt(y)], 0.03, '#c9d0d3', 5); } S.box(1.2, 0.12, 0.62, 0, high, 0, Y, { r: 0.02 });
   const g = S.geometry(); ladders.set(high, g); return g;
@@ -48,10 +48,8 @@ function ladderOf(high) {
 
 export function makeDriveView({ scene, me, duo = null, air = null, place = null, soil = null, world = null }) {
   const root = new THREE.Group(); root.name = 'post driving'; scene.add(root); const recs = new Map(), q = new THREE.Quaternion(), qy = new THREE.Quaternion(), v = new V3(), w = new V3(), ax = new V3(); let t = 0;
-  const paints = new Map(), paint = (c) => { if (!paints.has(c)) paints.set(c, new THREE.MeshBasicMaterial({ color: c, toneMapped: false })); return paints.get(c); }, ringG = new THREE.CylinderGeometry(1, 1, 0.13, 14, 1, true), mast = makeMastRig({ scene, world, place }); let sized = null, rung = 0;
-  /** One ladder for the whole Project: tall enough for its tallest post. */
-  const tallest = (f) => { if (sized !== f) { sized = f; rung = 0; for (const p of f.posts) if (p.driven) rung = max(rung, stepFor(f, { ...p, state: 'stake' }, true)); } return max(5, rung + 1.2); };
-  const rec = (key, person) => { let h = recs.get(key); if (!h || h.person !== person) { h?.g.removeFromParent(); recs.set(key, h = { person, key, g: new THREE.Group(), held: false, r: new V3(), l: new V3(), bar: new V3(), up: 0, to: 0, own: null, st: 0, ex: 0, du: 0, at: new V3(), axis: new V3(0, 1, 0), yaw: 0, live: false }); root.add(h.g); } return h; };
+  const paints = new Map(), paint = (c) => { if (!paints.has(c)) paints.set(c, new THREE.MeshBasicMaterial({ color: c, toneMapped: false })); return paints.get(c); }, ringG = new THREE.CylinderGeometry(1, 1, 0.13, 14, 1, true), mast = makeMastRig({ scene, world, place });
+  const rec = (key, person) => { let h = recs.get(key); if (!h || h.person !== person) { h?.g.removeFromParent(); recs.set(key, h = { person, key, g: new THREE.Group(), held: false, r: new V3(), l: new V3(), bar: new V3(), lad4: null, st: 0, ex: 0, du: 0, at: new V3(), axis: new V3(0, 1, 0), yaw: 0, live: false }); root.add(h.g); } return h; };
   function build(h) {
     const lv = lookOf('pounder') || 0, now = kitHere() && `kit ${lv}`; if (h.kit === now) return; h.kit = now; h.g.clear(); const skin = lv || null, fin = SKINS[lv].mat, a = kitHere() && whole(GAS.m, { not: ['barrel'], key: 'drive', skin }), b = kitHere() && bits(GAS.m, ['barrel'], { skin }), d = kitHere() && whole(HAND.m);
     h.gas = new THREE.Group(); h.gas.add(mesh(a || plain(0.3, 1.9), fin)); h.barrel = b ? mesh(b, fin) : null; if (h.barrel) h.gas.add(h.barrel); h.tube = mesh(d || plain(0.15, 2)); h.ring = new THREE.Mesh(ringG);
@@ -70,27 +68,28 @@ export function makeDriveView({ scene, me, duo = null, air = null, place = null,
     h.at.set(b[0], b[1], b[2]).addScaledVector(ax, y); h.yaw = Math.atan2(-(p.x - st.x), -(p.z - st.z)); if (hypot(p.x - st.x, p.z - st.z) < 0.2) h.yaw = st.heading; return true;
   }
   function hands(h, st, pass) {
-    const o = h.person.obj, near = h.live && !h.mach && pass.phase !== 'walk' && pass.phase !== 'lset' && hypot(h.p.x - o.position.x, h.p.z - o.position.z) < 3.4; if (!near) { h.to = 0; if (h.held) { h.held = false; h.person.reach('r', null); h.person.reach('l', null); h.person.twist(0, 0); } return; }
+    const o = h.person.obj, near = h.live && !h.mach && pass.phase !== 'walk' && pass.phase !== 'lset' && hypot(h.p.x - o.position.x, h.p.z - o.position.z) < 3.4; if (!near) { if (h.held) { h.held = false; h.person.reach('r', null); h.person.reach('l', null); h.person.twist(0, 0); } return; }
     const T = h.T, c = cos(h.yaw), n = sin(h.yaw), gy = place?.y?.(o.position.x, o.position.z) ?? 0; v.copy(h.at).addScaledVector(h.axis, T.grip); h.held = true;
     if (pass.phase === 'stand') {      // walking it up: hands on the post, the driver rides on its end
-      const k = min(4.4, 2.6 + 2.2 * (1 - h.p.drop)); v.set(h.p.x, gy, h.p.z).addScaledVector(h.axis, k); h.r.copy(v); h.l.copy(v).addScaledVector(h.axis, 0.9); h.bar.copy(h.axis); h.person.reach('r', h.r, h.bar); h.person.reach('l', h.l, h.bar); const a = clamp(Math.atan2(sin(Math.atan2(-(v.x - o.position.x), -(v.z - o.position.z)) - st.heading), cos(Math.atan2(-(v.x - o.position.x), -(v.z - o.position.z)) - st.heading)), -0.9, 0.9); h.person.twist(a * 0.8, h.p.drop * 0.6); h.to = 0; return;
+      const k = min(4.4, 2.6 + 2.2 * (1 - h.p.drop)); v.set(h.p.x, gy, h.p.z).addScaledVector(h.axis, k); h.r.copy(v); h.l.copy(v).addScaledVector(h.axis, 0.9); h.bar.copy(h.axis); h.person.reach('r', h.r, h.bar); h.person.reach('l', h.l, h.bar); const a = clamp(Math.atan2(sin(Math.atan2(-(v.x - o.position.x), -(v.z - o.position.z)) - st.heading), cos(Math.atan2(-(v.x - o.position.x), -(v.z - o.position.z)) - st.heading)), -0.9, 0.9); h.person.twist(a * 0.8, h.p.drop * 0.6); return;
     }
     if (h.low) {      // on the grass and both hands round the post: pulling it, or walking it over
-      const lift = 0.16 * abs(sin(t * 5)); v.set(h.p.x, gy, h.p.z).addScaledVector(h.axis, 3.1 + lift); h.r.copy(v); h.l.copy(v).addScaledVector(h.axis, 0.95); h.bar.copy(h.axis); h.person.reach('r', h.r, h.bar); h.person.reach('l', h.l, h.bar); h.person.twist(0, 0.12); h.to = 0; return;
+      const lift = 0.16 * abs(sin(t * 5)); v.set(h.p.x, gy, h.p.z).addScaledVector(h.axis, 3.1 + lift); h.r.copy(v); h.l.copy(v).addScaledVector(h.axis, 0.95); h.bar.copy(h.axis); h.person.reach('r', h.r, h.bar); h.person.reach('l', h.l, h.bar); h.person.twist(0, 0.12); return;
     }
-    // how far up the ladder he is: the pass says it for you (step), and it is worked out from the post for everybody else
-    h.to = pass.step ?? (pass.phase === 'climb' ? min(h.to + 0.06, stepFor(fenceOf, h.p, T === HAND)) : stepFor(fenceOf, h.p, T === HAND, true)); if (pass.phase === 'climb') v.y = min(v.y, gy + h.up + LADDER.reach[0] + 0.2);
-    const down = h.up, wide = T.wide * h.fat; h.r.set(v.x + c * wide, v.y - down, v.z - n * wide); h.l.set(v.x - c * wide, v.y - down, v.z + n * wide); h.bar.copy(h.axis); h.person.reach('r', h.r, h.bar); h.person.reach('l', h.l, h.bar); h.person.twist(0, 0);
+    if (pass.phase === 'climb') {      // on the ladder: a hand on each of its sides, one moving up while the other holds
+      const high = ladderHigh(fenceOf), up = st.up || 0, hd = st.heading, a = cos(hd), b = sin(hd); for (const [k, i, o1] of [[1, 0, h.r], [-1, 1, h.l]]) { const y = min(high + 0.05, up + 4.35 + rungs(up, i) * 0.8), z = stepOut(y, high) + 0.05 - LADDER.on, x = k * (0.8 - 0.28 * y / high); o1.set(st.x + x * a + z * b, gy + y, st.z - x * b + z * a); }
+      h.bar.set(0, 1, 0); h.person.reach('r', h.r, h.bar); h.person.reach('l', h.l, h.bar); h.person.twist(0, 0.8 * clamp((up + 3.4 - high) / 1.4)); return;      // near the top he stoops to keep hold of it
+    }
+    const wide = T.wide * h.fat; h.r.set(v.x + c * wide, v.y, v.z - n * wide); h.l.set(v.x - c * wide, v.y, v.z + n * wide); h.bar.copy(h.axis); h.person.reach('r', h.r, h.bar); h.person.reach('l', h.l, h.bar); h.person.twist(0, 0);
   }
   function show(h, st, pass, f, dt, own) {
-    build(h); const on1 = seat(h, st, pass, f), k = min(1, dt * 11), G = h.gas, D = h.tube, o = h.person.obj; h.up += (h.to - h.up) * k; if (abs(h.to - h.up) < 0.01) h.up = h.to; const gy = place?.y?.(o.position.x, o.position.z) ?? 0;
+    build(h); const on1 = seat(h, st, pass, f), G = h.gas, D = h.tube;
     const fat = on1 ? h.fat : DRIVES.has(pass?.kind) && pass.post != null ? makeOf(f, postOf(f, pass)).fat : 1; G.scale.set(fat, 1, fat); D.scale.set(fat, 1, fat); G.visible = on1 && !h.mach && h.T === GAS; D.visible = on1 && !h.mach && h.T === HAND; h.ring.visible = false;
     if (on1) { qy.setFromAxisAngle(UP, h.yaw); q.setFromUnitVectors(UP, h.axis).multiply(qy); const m = h.T === GAS ? G : D; m.position.copy(h.at); m.quaternion.copy(q); const up = h.p.high / 12; if (h.barrel) h.barrel.position.y = h.T === GAS && pass.phase === 'pound' ? -abs(sin(t * 46 + 1)) * 0.07 : 0; if (up > -0.05) { const a = postPoint(f, h.p, up); h.ring.visible = true; h.ring.material = paint(h.mark[0]); h.ring.scale.set(h.mark[1], 1, h.mark[1]); h.ring.position.set(a[0], a[1], a[2]); h.ring.quaternion.setFromUnitVectors(UP, h.axis); } }
     else if (pass?.kind === 'drive' && pass.phase === 'walk' && h.person.prop?.visible && st.carry && st.carry === makeOf(f, postOf(f, pass)).carry) {      // on the end of the post on his shoulder
       const u = h.person.prop, bb = u.geometry && (u.geometry.boundingBox || (u.geometry.computeBoundingBox(), u.geometry.boundingBox)); if (bb) { const m = pass.byHand ? D : G, T = pass.byHand ? HAND : GAS; u.updateWorldMatrix(true, false); ax.set(0, 0, 1).transformDirection(u.matrixWorld).negate(); v.set((bb.min.x + bb.max.x) / 2, (bb.min.y + bb.max.y) / 2, bb.min.z).applyMatrix4(u.matrixWorld).addScaledVector(ax, -T.in); m.visible = true; m.position.copy(v); m.quaternion.setFromUnitVectors(UP, ax); } }
     // the step ladder: under his boots, in his hands while he stands it up, or on the grass where he left it
-    { const setting = own && pass?.phase === 'lset', L = own ? f.lad : null, his = !own && on1 && !h.mach && (h.to > 0 || pass.phase === 'climb'), lad = h.lad; lad.visible = (setting || his || !!L) && !(own && pass?.lad && !setting); if (lad.visible) { lad.geometry = ladderOf(tallest(f)); const x = setting || his ? o.position.x : L.x, z = setting || his ? o.position.z : L.z, r = setting ? pass.tiltL * 0.7 : L?.at != null && h.up > 0.5 ? L.rock * sin(t * 5) * 0.03 : 0; lad.position.set(x, place?.y?.(x, z) ?? 0, z); lad.rotation.set(0, setting || his ? h.person.obj.rotation.y : L.h, r); } }
-    if (h.up > 0.02) { if (o.position.y !== h.own) o.position.y += h.up; h.own = o.position.y; } else h.own = null;
+    { const setting = own && pass?.phase === 'lset', L = own ? f.lad : null, his = !own && on1 && !h.mach && pass.phase !== 'walk' && (h.lad4 === h.p || stepFor(f, h.p, h.T === HAND) > 0), lad = h.lad; h.lad4 = his ? h.p : null; lad.visible = (setting || his || !!L) && !(own && pass?.lad && !setting); if (lad.visible) { lad.geometry = ladderOf(ladderHigh(f)); const at = setting || his ? st : L, hd = setting || his ? st.heading : L.h, in1 = setting || his || L.at != null ? LADDER.on : 0, x = at.x - sin(hd) * in1, z = at.z - cos(hd) * in1, r = setting ? pass.tiltL * 0.7 : L?.at != null && st.up > 0.5 ? L.rock * sin(t * 5) * 0.03 : 0; lad.position.set(x, place?.y?.(x, z) ?? 0, z); lad.rotation.set(0, hd, r); } }
     if (!on1) { h.st = 0; return; } const p = h.p, gas = h.T === GAS, hot = pass.phase === 'pound';
     if (!own && pass.phase === 'pound') h.st = (h.st + dt / 0.66) % 1; else if (pass.phase !== 'pound') h.st = 0;
     if (gas && !h.mach && pass.phase !== 'walk') emit('engine', { who: makeOf(f, p).wood ? 'pounderWood' : 'pounder', x: p.x, z: p.z, y: h.at.y, rate: (hot ? 1 : 0.2) * (SKINS[lookOf('pounder') ?? -1]?.tone || 1), load: hot ? 1 : 0 });

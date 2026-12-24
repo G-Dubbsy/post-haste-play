@@ -1,0 +1,149 @@
+// play/folks.js: the people who have something to do with the Project. Notes: plans/NEXT-people.md. The people themselves are the ones on the street (life/people.js),
+// so everybody sees the same ones; what they are up to here is worked out by the host and told to the others in one short line of text (pack, hear).
+//
+//   the customer    comes out when you arrive and walks the line with whoever comes along; comes to look at a third and at two thirds, and at the end. What they see,
+//                   and what goes on right in front of them, makes the tip
+//   a neighbour     comes over and stands on the line to talk. No work right there until somebody asks them to move, or they have had enough
+//   the kid's ball  lands in an open hole. Throw it back before the concrete goes in: $10. Bury it: it costs you a new one
+//
+//   const F = makeFolks({ S, life, me, haul, hud, cam, scene, y, duo, seed, get yard, get build, get fence, get level, get playing })
+//   F.step(dt, input) every fixed step     F.draw(dt) once a frame     F.choices() for play/pick.js and play/grabs.js     F.settle() the tip, once
+//   F.pack() / the text now.pf     F.act(v, n) something another player did: { ask: 1 }, { ball: 1 }, { g: step }
+// Calm: the customer only. Nobody is ever hurt. Any number of players: everything goes by `players()`.
+import * as THREE from 'three';
+import { stream } from '../gen/rand.js';
+import { on, emit } from '../shared/bus.js';
+import { E } from '../shared/press.js';
+
+const { hypot, min, max, round, sin, PI } = Math, clamp = (v, a, b) => max(a, min(b, v));
+/** Guesses, all of them. tip: of what the fence paid, at the very best. walk: extra for walking the line along. ball: for throwing it back, and for burying it. */
+export const FOLK = { tip: 0.1, walk: 0.02, most: 0.14, ball: 10, buried: 15, room: 5.5, looks: [0.33, 0.66], first: [70, 130], gap: { some: [200, 320], full: [90, 160] }, times: { some: 2, full: 4 }, balls: { some: 1, full: 3 }, stay: 80 };
+const SAY = {
+  hello: ['Hello! Come along, I will show you where it goes', 'There you are. Walk the line with me?'], way: ['This way', 'Along here', 'It goes down here'], gate: ['And the gate goes here, please'], end: ['That is all of it. Thanks for walking it with me'], alone: ['I will leave you to it, then'],
+  good: ['That looks great. Keep going like that', 'Now that is a straight fence'], fair: ['Coming along nicely', 'Not bad at all'], poor: ['Hmm. Is that one meant to look like that?', 'I hope the rest goes better'],
+  nice: ['Oh, very nice', 'Look at that!'], ouch: ['Ooh. That did not look right', 'Was that supposed to happen?'], tip: ['Lovely. Here is a little extra', 'I am very happy with it. This is for you'], none: ['Well. It is a fence', 'It is up. That is something'],
+  chat: ['What does a fence like that cost?', 'I built one myself once. It fell over', 'Is this going to be loud?', 'You missed a spot. Only kidding', 'How deep are those holes?', 'My cousin does fences too', 'I give it ten years', 'Nice truck'], sorry: ['Oh! Sorry, I am in your way', 'Right, right. I will let you work'], bored: ['Well, I should get back'],
+  ball: ['My ball! It went in your hole', 'Can I have my ball back?'], thanks: ['Thank you!', 'Nice throw!'], buried: ['My ball is in there...'],
+};
+/** What the customer makes of quality q, 0..1. */
+export const liked = (q) => (q >= 0.85 ? 1 : q >= 0.72 ? 0.65 : q >= 0.55 ? 0.3 : 0);
+/** The tip in dollars. looks: what they made of it each time, walked: did somebody walk the line with them, seen: -1..1 what happened in front of them. */
+export const tipOf = (money, looks, walked, seen) => { const a = looks.length ? looks.reduce((s, v) => s + v, 0) / looks.length : 0; return a <= 0 ? 0 : max(0, round(max(0, money) * clamp(FOLK.tip * a + (walked ? FOLK.walk : 0) + 0.02 * clamp(seen, -1, 1), 0, FOLK.most) / 5) * 5); };
+
+export function makeFolks(X) {
+  const { S, life, me, haul, hud, cam, scene, duo } = X, boss = !duo?.guest, A = life.state.people, T = life.state.T, st = me.state, R = stream(X.seed, 'folks');
+  let fence = null, t = 0, tour = 0, looks = [], look = 0, walked = false, seen = 0, react = 0, paid = null, ends = false, talk = null, talks = 0, next = 0, ball = null, balls = 0, ballAt = 0, line = null, tryT = 0, n = 0, text = '', heard = null, bubT = 0;
+  const tab = { ball: 0 }, B = () => X.build, full = () => X.level >= 1, rate = () => (full() ? 'full' : 'some');
+  const players = () => [st, ...(duo?.mates || []).map((m) => m.state)].filter((s) => s && s.x !== undefined), nearest = (x, z) => players().reduce((b, s) => { const d = hypot(s.x - x, s.z - z); return d < b.d ? { s, d } : b; }, { s: st, d: 1e9 });
+  const say = (p, k, secs = 3.6) => { line = { id: p === A.customer ? 'C' : p === A.kid ? 'K' : p.id, t: R.pick(SAY[k] || [k]), n: ++n, secs }; }, who = (id) => (id === 'C' ? A.customer : id === 'K' ? A.kid : A.people.find((p) => p.id === id));
+  const home = () => T.homes.find((h) => h.lot === S.customer && h.ok) || null; let boss2 = null;      // Career: the next Project's customer is somebody else
+  const customer = () => { const h = home(); if (!h) return null; if (h === T.customer) return A.customer; if (!boss2 || boss2.home0 !== h) { boss2 = A.hire('customer'); boss2.home0 = h; boss2.mode = 'inside'; boss2.hidden = true; } if (!A.people.includes(boss2)) A.people.push(boss2); return boss2; };
+
+  /** Somebody goes through a list: { go: [x, z] } walk there, { do(p, dt, secs) } until it says true, { say }. Then home again. */
+  function send(p, h, list, back = p.role === 'customer' ? 'inside' : 'gone') {
+    const start = () => { p.free = false; p.path = null; p.task = run; A.kit.set(p, 'task'); }; let i = 0, s = 0, off = false;
+    const run = (q, dt, W) => {
+      const k = list[i]; if (!k) { q.task = null; q.hips = 0; A.kit.goHome(q, h, back); return; } s += dt; q.lookAt = null; q.hips = 0; const go = () => { i++; s = 0; off = false; q.path = null; };
+      if (k.stop?.()) { i = list.length; return; }
+      if (k.go) { if (!off) { off = true; if (!A.kit.go(T, q, ...k.go, 'person')) { go(); return; } } const there = A.kit.stroll(q, dt, W, k.pace || 4.8, { stop: 1 }); q.pose = A.kit.gaitPose(q); if (there || s > 40) go(); return; }
+      if (k.say) { say(q, k.say); go(); return; } A.kit.walk(T, q, dt, 0); q.pose = 'idle'; if (!k.do || k.do(q, dt, s)) go();
+    };
+    if (p.mode === 'inside' || p.mode === 'new') { if (A.kit.busy(h)) return false; A.kit.exit(p, h, start); return true; } if (p.fall || !/^(visit|watch)$/.test(p.mode)) return false; start(); return true;
+  }
+  const facing = (q, dt, x, z) => { A.kit.face(q, x, z, dt, 3); q.lookAt = { x, z }; };
+  /** A place k feet along side s, off feet inside the line. */
+  const at = (s, k, off) => [s.ax + s.ux * k + s.nx * off, s.az + s.uz * k + s.nz * off], openAt = (p) => { const q = T.nav.nearest(p[0], p[1], 7); return q && [q[0], q[1]]; };
+
+  // ── The customer ──
+  function showLine(p, h) {
+    const P = []; fence.sides.forEach((s, i) => { if (!i) P.push([at(s, 3, 5), null]); for (const k of s.runs) { const r = fence.runs[k]; if (r.gate) P.push([at(s, r.s0 + r.len / 2, 5.5), 'gate']); } P.push([at(s, s.len - 4, 5), null]); });
+    const f = h.foot, d = (q) => hypot(q[0][0] - f[0], q[0][1] - f[1]); if (d(P[0]) > d(P.at(-1))) P.reverse(); const c = nearest(...f).s, L = [], by = openAt([c.x + (f[0] - c.x) * 0.25, c.z + (f[1] - c.z) * 0.25]); let alone = 0, came = 0; const stop = () => alone > 1;
+    if (by) L.push({ go: by }); L.push({ do: (q, dt, s) => { const m = nearest(q.x, q.z).s; if (s < dt * 1.5) say(q, 'hello', 5); facing(q, dt, m.x, m.z); q.pose = s < 2 ? 'wave' : 'idle'; return s > 3; } });
+    P.forEach(([p0, k], i) => { const g = openAt(p0); if (!g) return; L.push({ go: g, stop }, { stop, do: (q, dt, s) => { const m = nearest(q.x, q.z), near = m.d < 30; if (s < dt * 1.5 && (k || i % 2)) say(q, k || 'way', 2.6); facing(q, dt, ...(near && s > 1.2 ? [m.s.x, m.s.z] : p0)); if (near && s > 1.6) { came++; alone = 0; return true; } if (s > 9) { alone++; return true; } return false; } }); });
+    L.push({ do: (q, dt, s) => { if (s < dt * 1.5) { walked = came >= max(2, L.length / 4) && alone < 2; say(q, walked ? 'end' : 'alone', 4); if (walked) emit('perfect', { x: q.x, z: q.z }); } const m = nearest(q.x, q.z).s; facing(q, dt, m.x, m.z); return s > 2.6; } });
+    for (const k of L) if (k.stop) k.stop = () => stop() && (say(p, 'alone', 4), true); return send(p, h, L);
+  }
+  /** How good what stands is, 0..1. What is not built yet does not count against it. */
+  const quality = () => { const L = [...fence.posts.filter((p) => p.state === 'set').map((p) => p.q), ...fence.bays.map((b) => max(b.q || 0, b.kept || 0)).filter((q) => q > 0)].filter((q) => q >= 0); return L.length ? L.reduce((a, q) => a + q, 0) / L.length : B().hits ? B().sumQ / B().hits : 0; };
+  function takeALook(p, h) {
+    const up = fence.posts.filter((q) => q.state === 'set'), q0 = up.length ? up[(up.length * 0.7) | 0] : null; if (!q0) return false; const s = fence.sides.find((k) => k.posts.includes(q0.id)), k = clamp((q0.x - s.ax) * s.ux + (q0.z - s.az) * s.uz, 2, s.len - 2), g = openAt(at(s, k, 7)); if (!g) return false;
+    return send(p, h, [{ go: g }, { do: (q, dt, sec) => { facing(q, dt, q0.x, q0.z); q.hips = 1; if (sec > 2.4 && !q.saw) { q.saw = 1; const v = liked(quality()); looks.push(v); say(q, v >= 1 ? 'good' : v > 0 ? 'fair' : 'poor', 5); } if (sec > 6) { q.saw = 0; return true; } return false; } }]);
+  }
+  /** Something went very well or very badly, and the customer is standing right there. */
+  function graded(step, x, z) { const p = customer(); if (!p || p.hidden || react > 0 || (step !== 4 && step > 1) || hypot(p.x - x, p.z - z) > 40 || paid !== null) return; react = 11; seen = clamp(seen + (step === 4 ? 0.25 : -0.35), -1, 1); say(p, step === 4 ? 'nice' : 'ouch', 2.6); }
+
+  // ── The neighbour who comes to talk ──
+  /** On the line, near where somebody is at work, where something is still to be done. */
+  function spotOnLine() { const m = players()[R.int(0, players().length - 1)], C = []; for (const s of fence.sides) for (const i of s.posts) { const p = fence.posts[i]; if (p.state === 'set' && !fence.runs.some((r) => r.posts?.includes(i) && !r.gate && r.mesh?.state !== 'tight')) continue; const d = hypot(p.x - m.x, p.z - m.z); if (d > 6 && d < 45) C.push([d, p]); } C.sort((a, b) => a[0] - b[0]); for (const [, p] of C) { const q = T.nav.nearest(p.x, p.z, 2.6); if (q) return [q[0], q[1]]; } return null; }
+  function visitor() {
+    const c = home() || { u: S.customer.u, lot: S.customer }, H = T.homes.filter((h) => h !== c && h.ok && !h.lot.field && !A.kit.busy(h) && hypot(h.foot[0] - S.customer.x, h.foot[1] - S.customer.z) < 330).sort((a, b) => hypot(a.foot[0] - S.customer.x, a.foot[1] - S.customer.z) - hypot(b.foot[0] - S.customer.x, b.foot[1] - S.customer.z)), h = H[R.int(0, min(3, H.length) - 1)], g = spotOnLine(); if (!h || !g) return false;
+    const p = A.hire('walker'); p.mode = 'new'; let far = 0; const V = { p, on: false, asked: false }; if (!send(p, h, [{ go: g }, { do: (q, dt, s) => { V.on = true; const m = nearest(q.x, q.z); facing(q, dt, m.s.x, m.s.z); q.pose = s % 8 < 1.6 ? 'wave' : 'idle'; if (s < dt * 1.5 || s % 8 < dt) say(q, 'chat', 4.6); far = m.d > 60 ? far + dt : 0; if (V.asked) { say(q, 'sorry', 3); return true; } if (s > FOLK.stay || far > 12) { say(q, 'bored', 3); return true; } return false; } }, { do: () => { V.on = false; talk = null; return true; } }])) { p.gone = true; return false; } talk = V; return true;
+  }
+  /** Is somebody standing on this bit of the line? For duo/work.js: { name } or null. */
+  const inWay = (x, z) => { const p = standing(); return p && hypot(p.x - x, p.z - z) < FOLK.room ? { name: 'neighbour' } : null; };
+  const standing = () => (boss ? (talk?.on ? talk.p : null) : heard?.t ? who(heard.t) || null : null);
+
+  // ── The ball ──
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), new THREE.MeshLambertMaterial({ color: '#e8452f' })); orb.castShadow = true; orb.visible = false; scene.add(orb);
+  const holeOf = (o) => fence.posts[o.p], still = (p) => p?.state === 'hole' && !(p.fill > 0.02), fly = (o, ax, az, ay, bx, bz, by) => Object.assign(o, { ax, az, ay, bx, bz, by, t: 0, f: 1.3 + hypot(bx - ax, bz - az) / 90 });
+  function throwIn() {
+    const k = A.kid; if (k.hidden || k.fall) return false; const L = fence.posts.filter((p) => still(p) && p.hole?.open !== false && nearest(p.x, p.z).d > 9 && nearest(p.x, p.z).d < 90 && hypot(p.x - k.x, p.z - k.z) < 260); if (!L.length) return false; const p = R.pick(L);
+    ball = fly({ p: p.id, s: 'in', n: ++n }, k.x, k.z, 4, p.x, p.z, -0.25); say(k, 'ball', 5); k.path = null; A.kit.set(k, 'watch', { hold: 45 }); balls++; return true;
+  }
+  /** Back to the kid, from the hands of whoever stands at s. */
+  function throwBack(s) { if (ball?.s !== 'lie') return false; const k = A.kid; ball = fly({ p: ball.p, s: 'back', n: ++n }, s.x, s.z, 4.5, k.x, k.z, 3); if (boss) say(k, 'thanks', 3); return true; }
+  const pay = (v, say0) => { B().money += v; emit('money', { amount: v, x: st.x, y: 4, z: st.z }); hud.say(say0, 3); };
+  const DO = {
+    ask() { const p = standing(); if (!p) return; if (boss) { talk.asked = true; } else duo.ask('folk', { ask: 1 }); },
+    ball() { if (ball?.s !== 'lie') return; if (boss) throwBack(st); else { duo.ask('folk', { ball: 1 }); ball.s = 'gone'; } tab.ball += FOLK.ball; pay(FOLK.ball, `You threw the ball back. $${FOLK.ball} from the kid's folks`); },
+  };
+  const dist = (x, z) => hypot(x - st.x, z - st.z);
+
+  function reset() { fence = X.fence; t = 0; tour = 0; looks = []; look = 0; walked = false; seen = 0; react = 0; paid = null; ends = false; ball = null; balls = 0; tab.ball = 0; next = ballAt = 0; if (talk) talk.asked = true; talks = 0; line = null; }
+  function host(dt) {
+    const b = B(), P = b.progress || 0, h = home(), p = customer(); react = max(0, react - dt); if (haul.drive?.on || (me.on && me.on.kind === 'truck' && !t)) return; if (!t && nearest(S.customer.x, S.customer.z).d > (S.customer.field ? 420 : 170)) return; t += dt;
+    if (b.done) { if (!ends) { ends = true; F.settle(); if (p && !p.hidden && p.mode !== 'exit' && p.mode !== 'enter') say(p, paid > 0 ? 'tip' : 'none', 6); else look = 9; } else if (look === 9 && p && !p.hidden && p.mode === 'watch') { look = 10; say(p, paid > 0 ? 'tip' : 'none', 6); } return; }
+    if (p && h && (tryT -= dt) <= 0) { tryT = 0.5;
+      if (!tour && t > 1.5) { if (P > 0.1) tour = 1; else if (showLine(p, h)) tour = 1; }
+      else if (look < FOLK.looks.length && P >= FOLK.looks[look] && takeALook(p, h)) look++;
+    }
+    if (!X.level) return;
+    if (!next && P > 0.03) { next = t + R.range(...FOLK.first); ballAt = t + R.range(40, 110); }
+    if (next && t > next && !talk && P < 0.9) { if (talks >= FOLK.times[rate()]) next = 1e9; else if (visitor()) { talks++; next = t + R.range(...FOLK.gap[rate()]); } else next = t + 9; }
+    if (ballAt && t > ballAt && !ball && P < 0.9) { if (balls >= FOLK.balls[rate()]) ballAt = 1e9; else ballAt = t + (throwIn() ? R.range(110, 220) : 5); }
+  }
+  const F = {
+    tab, get tip() { return paid || 0; }, get walked() { return walked; }, get looks() { return looks; }, get ball() { return ball; }, get talk() { return talk; }, inWay, standing,
+    /** For a check: bring one of them on now. */ now: (k) => (k === 'talk' ? visitor() : k === 'ball' ? throwIn() : 0),
+    step(dt, input) {
+      if (X.fence !== fence) reset(); B().folk = inWay; if (boss) host(dt); else listen(dt);
+      if (ball) { ball.t += dt; if (ball.t > ball.f) { if (ball.s === 'in') { ball.s = 'lie'; emit('postDrop', { x: ball.bx, y: 0, z: ball.bz, q: 0.3, far: 1 }); if (dist(ball.bx, ball.bz) < 120) hud.say("The kid's ball is in one of your holes. Get it out before the concrete goes in", 5); } else if (ball.s === 'back') ball = null; } if (boss && ball?.s === 'lie' && !still(holeOf(ball))) { ball = null; say(A.kid, 'buried', 5); pay(-FOLK.buried, `The ball is in there for good. $${FOLK.buried} for a new one`); } }
+      if (input?.use?.pressed && E.on && !E.point && String(E.key).startsWith('folk:')) { input.use.pressed = false; DO[E.key.slice(5)]?.(); }
+    },
+    /** What there is to do about them from here. do(): it is done (play/grabs.js). */
+    choices() {
+      const L = [], p = standing(); if (p && dist(p.x, p.z) < 11) L.push({ key: 'folk:ask', x: p.x, z: p.z, y: 7, r: 2, w: -2, say: 'Ask the neighbour to move', do: DO.ask });
+      if (ball?.s === 'lie' && dist(ball.bx, ball.bz) < 8) L.push({ key: 'folk:ball', x: ball.bx, z: ball.bz, y: 2.6, r: 1, w: -2, say: 'Throw the ball back', do: DO.ball }); return L;
+    },
+    /** The fence is done: what the customer adds. Shared out evenly among the players (duo/game.js); alone it is all his. Asked twice, paid once. */
+    settle(all = B().money) {
+      if (paid !== null) return paid; looks.push(liked(quality())); paid = customer() || S.customer.shop || S.customer.works ? tipOf(all, looks, walked, seen) : 0; if (paid && !duo) pay(paid, `The customer adds a $${paid} tip`); return paid;
+    },
+    rows: () => [['Tip from the customer', paid && !duo ? `$${paid}` : 0], ['Ball thrown back', tab.ball ? `$${tab.ball}` : 0]],
+    act(v, i = 1) { if (!boss) return; if (v?.ask && talk?.on) talk.asked = true; if (v?.ball) throwBack((duo?.mates || [])[i - 1]?.state || st); if (v?.g !== undefined) graded(v.g, v.x, v.z); },
+    pack() { const o = { l: line && [line.id, line.t, line.n, line.secs], t: talk?.on ? talk.p.id : 0, b: ball && [ball.n, ball.p, ball.s, ...[ball.ax, ball.az, ball.ay, ball.bx, ball.bz, ball.by].map((q) => round(q * 10) / 10)] }; return { pf: JSON.stringify(o) }; },
+    draw(dt) {
+      orb.visible = !!ball && ball.s !== 'gone'; if (orb.visible) { const k = min(1, ball.t / ball.f), g = (x, z) => X.y(x, z); orb.position.set(ball.ax + (ball.bx - ball.ax) * k, g(ball.ax, ball.az) * (1 - k) + g(ball.bx, ball.bz) * k + ball.ay * (1 - k) + ball.by * k + sin(PI * k) * 13, ball.az + (ball.bz - ball.az) * k); if (k < 1) orb.rotation.x += dt * 9; }
+      if (line && line.n !== bubT) { bubT = line.n; tag.textContent = line.t; line.left = line.secs; } const p = line && line.left > 0 ? who(line.id) : null; if (line) line.left -= dt; const show = p && !p.hidden && v3.set(p.x, (p.y || 0) + (p.role === 'kid' ? 5.9 : 7.4), p.z).distanceTo(cam.position) < 150 && v3.project(cam).z < 1 && Math.abs(v3.x) < 1.05 && Math.abs(v3.y) < 1.05;
+      tag.style.opacity = show ? 1 : 0; if (show) tag.style.transform = `translate(${round((v3.x + 1) / 2 * innerWidth)}px,${round((1 - v3.y) / 2 * innerHeight)}px) translate(-50%,-100%)`;
+    },
+  };
+  /** Not the host: what the host said last. */
+  function listen() {
+    const s = duo.now.pf; if (!s || s === text) return; text = s; heard = JSON.parse(s); const l = heard.l, b = heard.b; if (l && l[2] !== line?.n) line = { id: l[0], t: l[1], n: l[2], secs: l[3] };
+    if (!b) ball = ball?.s === 'back' ? ball : null; else if (b[0] !== ball?.n) { ball = fly({ n: b[0], p: b[1], s: b[2] }, b[3], b[4], b[5], b[6], b[7], b[8]); if (b[2] === 'lie') ball.t = 99; } else if (ball.s !== 'gone' || b[2] === 'back') ball.s = b[2];
+  }
+  const v3 = new THREE.Vector3(), tag = document.createElement('div'); tag.className = 'folk'; tag.style.cssText = 'position:fixed;left:0;top:0;opacity:0;pointer-events:none;z-index:3;transition:opacity .2s;max-width:260px;padding:7px 12px;border-radius:12px;background:rgba(251,247,236,.95);color:#23303a;font-weight:600;font-size:15px;line-height:1.25;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.25)'; document.body.append(tag);
+  let gAt = -9; on('grade', (d) => { if (d.far || (d.step !== 4 && d.step > 1)) return; const x = d.x ?? st.x, z = d.z ?? st.z; if (boss) graded(d.step, x, z); else if (performance.now() / 1000 - gAt > 4) { gAt = performance.now() / 1000; duo.ask('folk', { g: d.step, x: round(x), z: round(z) }); } });
+  return F;
+}

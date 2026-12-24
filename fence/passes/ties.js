@@ -46,7 +46,7 @@ export function makeTies(ctx, run, rev = false) {
       const z = P.zip, p = z.b.post; z.k += dt / (ZIP / (1 + 0.5 * ctx.flow())) * (f.perk?.ties ?? 1);
       while (z.n < Math.floor(z.k * 5) && z.n < 5) { z.n++; ctx.emit('tie', { x: p.x, y: H * (1 - z.n / 5.4), z: p.z, q: z.q, zip: z.n }); ctx.kick(0.07); }
       p.ties = z.n;
-      if (z.k >= 1 || (!input.act?.down && z.k > 0.12)) {
+      if (z.k >= 1 || (!input.act?.down && z.k > 0.12 && !(foot && P.i === i0))) {
         const q = z.q * (0.35 + 0.65 * clamp(z.n / 5)); P.zip = null; score(z.b, q);
         ctx.hit(q, p.terminal ? 12 : 9, { x: p.x, y: H + 1, z: p.z }, z.n >= 5);
       }
@@ -56,7 +56,7 @@ export function makeTies(ctx, run, rev = false) {
     if (b) {
       b.s1 = b.s + (b.loose > 0.12 ? Math.sin(P.t * 6.3 + b.s) * 0.5 * b.loose : 0);
       const err = P.hand - b.s1, [x, z] = L.at(b.s); P.err = err;
-      if (input.act?.pressed) {
+      if (input.act?.pressed || P.grab) {
         if (foot ? tapped(ctx, P, input, err, b.w) : err > -b.w * 1.3) {
           const q = P.i > i0 ? beatQ(err, b.w) : firstQ(err, b.w);
           if (b.kind === 'post') { P.zip = { b, k: 0, n: 0, q }; ctx.grade(q, { x, y: H + 1, z }); }

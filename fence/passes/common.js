@@ -35,6 +35,8 @@ export const brake = (d, vmax, dec = 13) => Math.min(vmax, d <= 0 ? 0 : Math.sqr
 
 /** How far off the line, or past the next thing on it, he can wander before the work lets go of him. */
 export const AWAY = 7;
+/** The first one of a stretch (P.waits) is easy to take: from this far, roughly facing it, his hands are on it. Closer than BY it doesn't matter where he looks. CALM: seconds after it in which a second press is nothing. */
+export const CATCH = 6.6, BY = 2.6, CALM = 0.3;
 /**
  * A stretch he walks himself: nobody moves him and nothing is missed by walking past it. Free to go where he likes, at the pace of the work close to
  * the next thing on the line (next, feet along the lane) and quicker on the way there. Walk off and it lets go: P.quit, duo/work.js.
@@ -44,13 +46,16 @@ export function stride(P, L, player, v, hand, next, last = next) {
   const s = L.along(player), r = (player.x - L.ox) * L.rx + (player.z - L.oz) * L.rz, k = clamp((-Math.sin(player.heading) * L.ux - Math.cos(player.heading) * L.uz) * 1.5, -1, 1), h = s + hand * k, gap = Math.abs(next - h), off = Math.abs(k) < 0.9;      // off: he has turned away from the line, so nothing holds him back
   player.path = null; player.facing = 0; player.top = off ? 12 : gap < 1.6 ? v : Math.min(12, v + (gap - 1.6) * 2.4); P.walks = true; P.reach = Math.abs(r) < 5; if (Math.abs(r) > 0.5) L.st = r < 0 ? -1 : 1;
   P.want = () => { const [x, z] = L.at(next - hand, L.st * 1.9); return { x, z, h: Math.atan2(-L.ux, -L.uz) }; };
-  if (Math.abs(r) > AWAY || s < Math.min(last, next) - AWAY || s > Math.max(last, next) + AWAY) P.quit = true; return h;
+  const far = P.waits ? AWAY + 4 : AWAY; if (Math.abs(r) > AWAY || s < Math.min(last, next) - far || s > Math.max(last, next) + far) P.quit = true;
+  // the first one: he asked for this stretch, so it takes hold by itself once he is near it and roughly facing it, and the walk goes on from there
+  const d = Math.hypot(next - s, r), to = -((next - s) * (Math.sin(player.heading) * L.ux + Math.cos(player.heading) * L.uz) - r * (Math.sin(player.heading) * L.rx + Math.cos(player.heading) * L.rz)); P.easy = !!P.waits && d < CATCH && (d < BY || to > d * 0.3); P.grab = P.easy && !!P.begun; return P.easy ? next : h;
 }
 /** Where the order doesn't matter: the one nearest to his hands. It stays the one it was until another is clearly closer. */
 export function nextTo(list, h, cur = null) { let b = null, bd = 1e9; for (const o of list) { if (o.q >= 0) continue; const d = Math.abs(o.s - h) - (o === cur ? 0.35 : 0); if (d < bd) { bd = d; b = o; } } return b; }
 /** He tapped: is it on the next thing? A tap nowhere near it is just a tap. The one that started the work is free. */
 export function tapped(ctx, P, input, err, w) {
-  if (!input.act?.pressed) return false; const e = Math.abs(err), first = !P.begun; P.begun = true; if (P.reach && e <= w * 1.3) return true; if (!first && P.reach && e < w * 1.3 + 0.9) ctx.miss(0.5); return false;
+  if (P.easy && (P.grab || input.act?.pressed)) { P.begun = true; P.easy = P.grab = false; P.took = P.t; return true; }
+  if (!input.act?.pressed) return false; const e = Math.abs(err), first = !P.begun || P.waits || P.t - P.took < CALM; P.begun = true; if (P.waits || P.t - P.took < CALM) return false; if (P.reach && e <= w * 1.3) return true; if (!first && P.reach && e < w * 1.3 + 0.9) ctx.miss(0.5); return false;
 }
 /** The last couple of feet, by itself: true when he is there. */
 export function pullTo(P, player, x, z, dt, v = 9) {

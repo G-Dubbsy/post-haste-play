@@ -45,13 +45,13 @@ export function makeSnip(ctx, O, run, live = null) {
     if (P.zip) {                                                  // unwinding the five on a line post
       const z = P.zip, p = z.b.post; z.k += dt / (ZIP / (1 + 0.5 * ctx.flow()));
       while (z.n < Math.floor(z.k * 5) && z.n < 5) { z.n++; p.ties = 5 - z.n; ctx.emit('tie', { x: p.x, y: H * (1 - z.n / 5.4), z: p.z, q: 0.3, zip: z.n }); ctx.kick(0.05); }
-      if (z.k >= 1 || (!input.act?.down && z.k > 0.12)) { const q = z.q * (0.35 + 0.65 * clamp(z.n / 5)); P.zip = null; if (z.n < 5) p.ties = Math.max(1, 5 - z.n); b0(z.b, z.n >= 5 ? q : 0); if (z.n >= 5) ctx.hit(q, 6, { x: p.x, y: H + 1, z: p.z }, true); else ctx.miss(0.35, 'let go too soon'); }
+      if (z.k >= 1 || (!input.act?.down && z.k > 0.12 && !(foot && P.i === 0))) { const q = z.q * (0.35 + 0.65 * clamp(z.n / 5)); P.zip = null; if (z.n < 5) p.ties = Math.max(1, 5 - z.n); b0(z.b, z.n >= 5 ? q : 0); if (z.n >= 5) ctx.hit(q, 6, { x: p.x, y: H + 1, z: p.z }, true); else ctx.miss(0.35, 'let go too soon'); }
       return;
     }
     const b = P.beat;
     if (b) {
       const err = P.hand - b.s, [x, z] = L.at(b.s); P.err = err;
-      if (input.act?.pressed) {
+      if (input.act?.pressed || P.grab) {
         if (foot ? tapped(ctx, P, input, err, b.w) : err > -b.w * 1.3) { const q = P.i > 0 ? beatQ(err, b.w) : firstQ(err, b.w); if (b.kind === 'post') { P.zip = { b, k: 0, n: 0, q }; ctx.grade(q, { x, y: H + 1, z }); } else { score(b, q); ctx.emit('tie', { x, y: H, z, q: 0.35 }); ctx.hit(q, 2.5, { x, y: H + 0.7, z }); ctx.kick(0.05); } }
         else if (!foot) { slow = 0.2; ctx.miss(0.5); }
       } else if (!foot && P.i > 0 && (err > b.w || (L.along(player) > L.len - 1 && (P.end = (P.end || 0) + dt) > 1.1))) { score(b, 0); ctx.miss(); ctx.emit('digNote', { text: 'Missed a tie. The mesh will hang up on it', who: ctx.who ? 'pal' : 'you' }); }
@@ -141,13 +141,14 @@ export function makeUnrail(ctx, O, run, live = null) {
       if (input.act?.down) P.low += dt * (1.05 + 0.4 * ctx.flow()); b.stick.y = H * (1 - Math.min(1, P.low)) - 0.07;
       P.err = (Math.min(1, P.low) - 1) * 3.2;
       if (P.low >= 1.3) { const q = fallQ(0.3, 0.05, 0.4, LETGO); ctx.hit(q, 6, pt(b.s, 1)); down(b, q, false); return; }
+      if (foot && P.i === 0 && !input.act?.down && P.low < 0.62) { P.low = Math.max(0, P.low - dt); return; }      // the first one waits in his hands until he holds the key
       if (!input.act?.down) { if (P.low < 0.62) { P.dropAt = P.low; note('too soon'); ctx.hit(0.15, 6, pt(b.s, 1)); down(b, 0.15, true); ctx.emit('digNote', { text: 'Clang! Let go too soon. It came down on your foot', who: ctx.who ? 'pal' : 'you' }); } else { const q = fallQ(P.low - 1, 0.05, 0.4, LETGO); ctx.hit(q, 6, pt(b.s, 1)); down(b, q, false); } }
       return;
     }
     player.pose = 'tie'; player.carry = 'hammer'; const v = 4.0 + 2.6 * ctx.flow();
     if (foot) P.hand = stride(P, L, player, v, HAND, b.s); else player.path = L.path(0.4, L.len - 0.4, L.st * LANE, P.i === 0 ? brake(from + 0.05 - P.hand, 8) : slow > 0 ? v * 0.5 : v);
     const err = P.hand - b.s; P.err = err;
-    if (input.act?.pressed) {
+    if (input.act?.pressed || P.grab) {
       if (foot ? tapped(ctx, P, input, err, b.w) : err > -b.w * 1.3) { const q = P.i > 0 ? beatQ(err, b.w) : firstQ(err, b.w); b.knock = q; b.stick.home = false; b.stick.y = H - 0.07; b.stick.hit = f.t; P.phase = 'lower'; P.low = 0; cutAt = P.t; const p = pt(b.s, H); ctx.emit('hammer', { ...p, q: 0.5 + 0.5 * q }); ctx.hit(q, 4, { ...p, y: H + 0.8 }); ctx.kick(0.12); }
       else if (!foot) { slow = 0.2; ctx.miss(0.5); }
     } else if (!foot && P.i > 0 && err > b.w * 1.6) { b.knock = 0.2; b.stick.home = false; b.stick.y = H - 0.07; P.phase = 'lower'; P.low = 0; ctx.miss(); }      // walked past: you still have to get it down

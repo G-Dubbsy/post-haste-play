@@ -30,6 +30,7 @@ export const HOLD = {
   bar: { m: 'digging-bar', how: 'shaft', grip: [0, 3.6, 0], tip: [0, 0, 0] },
   clamshell: { m: 'clamshell', how: 'pistol', grip: 'gripR', tip: [0, 0, 0], parts: { left: ['open', 'z', 1], right: ['open', 'z', -1] }, front: 'gripL' },
   pounder: { m: 'post-pounder', how: 'pistol', grip: 'gripR', tip: [0, 0, 0], front: 'gripL' },
+  driver: { m: 'post-driver', how: 'pistol', grip: 'gripR', tip: [0, 0, 0], front: 'gripL' },      // the hand driver, between two posts (play/tools.js)
   paint: { m: 'paint-can', how: 'pistol', tip: 'spray', parts: { nozzle: ['push', 'y', 0.03] } },
   hammer: { m: 'claw-hammer', how: 'stick', tip: 'strike' },
   twiststick: { m: 'twist-stick', how: 'stick', tip: 'bite' },      // farm fence: it winds the brace wire tight

@@ -94,6 +94,8 @@ export function makeMirror({ track, now, ask, time, crew, y }) {
   }
   return {
     world, tell: ask, pipe, street, troubles: () => now.tr || null, name: (id) => rename(N, id), get hit() { return now.hit; }, prop: (n) => track(`k${n}`)?.T.at(time()), step(dt, F, you) { loose(dt); people(dt, F, you); }, draw() {},
+    /** Career: another Project, other people at work. */
+    reset() { bodies.clear(); things.clear(); hidden.clear(); splats.length = pairs.length = 0; },
     /** The crew as bodies somebody else moves. */
     crew() { return crew.map((c, i) => { const b = bodies.get(i) || makeBody({ person: c.person, ...c.state, y }); bodies.set(i, b); return { state: b.state, person: c.person, step() {}, draw(dt, a) { b.draw(dt, a); }, body: b }; }); },
   };

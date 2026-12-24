@@ -122,7 +122,7 @@ function held(kind) { if (!kitHere() || !KITMAKE[kind]) return null; const key =
 /** Stand-ins while a wood fence is on (fence/woodview.js): the post the set pass hands you is a 4x4. */
 export const ALIAS = {};
 /** Before the kit is in, or without it: the nearest thing drawn in code. */
-const LIKE = { hammer: 'hammer', twiststick: 'stick', ratchet: 'pliers', twister: 'pliers', hogrings: 'pliers', impact: 'nailer', bandsaw: 'saw', drill: 'nailer', bar: 'shovel', clamshell: 'shovel', pounder: 'bucket', paint: 'bucket', tape: 'bucket' };
+const LIKE = { hammer: 'hammer', twiststick: 'stick', ratchet: 'pliers', twister: 'pliers', hogrings: 'pliers', impact: 'nailer', bandsaw: 'saw', drill: 'nailer', bar: 'shovel', clamshell: 'shovel', pounder: 'bucket', driver: 'bucket', paint: 'bucket', tape: 'bucket' };
 export function makeProp(kind, plain = false) {
   kind = ALIAS[kind] || kind; if (HOLD[kind] && !plain) return makeHandTool(kind, () => makeProp(LIKE[kind] || kind, true));
   if (!MAKE[kind]) { console.warn('no prop', kind); return null; }

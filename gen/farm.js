@@ -17,7 +17,9 @@ export function farmPlan(S, lot, R, GATE = 14) {
   const { X, lane, wide, line } = lot.plan, g0 = lane - GATE / 2, g1 = lane + GATE / 2, a = R.range(45, min(70, g0 - CLEAR)), far = wide - CLEAR, room = far - g1;
   const straight = R.next() < 1 / 3 && a + GATE + room >= 262, d0 = g0 - a, long = straight ? R.range(max(130, 262 - a - GATE), min(room, 300 - a - GATE)) : R.range(130, min(190, room)), d1 = g1 + long, lead = a + GATE + long;
   const deep = straight ? 0 : R.range(max(70, 262 - lead), min(110, 378 - lead)), pts = [[X(d0), line], [X(d1), line]]; if (deep) pts.push([X(d1), line - deep]);
-  return { pts, gates: [{ side: 0, at: a + GATE / 2, width: GATE }], inside: [X(min(g1 + 45, d1 - 40)), line - 40], start: [X(g0 - 15), line - 14], feet: lead + deep, ret: !!deep };
+  // both ends join the old rail fence round the field: a piece of it comes to the start along the road, and one to the far end
+  const old = (d, z, to) => ({ kind: 'rail', a: [X(d), z], b: [X(to), z], age: lot.old ?? 0.5 }), fences = [old(0, line, d0 - 0.9), old(wide, line - deep, d1 + 0.9)];
+  return { pts, fences, gates: [{ side: 0, at: a + GATE / 2, width: GATE }], inside: [X(min(g1 + 45, d1 - 40)), line - 40], start: [X(g0 - 15), line - 14], feet: lead + deep, ret: !!deep };
 }
 
 export function farmProject(S, seed, want = {}, k = 0) {
@@ -25,5 +27,5 @@ export function farmProject(S, seed, want = {}, k = 0) {
   const GATE = GATES.includes(+want.gate) ? +want.gate : stream(seed, k ? `farmgate/${k}` : 'farmgate').pick(GATES), R = stream(seed, k ? `farm/${k}` : 'farm'), P = farmPlan(S, lot, R, GATE), at = ([x, z]) => lotToWorld(lot, x, z), hot = want.hot === '1' ? true : want.hot === '0' ? false : stream(seed, k ? `farmhot/${k}` : 'farmhot').next() < HOT_ODDS, spec = specFor({ kind: 'farm', hot }), gate = `${GATE} ft tube gate`;
   // Gold time: driven posts and long pulls go quicker by the foot than chain link. A guess, to be played in.
   const par = round(1.9 * P.feet + 14 * (P.ret ? 3 : 2) + 22 + 30 * (P.ret ? 6 : 4));
-  return { shape: 'farm', points: P.pts.map(at), lot: P.pts, closed: false, pads: [], gates: P.gates, gaps: [], spec, house: false, inside: at(P.inside), start: at(P.start), words: farmWords(P.feet, gate, hot), feet: P.feet, par, things: [], fences: [], colour: spec.colour, weight: spec.weight, key: { shape: 'farm', height: spec.height, colour: spec.colour, gate } };
+  return { shape: 'farm', points: P.pts.map(at), lot: P.pts, closed: false, pads: [], gates: P.gates, gaps: [], spec, house: false, inside: at(P.inside), start: at(P.start), words: farmWords(P.feet, gate, hot), feet: P.feet, par, things: [], fences: P.fences, colour: spec.colour, weight: spec.weight, key: { shape: 'farm', height: spec.height, colour: spec.colour, gate } };
 }

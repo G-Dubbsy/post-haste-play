@@ -21,8 +21,8 @@ export function makeDriveWork(fence) {
     wait(q, mates) { const m = this.taken(q, mates); return m ? `${m.name || 'Your friend'} is driving posts with the ${rigName(fence)}. There is only one` : ''; },
     /** Standing at the machine is as good as standing at the posts: the side it is nearest to. */
     atRig(q, st, open) { const R = fence.rig; if (q.kind !== 'drivem' || !R || hypot(R.x - st.x, R.z - st.z) > 8) return null; const far = (k) => min(...posts(k.side, 'drivem').filter(undriven).map((p) => hypot(p.x - R.x, p.z - R.z)), 1e9), a = open.filter((k) => k.kind === 'drivem').sort((x, y) => far(x) - far(y)); return a[0] === q ? [R.x, R.z, hypot(R.x - st.x, R.z - st.z)] : null; },
-    /** The ends and corners stand first: they hold the string the line posts are driven to. Not on farm fence: all of its posts go in any order (his answer, 2026-12-22). */
-    ready: (q) => !!fence.spec.farm || q.side.posts.every((i) => { const p = fence.posts[i]; return p.driven || p.plate || p.state === 'set'; }),
+    /** Any post, any time, whatever else stands or not (his answer, 2026-12-23). */
+    ready: () => true,
     moved: (q, pal) => posts(q.side, q.kind).map((p) => `${p.state}${Math.round(p.high || 0)}`).join() + (pal?.ph || ''),
     /** On from the end that is begun, else from the nearer one. */
     rev(q, st) { const a = posts(q.side, q.kind); if (!a.length) return false; const A = !undriven(a[0]), Z = !undriven(a.at(-1)); return A !== Z ? Z : at(st, q.side) > q.side.len / 2; },

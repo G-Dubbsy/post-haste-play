@@ -45,7 +45,14 @@ export function locomotion(P, m) {
   }
 }
 
+/** Going up a ladder: how far a foot or a hand is over the step he is at, h feet up. Each one waits on its step, then goes two up. k: 0 or 1, which of the pair. */
+export const rungs = (h, k) => { const f = frac((h + k) / 2); return 2 * (smooth(0, 0.5, f) - f); };
+
 export const POSES = {
+  climb(P, c) {                                                              // gas: how high he is, feet. The hands are led to the ladder in play/driveview.js
+    for (const [s, k] of SIDES) { const i = k > 0 ? 1 : 0, up = rungs(c.gas, i), go = sin(PI * clamp(frac((c.gas + i) / 2) / 0.5, 0, 1)); foot(P, s, k * 0.3, ANKLE + up, -0.5 - up * 0.08 + go * 0.16, go * 0.3, k * 0.55); hand(P, s, k * 0.6, 4.6 + rungs(c.gas, 1 - i) * 0.8, -1, { bar: [0, 1, 0], pole: [k, -0.6, 0.5], curl: 1.6 }); }
+    const sway = sin(PI * c.gas); set(P, { legs: 1, drop: 0.16, back: 0.02, shift: sway * 0.06, hp: 0.1, hy: 0, hr: sway * 0.05, sp: 0.06, sy: 0, sr: -sway * 0.04, cp: 0.02, cy: sway * 0.06, cr: 0, np: -0.14, ny: 0, nr: 0, wide: 0 });
+  },
   carry(P, c) {
     const k = c.carry;
     if (k === 'bag') { hand(P, 'r', 0.38, 3.5, -0.66, { bar: [-1, 0, 0.1], pole: [1, -0.4, 0.5], curl: 0.8 }); hand(P, 'l', -0.38, 3.5, -0.66, { bar: [1, 0, 0.1], pole: [-1, -0.4, 0.5], curl: 0.8 }); addTo(P, { cp: -0.16, sp: -0.04, np: 0.12 }); return; }
@@ -54,7 +61,7 @@ export const POSES = {
     if (k === 'stick') { hand(P, 'r', 0.7, 3.3, -0.65, { bar: [0, 0.6, -0.8], curl: 1.75 }); return; }
     if (k === 'pliers' || k === 'ties' || k === 'twister' || k === 'hogrings' || k === 'ratchet' || k === 'tape' || k === 'paint' || k === 'hammer' || k === 'twiststick') { P[K.rcurl] = 1.5; return; }
     if (k === 'impact' || k === 'nailer' || k === 'saw' || k === 'bandsaw' || k === 'drill') { hand(P, 'r', 0.74, 3.12, -0.12 + c.bob * 0.05, { bar: [0, 0.35, -1], pole: [0.6, -0.4, 1], curl: 1.7 }); return; }
-    if (k === 'pounder') { for (const [s, x] of [['r', 0.72], ['l', -0.72]]) hand(P, s, x, 3.15 + c.bob * 0.04, -0.72, { bar: [0, 1, 0], pole: [x > 0 ? 1 : -1, -0.2, 0.7], curl: 1.7 }); addTo(P, { sp: -0.06, hp: -0.04, drop: 0.08 }); return; }      // the post pounder: a handle in each hand, out in front
+    if (k === 'pounder' || k === 'driver') { const w = k === 'driver' ? 0.38 : 0.72; for (const [s, x] of [['r', w], ['l', -w]]) hand(P, s, x, 3.15 + c.bob * 0.04, -0.72, { bar: [0, 1, 0], pole: [x > 0 ? 1 : -1, -0.2, 0.7], curl: 1.7 }); addTo(P, { sp: -0.06, hp: -0.04, drop: 0.08 }); return; }      // the post pounder: a handle in each hand, out in front
     if (k === 'bar' || k === 'clamshell') { hand(P, 'r', 0.6, 4.75, -0.7, { bar: k === 'bar' ? [0, 0.1, 1] : [0, 0.2, 1], pole: [0.8, -1, 0.1], curl: 1.5 }); return; }
     const heavy = k === 'mesh' || k === 'posts' || k === 'sticks' || k === 'fmesh' || k === 'fposts' || k === 'tposts' || k === 'frails';                             // on the right shoulder, one hand steadying it, the other swinging
     if (k === 'mesh' || k === 'fmesh') hand(P, 'r', 0.62, 5.1, -0.85, { bar: [-1, 0.1, 0], pole: [0.9, -1, 0.1], curl: 0.7 });
@@ -154,4 +161,4 @@ function scoop(P, c, k) {
 }
 const topY = () => (FENCE.top > 7 ? FENCE.top - 1.1 : FENCE.top);
 export const PROP_FOR = { dig: 'shovel', tie: 'pliers', pour: 'bag' };
-export const PERSON_POSES = ['idle', 'walk', 'run', 'carry', 'dig', 'set', 'pour', 'rail', 'pull', 'tie', 'wave', 'drive', 'operate', 'bike', 'mow', 'gun', 'stoop', 'spray', 'scoopL', 'scoopR', 'clam', 'pry'];
+export const PERSON_POSES = ['idle', 'walk', 'run', 'carry', 'dig', 'set', 'pour', 'rail', 'pull', 'tie', 'wave', 'drive', 'operate', 'bike', 'mow', 'gun', 'stoop', 'spray', 'scoopL', 'scoopR', 'clam', 'pry', 'climb'];

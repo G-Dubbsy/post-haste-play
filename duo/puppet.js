@@ -16,11 +16,11 @@ export const hearMachine = (m, dt, a) => { if (m.forks) m.follow(dt, a[0], a[1],
 
 /** A body somebody else moves. y(x, z): the ground. */
 export function makeBody({ person, x = 0, z = 0, heading = 0, y = null }) {
-  const st = { x, z, heading, speed: 0, mode: 'walk', pose: 'idle', carry: null, busy: false, vx: 0, vz: 0, path: null, facing: 0 }, prev = { x, z, heading }; let lift = y ? y(x, z) : 0, seat = null, sat = 0, wasIn = false, from = [x, z, heading];
+  const st = { x, z, heading, speed: 0, mode: 'walk', pose: 'idle', carry: null, busy: false, vx: 0, vz: 0, path: null, facing: 0, up: 0, back: 0 }, prev = { x, z, heading, up: 0, back: 0 }; let box = 0, lift = y ? y(x, z) : 0, seat = null, sat = 0, wasIn = false, from = [x, z, heading];
   person.obj.rotation.order = 'YXZ';
   const B = {
     state: st, person, prev, machine: null,
-    keep() { prev.x = st.x; prev.z = st.z; prev.heading = st.heading; },
+    keep() { prev.x = st.x; prev.z = st.z; prev.heading = st.heading; prev.up = st.up; prev.back = st.back; },
     jump(nx, nz, h = st.heading) { st.x = prev.x = nx; st.z = prev.z = nz; st.heading = prev.heading = h; st.speed = 0; person.jump(nx, nz, h); },
     /** In a seat, on the way to it, or on foot. */
     draw(dt, a = 1) {
@@ -30,7 +30,7 @@ export function makeBody({ person, x = 0, z = 0, heading = 0, y = null }) {
         P.set(lerp(from[0], V.x, k), V.y * min(1, k * 1.25) + sin(k * PI) * 0.25, lerp(from[1], V.z, k)); if (k < 1) { O.rotation.set(0, from[2], 0); O.quaternion.slerp(Q, k); } else O.quaternion.copy(Q);
         person.update(dt, k > 0.45 ? { pose: m.pose, carry: 'none', steer: m.kind === 'truck' ? Math.max(-1, min(1, s.steer * 2.6)) : s.steer, gas: s.gas || 0, shake: 0 } : { pose: 'idle', carry: 'none' }); wasIn = true; return;
       }
-      if (wasIn) { wasIn = false; person.jump(st.x, st.z, st.heading); B.keep(); } const px = lerp(prev.x, st.x, a), pz = lerp(prev.z, st.z, a), g = y ? y(px, pz) : 0; lift += (g - lift) * min(1, dt * 14); P.set(px, lift + (st.fly || 0) + stool(st.pose), pz); O.rotation.set(st.tip || 0, prev.heading + wrap(st.heading - prev.heading) * a, 0);
+      if (wasIn) { wasIn = false; person.jump(st.x, st.z, st.heading); B.keep(); } const px = lerp(prev.x, st.x, a), pz = lerp(prev.z, st.z, a), g = y ? y(px, pz) : 0; lift += (g - lift) * min(1, dt * 14); const hh = prev.heading + wrap(st.heading - prev.heading) * a, bk = lerp(prev.back, st.back, a), s0 = stool(st.pose); box = box < s0 ? min(s0, box + dt * 4.5) : Math.max(s0, box - dt * 4.5); person.over = (st.fly || 0) + lerp(prev.up, st.up, a) + box; P.set(px + sin(hh) * bk, lift + person.over, pz + Math.cos(hh) * bk); O.rotation.set(st.tip || 0, hh, 0);
       person.update(dt, { pose: st.pose || 'idle', carry: st.carry || st.prop, speed: st.speed, steer: B.steer || 0, gas: st.gas || 0 });
     },
   };
