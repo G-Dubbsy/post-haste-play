@@ -34,7 +34,9 @@ export const kindWord = (J) => `${J.old ? 'Tear-out + ' : ''}${KIND_WORD[kindOf(
 /** What hard ground adds, as a part of the price (J.soil: what the ground there is like). Only where there are holes to dig. */
 export const hardOf = (J) => (digs(J) && HARD[J.soil]) || 0;
 /** The price of it, to the nearest $50. */
-export const pays = (J) => Math.round((J.feet * RATE[kindOf(J)] + (J.old ? J.feet * RATE.tear : 0)) * (1 + hardOf(J)) / 50) * 50;
+/** Feet of fence there is to hang: on a tall one every height counts (place holder). */
+const hung = (J) => J.feet + (J.more || 0);
+export const pays = (J) => Math.round((hung(J) * RATE[kindOf(J)] + (J.old ? J.feet * RATE.tear : 0)) * (1 + hardOf(J)) / 50) * 50;
 /** How much of the going price they pay a company with this much of a name, 0 to 100: nobody knows a new one yet. */
 export const fame = (name) => FAME.start + (1 - FAME.start) * Math.min(1, Math.max(0, name) / FAME.full);
 /** Which level a Project takes before they ring for it (play/prices.js RANKS). */
@@ -42,7 +44,7 @@ export const needs = (J) => (J.big ? 4 : lvlOf(J.shape) || ({ chain: 0, wood: 1,
 /** Every kind: for a check, and for a day that was begun before there were levels. */
 export const ALL = 9;
 /** What the material for it costs him, to the nearest $10. Taking the old fence down takes none. */
-export const material = (J) => Math.round(J.feet * RATE[kindOf(J)] * MATERIAL[kindOf(J)] / 10) * 10;
+export const material = (J) => Math.round(hung(J) * RATE[kindOf(J)] * MATERIAL[kindOf(J)] / 10) * 10;
 /** Does it need post holes dug? Temp panels stand on feet. */
 export const digs = (J) => !J.spec?.temp && !(allIn(J) && !J.old);
 /** Every post driven: the ones on a deck are bolted down, so nothing here is dug. */
@@ -67,7 +69,7 @@ export function loadCompany(store) {
 export function saveCompany(co, store) { try { store?.setItem(KEY, JSON.stringify(co)); return true; } catch { return false; } }
 
 /** One call on the board: the address and what it is. A company that isn't known for that kind yet: the houses ask it for plain chain link, the farm, the storage yard, the park, the school and the ball diamond don't ring at all. From the top level on the farmer wants the whole field done. */
-export function callOf(S0, seed, lot, lvl = ALL) { let J = projectAt(S0, seed, lot, lot.field && lvl === RANKS.length - 1 ? { big: true } : {}); if (J && needs(J) > lvl) J = lot.field || lot.works || lot.shop || lot.place ? null : projectAt(S0, seed, lot, { kind: 'chain', old: 'none' }); if (J) J.soil = lotSoil(seed, lot, J, S0.trees); return J && { at: lot.key, num: lot.num, street: S0.name, words: J.words, kind: kindWord(J), feet: Math.round(J.feet), pays: pays(J), mat: material(J), digs: digs(J), hard: hardOf(J), ground: digs(J) || J.spec?.driven ? soilWords(J.soil) : '', mood: moodOf(seed, lot), J }; }
+export function callOf(S0, seed, lot, lvl = ALL) { let J = projectAt(S0, seed, lot, lot.field && lvl === RANKS.length - 1 ? { big: true } : lot.plan?.tall ? { shape: lvl >= lvlOf('tallstop') && lvl < ALL ? 'tallstop' : 'backstop' } : {}); if (J && needs(J) > lvl) J = lot.field || lot.works || lot.shop || lot.place ? null : projectAt(S0, seed, lot, { kind: 'chain', old: 'none' }); if (J) J.soil = lotSoil(seed, lot, J, S0.trees); return J && { at: lot.key, num: lot.num, street: S0.name, words: J.words, kind: kindWord(J), feet: Math.round(J.feet), pays: pays(J), mat: material(J), digs: digs(J), hard: hardOf(J), ground: digs(J) || J.spec?.driven ? soilWords(J.soil) : '', mood: moodOf(seed, lot), who: lot.who || '', J }; }
 /** The addresses still waiting for a fence, as calls. The shop is home, never a call. */
 export const openCalls = (S0, seed, done, lvl = ALL) => S0.sites.filter((l) => !l.shop && done[l.key] === undefined).map((l) => callOf(S0, seed, l, lvl)).filter(Boolean);
 /** Today's board: 3 to 5 of them, the same all day (a reload keeps it). */
@@ -82,13 +84,13 @@ export function spread(co, S0, moved = false) {
     const [m, at] = r.at.split('/'); if (+m !== co.moves || r.x || n() >= WORD.most) continue; r.x = 1; if (dice(`word/${at}`) >= (WORD.odds[r.s] || 0)) continue; const from = S0.sites.find((l) => l.key === at); if (!from) continue;
     const far = (l) => Math.hypot(l.x - from.x, l.z - from.z), to = open.filter((l) => !sent[l.key] && far(l) < WORD.near).sort((a, b) => far(a) - far(b))[0]; if (to) { seat(to.key); sent[to.key] = { k: 'next', t: r.t, m: '' }; }
   }
-  const old = L.filter((r) => +r.at.split('/')[0] < co.moves && r.s >= 4 && !r.y).sort((a, b) => b.s - a.s || b.d - a.d)[0], to = old && open.find((l) => !sent[l.key] && co.board.includes(l.key)); if (to && (moved || dice(`again/${co.day}`) < WORD.again)) { old.y = 1; sent[to.key] = { k: 'back', t: old.t, m: MOODS[old.m] ? old.m : '' }; }
+  const old = L.filter((r) => +r.at.split('/')[0] < co.moves && r.s >= 4 && !r.y).sort((a, b) => b.s - a.s || b.d - a.d)[0], to = old && open.find((l) => !sent[l.key] && !l.who && co.board.includes(l.key)); if (to && (moved || dice(`again/${co.day}`) < WORD.again)) { old.y = 1; sent[to.key] = { k: 'back', t: old.t, m: MOODS[old.m] ? old.m : '' }; }
 }
 /** A Project of several days he never went back to: the customer gets somebody else. He is paid for what stands there, less the material in it, and it is one star. */
 function giveUp(co, S0, at) {
   const r = co.sites[at], c = callOf(S0, co.seed, S0.sites.find((l) => l.key === at), r.lvl), b = r.b || {}, p = Math.min(1, Math.max(0, r.p)); delete co.sites[at]; co.done[at] = ''; co.theirs[at] = { d: co.day, k: 'left' }; if (!c) return;
   const B = billOf({ price: Math.round(askFor({ offer: r.offer || c.pays }, r.bid) * p), material: Math.round(c.mat * p), parts: [{ money: num(b.work), work: num(b.work), best: num(b.best), fined: 0 }] }), t = `${c.num} ${c.street}`, got = B.price + B.work - B.material; co.money += got; co.today.earned += got;
-  book(co, 'in', `${t}, for what stands`, B.price); book(co, B.work < 0 ? 'work' : 'in', B.work < 0 ? 'Held back for bad work' : 'Extra for perfect work', B.work); book(co, 'mat', 'Material', -B.material); const lawn = payLawn(co, num(r.ruts)); review(co, at, { stars: 1, why: 'You started it and never came back' }, t, c.mood); (co.today.gone ||= []).push({ t, m: got - lawn });
+  book(co, 'in', `${t}, for what stands`, B.price); book(co, B.work < 0 ? 'work' : 'in', B.work < 0 ? 'Held back for bad work' : 'Extra for perfect work', B.work); book(co, 'mat', 'Material', -B.material); const lawn = payLawn(co, num(r.ruts)); review(co, at, { stars: 1, why: 'You started it and never came back' }, t, c.mood, c.who); (co.today.gone ||= []).push({ t, m: got - lawn });
 }
 /** The morning: the town, and today's board. Fewer than three left to fence here and the company moves on to a new part of town. While some of them are for a better known company, he does the ones he can get first. */
 export function morning(co, newSeed) {

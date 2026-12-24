@@ -3,7 +3,7 @@
 //   const { need, runNeed, total } = needs(fence)                  need[side][kind], runNeed[run][kind], total[kind], in pieces
 //   const { spots, spotOf } = layout(fence, need, spot, clear, room)     spots: { x, z, h, sides, feet, have, used, want }, spotOf[side]
 // Posts and concrete go by the post, pipe in sticks (10 ft residential, 21 ft industrial: shared/stock.js), mesh in 50 ft rolls, the gate by the gate.
-import { insideBy } from '../fence/model.js';
+import { insideBy, mixOf } from '../fence/model.js';
 import { stock } from '../shared/stock.js';
 import { offLine } from './room.js';
 import { tempNeeds } from '../fence/temp.js';
@@ -23,7 +23,7 @@ export function needs(fence) {
   const need = fence.sides.map(none), seen = new Set(), runNeed = [], padN = fence.sides.map(() => ({ posts: 0 })), drvN = fence.sides.map(() => ({ posts: 0 })), pan = !!fence.spec.panel, wood = !!fence.spec.wood;      // wood: a 2x4 for every stringer, a bundle of boards for every bay
   let rail = 0, wire = 0;      // padN: posts bolted to the deck, no concrete. drvN: driven ones, no concrete either      // what is left of a stick or a roll does the start of the next run
   fence.sides.forEach((s, i) => {
-    for (const id of s.posts) if (!seen.has(id)) { seen.add(id); need[i].posts++; if (fence.posts[id].plate) padN[i].posts++; else if (fence.posts[id].driven) drvN[i].posts++; else need[i].concrete++; }
+    for (const id of s.posts) if (!seen.has(id)) { seen.add(id); need[i].posts++; if (fence.posts[id].plate) padN[i].posts++; else if (fence.posts[id].driven) drvN[i].posts++; else need[i].concrete += mixOf(fence.posts[id]); }
     for (const k of s.runs) { const r = fence.runs[k], more = (have, size) => max(0, ceil((r.len - have) / size - 0.1)), n = runNeed[k] = wood ? { pipe: r.gate ? 0 : r.bays.length * fence.spec.rows, mesh: 0, gate: r.gate ? 1 : 0, panel: r.gate ? 0 : r.bays.length } : pan ? { pipe: 0, mesh: 0, gate: r.gate ? 1 : 0, panel: r.gate ? 0 : r.bays.length } : { pipe: r.gate ? 0 : more(rail, stock.rail), mesh: r.gate ? 0 : more(wire, 50), gate: r.gate ? 1 : 0 }; if (!r.gate && !pan && !wood) { rail = max(0, rail + n.pipe * stock.rail - r.len); wire = max(0, wire + n.mesh * 50 - r.len); } for (const q in n) need[i][q] += n[q]; }
   });
   return { need, runNeed, padN, drvN, total: Object.fromEntries(KINDS.map((k) => [k, need.reduce((a, n) => a + n[k], 0)])) };

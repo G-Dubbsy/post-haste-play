@@ -6,7 +6,7 @@
 // climbs to the bands, the end post starts to give. Stop tapping right there and the whole side snaps tight.
 // Tap on too long and you drag the post over, for good.
 import { clamp, lerp, near, ramp, wob, lane, pullTo, AWAY, handOn, stretch, pullJump, STRETCH, makeCrank, tapPace } from './common.js';
-import { leanRight } from '../model.js';
+import { leanRight, faceOf, lowOf, highOf } from '../model.js';
 import { note, row, tighten, inBands, zone, PERFECT } from '../grade.js'; import { greenEnds } from '../aged.js';
 import { makeFling, flingOf } from './fling.js';
 
@@ -22,7 +22,7 @@ export const pullQ = (T, bands = PULL) => inBands(T <= 1 ? clamp(1 - (0.975 - T)
 export const pullScale = (len, H, even) => { const S = stretch(len, even), bands = tighten(PULL, Math.max(STRETCH.least, S.room * H.spot)); return { S, bands, edge: 1 + Math.max(0.045, bands[1][0]) }; };
 
 export function makeMesh(ctx, run, rev = true) {
-  const foot = !!ctx.foot?.(), f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), M = run.mesh, out = -L.inR;
+  const foot = !!ctx.foot?.(), f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), M = run.mesh, inR = -L.inR * faceOf(f), out = -inR, Y0 = lowOf(f, run);      // inR: the side of the posts the mesh is not on
   const posts = run.posts.map((i) => f.posts[i]), bays = run.bays.map((i) => f.bays[i]);
   if (rev) { posts.reverse(); bays.reverse(); }
   const at = rev ? run.at.map((s) => run.len - s).reverse() : [...run.at], end = posts[posts.length - 1];
@@ -32,11 +32,11 @@ export function makeMesh(ctx, run, rev = true) {
   const bumps = posts.slice(1, -1).map((p, i) => ({ s: at[i + 1], k: (wob(p.id + 3, 4.4) > 0 ? 1 : -1) * (1.7 + 3.4 * (1 - (p.setQ ?? 1))) }));
   let G = pullScale(run.len, handOn(ctx, 'mesh')), pull = 0, bi = 0, click = 0, snapAt = 0, passed = 0, over0 = 0, sumD = 0, rustle = 0, rigT = 0, creak = 0, fl = null; const C = makeCrank();
   if (left) {                                                                   // somebody started this one
-    P.m = M.rolled; P.d = (M.rollD || 0) * L.inR; P.T = pull = M.T; while (bi < bumps.length && P.m > bumps[bi].s) bi++; sumD = M.drift.reduce((a, d) => a + Math.abs(d), 0);
+    P.m = M.rolled; P.d = (M.rollD || 0) * inR; P.T = pull = M.T; while (bi < bumps.length && P.m > bumps[bi].s) bi++; sumD = M.drift.reduce((a, d) => a + Math.abs(d), 0);
     if (M.state !== 'rolling') { P.rollQ = clamp(1.28 - sumD / M.drift.length * 0.85); P.phase = M.state === 'snap' ? 'snap' : 'rig'; if (P.phase === 'snap') { P.pullQ = pullQ(P.T, G.bands); M.snapT = f.t; } }
   }
   // The old rusty come-along: it squeals, and twice on the way up the pawl lets go of a tooth. The first levels after it only squeak (shared/skins.js: rough)
-  let teeth = 0, squeal = 0; const rust = (e) => { const r = ctx.rough?.('mesh') || 0; if (!r) return; if (pull < 0.1) teeth = 0; if (P.t > squeal) { squeal = P.t + 0.5 / r; ctx.emit('squeak', { x: e.x, y: 2.5, z: e.z, q: 0.6, low: 1, gain: r }); } if (r >= 1 && pull > SLIPS[teeth]) { teeth++; pull -= 0.08; ctx.emit('ratchet', { x: e.x, y: 2.5, z: e.z, q: 0.8 }); ctx.kick(0.3); } };
+  let teeth = 0, squeal = 0; const rust = (e) => { const r = ctx.rough?.('mesh') || 0; if (!r) return; if (pull < 0.1) teeth = 0; if (P.t > squeal) { squeal = P.t + 0.5 / r; ctx.emit('squeak', { x: e.x, y: Y0 + 2.5, z: e.z, q: 0.6, low: 1, gain: r }); } if (r >= 1 && pull > SLIPS[teeth]) { teeth++; pull -= 0.08; ctx.emit('ratchet', { x: e.x, y: Y0 + 2.5, z: e.z, q: 0.8 }); ctx.kick(0.3); } };
   const base = leanRight(end, L.ux, L.uz), q0 = end.q ?? 1, drag = () => P.over * 34 * (1.5 - 0.5 * q0);
 
   // where he stands to pull: past the end post, or just short of it when a wall or the neighbour's fence is right there
@@ -66,12 +66,12 @@ export function makeMesh(ctx, run, rev = true) {
     }
     if (P.phase === 'roll') {
       const straight = 1 - clamp(Math.abs(P.d) / 1.5), go = clamp((player.speed || 0) / 5);
-      while (M.drift.length <= P.m) { M.drift.push(P.d * L.inR); sumD += Math.abs(P.d); M.slack = Math.min(4.6, M.slack + Math.max(0, Math.abs(P.d) - 0.3) * 0.07); }
-      M.rolled = P.m; M.rollD = P.d * L.inR;
+      while (M.drift.length <= P.m) { M.drift.push(P.d * inR); sumD += Math.abs(P.d); M.slack = Math.min(4.6, M.slack + Math.max(0, Math.abs(P.d) - 0.3) * 0.07); }
+      M.rolled = P.m; M.rollD = P.d * inR;
       rustle -= go * dt; if (rustle <= 0 && go > 0.2) { rustle = 0.3; const [x, z] = L.at(P.m); ctx.emit('meshStep', { x, y: 0.5, z, q: straight }); }
       for (let i = 0; i < bays.length; i++) bays[i].mesh = clamp((P.m - at[i]) / (at[i + 1] - at[i]));
       P.progress = 0.6 * P.m / run.len;
-      if (P.m >= run.len - 0.02) { P.phase = 'rig'; M.state = 'limp'; P.rollQ = clamp(1.28 - sumD / M.drift.length * 0.85); ctx.hit(P.rollQ, run.len * 3.1 * ROLL, { x: end.x, y: 5, z: end.z }); ctx.emit('railStep', { x: end.x, y: 2.5, z: end.z, q: 0.6, rig: true }); }
+      if (P.m >= run.len - 0.02) { P.phase = 'rig'; M.state = 'limp'; P.rollQ = clamp(1.28 - sumD / M.drift.length * 0.85); ctx.hit(P.rollQ, run.len * 3.1 * ROLL, { x: end.x, y: 5, z: end.z }); ctx.emit('railStep', { x: end.x, y: Y0 + 2.5, z: end.z, q: 0.6, rig: true }); }
       return;
     }
     if (P.phase === 'fling') { if (fl.step(dt)) return; fl = null; P.phase = 'back'; if (foot) { P.quit = true; return; } }          // up again: walk back to the end post and pull again
@@ -89,9 +89,9 @@ export function makeMesh(ctx, run, rev = true) {
       const two = ctx.help?.() || 0; P.two = two;                                  // a second pair of hands: twice as quick, and half as careful
       {
         const r = (pull < 0.45 ? 0.4 : lerp(0.4, 0.15, ramp(pull, 0.45, 0.95))) * G.S.rate * (1 + 0.9 * two) * tapPace(ctx.pace?.('mesh') ?? 1); pull = clamp(pull + C.step(dt, tap, r, H, G.bands, pull), 0, BREAK); if (tap) M.state = 'pull'; else if (pull <= 0) M.state = 'limp';
-        player.pose = C.on && pull > 0 ? 'pull' : 'idle'; if (C.on) rust(end); P.T = clamp(pull + pullJump(H, run.id + 13, C.t, pull), 0, BREAK); if (tap) { ctx.emit('pull', { x: end.x, y: 2.5, z: end.z, q: clamp(P.T), over: P.T > 1.05 }); ctx.kick(0.06 + 0.16 * clamp(P.T)); }
+        player.pose = C.on && pull > 0 ? 'pull' : 'idle'; if (C.on) rust(end); P.T = clamp(pull + pullJump(H, run.id + 13, C.t, pull), 0, BREAK); if (tap) { ctx.emit('pull', { x: end.x, y: Y0 + 2.5, z: end.z, q: clamp(P.T), over: P.T > 1.05 }); ctx.kick(0.06 + 0.16 * clamp(P.T)); }
       }
-      if (pull > G.edge && (creak -= dt) <= 0) { creak = lerp(0.55, 0.22, ramp(P.T, 1.045, BREAK)); ctx.emit('creak', { x: end.x, y: 2.5, z: end.z, q: 0.5 + ramp(P.T, 1.045, BREAK) * 0.5 }); ctx.kick(0.1 + 0.25 * ramp(P.T, 1.045, BREAK)); }
+      if (pull > G.edge && (creak -= dt) <= 0) { creak = lerp(0.55, 0.22, ramp(P.T, 1.045, BREAK)); ctx.emit('creak', { x: end.x, y: Y0 + 2.5, z: end.z, q: 0.5 + ramp(P.T, 1.045, BREAK) * 0.5 }); ctx.kick(0.1 + 0.25 * ramp(P.T, 1.045, BREAK)); }
       if (pull >= BREAK) { flingNow(player); return; }
       P.flex = ramp(P.T, 0.82, 1.0) * 1.1;                                        // the post gives a little before it goes
       P.over = Math.max(0, P.T - G.edge);
@@ -107,7 +107,7 @@ export function makeMesh(ctx, run, rev = true) {
           end.lean = Math.asin(Math.min(0.5, Math.hypot(x, z))) / D2R; end.leanDir = Math.atan2(-x, -z); end.q *= 0.75;
         }
         end.pull = null;
-        ctx.emit('meshSnap', { x: end.x, y: 2.5, z: end.z, q: P.pullQ, len: run.len, T: P.T, two: P.two ? 1 : 0 }); ctx.kick(0.6 + 0.9 * P.pullQ);
+        ctx.emit('meshSnap', { x: end.x, y: Y0 + 2.5, z: end.z, q: P.pullQ, len: run.len, T: P.T, two: P.two ? 1 : 0 }); ctx.kick(0.6 + 0.9 * P.pullQ);
       }
       return;
     }
@@ -118,7 +118,7 @@ export function makeMesh(ctx, run, rev = true) {
       b.tension = clamp(M.T, 0, 1.2); b.mesh = 1; b.meshQ = clamp(0.8 * P.pullQ + 0.2 * P.rollQ);
       const [x, z] = L.at((at[i] + at[i + 1]) / 2);
       posts[i].jolt = posts[i + 1].jolt = f.t;
-      note(pullWord(P.T, G.bands)); ctx.hit(P.pullQ, b.len * 3.1 * (1 - ROLL), { x, y: f.spec.height + 1, z }, passed > 1);
+      note(pullWord(P.T, G.bands)); ctx.hit(P.pullQ, b.len * 3.1 * (1 - ROLL), { x, y: highOf(f, run) + 1, z }, passed > 1);
       ctx.emit('dirt', { x, y: 0.1, z, q: 0.8 * P.pullQ, soil: 'dust', color: '#b9a888' });
     }
     P.progress = 0.9 + 0.1 * clamp(age);
@@ -128,7 +128,7 @@ export function makeMesh(ctx, run, rev = true) {
   function flingNow(player) {
     const deg = drag(), k = Math.sin(base * D2R), x = -L.ux * Math.sin(deg * D2R) + L.rx * k, z = -L.uz * Math.sin(deg * D2R) + L.rz * k;
     end.lean = Math.asin(Math.min(0.5, Math.hypot(x, z))) / D2R; end.leanDir = Math.atan2(-x, -z); end.q *= 0.75; end.pull = null; end.jolt = f.t;
-    ctx.emit('meshSnap', { x: end.x, y: 2.5, z: end.z, q: 1, len: run.len, T: P.T, two: 0, broke: 1 }); ctx.emit('bite', { x: end.x, y: 0, z: end.z, q: 0, post: true }); ctx.kick(1.4); ctx.miss(0.2, 'too tight, it let go');
+    ctx.emit('meshSnap', { x: end.x, y: Y0 + 2.5, z: end.z, q: 1, len: run.len, T: P.T, two: 0, broke: 1 }); ctx.emit('bite', { x: end.x, y: 0, z: end.z, q: 0, post: true }); ctx.kick(1.4); ctx.miss(0.2, 'too tight, it let go');
     const d = Math.min(flingOf(f.hard, run.len), L.len + 5.2), was = pull; P.T = pull = 0; M.T = 0; M.state = 'limp'; M.tremble = 0; P.flex = 0; P.over = 0; over0 = 0; C.reset(); P.flung = (P.flung || 0) + 1; P.broke = was;
     fl = makeFling(player, { ux: -L.ux, uz: -L.uz, d }); P.phase = 'fling'; ctx.emit('fling', { x: player.x, y: 3, z: player.z, d, who: 'you' });
   }
@@ -136,8 +136,8 @@ export function makeMesh(ctx, run, rev = true) {
   P.guide = () => {
     if (P.phase === 'roll') { const [x, z] = L.at(P.m, 0); return { x, z, label: Math.abs(P.d) > 0.7 ? (P.d > 0 ? 'Steer left' : 'Steer right') : 'Walk the roll', err: P.d, live: [row('Straight', P.d, rolled)] }; }
     if (P.phase === 'fling') return { x: end.x, z: end.z, label: fl && fl.d > 5 ? 'Whoa!' : 'Too far!' };
-    if (P.phase === 'back') return { x: end.x, z: end.z, y: 2.5, label: 'Back to the end post. Pull it again' };
-    if (P.phase === 'pull' || P.phase === 'rig') return { x: end.x, z: end.z, y: 2.5, label: P.T < 0.05 ? 'Tap Space to pull' : P.T > G.edge ? 'Stop! It is going to give!' : zone(P.T - 1, G.bands) === PERFECT ? 'Stop there!' : 'Keep tapping', T: P.T, gap: P.gap, on: P.phase === 'pull', live: P.phase === 'pull' && P.T > 0.05 ? [row('Pull', P.T - 1, G.bands, { fill: true })] : null };
+    if (P.phase === 'back') return { x: end.x, z: end.z, y: Y0 + 2.5, label: 'Back to the end post. Pull it again' };
+    if (P.phase === 'pull' || P.phase === 'rig') return { x: end.x, z: end.z, y: Y0 + 2.5, label: P.T < 0.05 ? 'Tap Space to pull' : P.T > G.edge ? 'Stop! It is going to give!' : zone(P.T - 1, G.bands) === PERFECT ? 'Stop there!' : 'Keep tapping', T: P.T, gap: P.gap, on: P.phase === 'pull', live: P.phase === 'pull' && P.T > 0.05 ? [row('Pull', P.T - 1, G.bands, { fill: true })] : null };
     return { x: end.x, z: end.z, label: '' };
   };
   // Rolling: off to the side, so you see it pour out behind. Pulling: low at the end post, looking back down the whole side.
@@ -146,6 +146,6 @@ export function makeMesh(ctx, run, rev = true) {
     const [x, z] = L.at(run.len - 7.5, 0), [px, pz] = L.at(run.len + 5.2 - 0.5 * clamp(P.T), out * 7.6);
     return { pos: { x: px, y: 4.5, z: pz }, look: { x, y: 2.7, z }, k: P.phase === 'rig' ? 2.6 : 3.4 };
   };
-  P.lane = L;
+  P.lane = L; P.row = out * LANE;
   return P;
 }

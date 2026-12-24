@@ -10,6 +10,7 @@ export const COATS = {
   gold: { back: '#8a4f1c', side: '#b8722c', belly: '#e6c48a', ear: '#7c4517', sock: '#dcb274', nose: '#231a18' },
   black: { back: '#1d1c1f', side: '#26252a', belly: '#3a3030', ear: '#161518', sock: '#8c5a30', nose: '#101012', brow: '#8c5a30' },
   brown: { back: '#5d3a22', side: '#734a2c', belly: '#c9a884', ear: '#4a2c19', sock: '#eee4d2', nose: '#231a18' },
+  beagle: { back: '#2b211c', side: '#a8632c', belly: '#f6f0e4', ear: '#8c4f24', sock: '#f7f2e8', nose: '#1c1514' },
   patch: { back: '#efe8da', side: '#f1ebde', belly: '#f7f3ea', ear: '#7a4f2c', sock: '#f3ede0', nose: '#2a2020', patch: '#80532f' },
 };
 
@@ -94,5 +95,6 @@ export function makeBeast(parts, mat) {
 }
 export const PETS = {
   cat: { spec: { size: 0.6, limb: 1, head: 1.42, neck: 0.32, hip: 1.22, hz: 0.72, cz: -0.6, fat: 0.92, muzzle: 0.12, ears: 'up', tail: 'thin', wide: 0.2 }, coat: { back: '#8f4a18', side: '#bf7530', belly: '#eedcc0', ear: '#a85f26', sock: '#efe4d2', nose: '#b06a60' } },
+  beagle: { size: 0.6, hip: 1.3, fat: 1.22, head: 1.2, muzzle: 0.85, ears: 'flop', tail: 'thin' },
   small: { size: 0.5, hip: 1.35, fat: 1.2, head: 1.35, muzzle: 0.6, ears: 'up', tail: 'plume' }, long: { size: 0.62, hip: 1.0, hz: 1.0, cz: -0.95, fat: 0.95, ears: 'flop', tail: 'thin' }, curly: { size: 0.66, hip: 1.6, fat: 1.2, muzzle: 0.75, ears: 'flop', tail: 'stub' },
 };

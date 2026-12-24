@@ -4,7 +4,7 @@
 // on the digging bar, and that is slower still. It is always plumb and near enough on the mark: slow is the price. A hole left half
 // dug keeps its depth, for you or for the auger (fence/passes/dig.js carries on with it the same way).
 import { clamp, brake, lane } from './common.js';
-import { setLeanRight, refit } from '../model.js';
+import { setLeanRight, refit, depthOf } from '../model.js';
 import { rowQ } from '../grade.js';
 import { HAND } from '../../play/toolrules.js';
 
@@ -20,7 +20,7 @@ export function makeHandDig(ctx, side, from = null, can = () => true, { taken = 
   const stand = (p) => { const s = along(p); return s < HOUSE ? [s + BACK, -1] : [s - BACK, 1]; };
   P.enter = () => { const p = P.post || mine[0]; return L.at(stand(p)[0], 0); };
   const start = (p) => {
-    const g = p.ground, h = p.hole?.part ? p.hole : { x: p.mx, z: p.mz, depth: 0, lean: 0, wide: 0, pile: 0, open: false }; h.part = false; p.hole = h; P.hole = h; P.depth = h.depth; P.target = f.spec.depth[p.terminal ? 'term' : 'line']; P.phase = 'dig'; beat = 0; void g;
+    const g = p.ground, h = p.hole?.part ? p.hole : { x: p.mx, z: p.mz, depth: 0, lean: 0, wide: 0, pile: 0, open: false }; h.part = false; p.hole = h; P.hole = h; P.depth = h.depth; P.target = depthOf(f, p); P.phase = 'dig'; beat = 0; void g;
     ctx.emit('step', { surface: 'dirt', x: h.x, y: 0, z: h.z });
   };
   const finish = () => {

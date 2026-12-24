@@ -5,7 +5,7 @@
 // last: push it plumb while the concrete grabs. Held plumb it is done, and so is one the concrete has set round. Walk on.
 // A straight hole holds the post straight for you. A crooked one keeps shoving it back over.
 import { clamp, lerp, ramp, lane, brake, wob, handOn } from './common.js';
-import { leanRight, setLeanRight, missOf, lineQ, refit } from '../model.js';
+import { leanRight, setLeanRight, missOf, lineQ, refit, isTall, depthOf, mixOf } from '../model.js'; import { BIG, TOO_HEAVY } from '../tall.js';
 import { inches } from './dig.js'; import { standOn } from '../route.js';
 import { fallBands, note, row, tighten, capped } from '../grade.js'; import { WX, WEATHER } from '../../play/weather.js';
 
@@ -50,10 +50,14 @@ export function makeSet(ctx, side, rev = true, live = null) {
     P.fix = ''; P.near = 9;
     P.fill = p.fill || 0; P.cure = 0; off = false; P.bias = leanRight(p, L.ux, L.uz) * 1.15; P.lean = again ? leanRight(p, L.ux, L.uz) : P.bias * 0.6 + p.ground.tilt; P.leanV = 0; P.grip = 0; away = 0; calm = 0;
     F = FEEL[p.ground.soil] || FEEL.loam; way = p.ground.tilt < 0 ? -1 : 1; jolt = again ? 9 : 0; P.pail = ctx.water?.() === false; if (P.pail && !f.pails) { f.pails = 1; ctx.emit('digNote', { text: 'No water near: you carry it by the pail. Bring the end of the garden hose close and the mix goes faster', who: 'you' }); } P.note = F.note || (WX.wet * WX.slick > 0.15 ? 'Rain in the hole. The good mark is smaller' : ''); if (!again) P.bias += way * (F.back || 0);
-    if (again) P.phase = P.fill < ENOUGH ? 'pour' : 'plumb'; else if (hollow && P.fill < ENOUGH) P.phase = 'pour'; else stand(p);
+    if (again) P.phase = P.fill < ENOUGH ? 'pour' : 'plumb'; else if (hollow && P.fill < ENOUGH) P.phase = 'pour'; else raise(p);
   };
   /** Into the hole with it: dry for a wood post, into the wet concrete for a hollow one. */
   const stand = (p) => { P.phase = 'drop'; dropT = hollow ? STAND.hollow : STAND.solid; p.state = 'post'; p.drop = 1; setLeanRight(p, P.lean, L.ux, L.uz); };
+  /** A big one takes a machine at the hole or somebody else (fence/tall.js). Nobody there: the concrete waits, and he can go and get one. */
+  const raise = (p) => { if (isTall(p) && ctx.lifter && !ctx.lifter(p)) { P.phase = 'heavy'; P.quit = foot; ctx.emit('digNote', { text: TOO_HEAVY, who: 'you' }); return; } stand(p); };
+  /** Two braces from the post to stakes in the grass, or it goes over before the concrete has set. */
+  let brT = 0, knock = 0; const toBrace = (p) => { P.lean = rests(); setLeanRight(p, Math.abs(P.lean) < 0.25 ? 0 : P.lean, L.ux, L.uz); P.phase = 'brace'; brT = 0; knock = 0; away = 0; };
   if (live) { P.done = false; P.first = P.lead = true; P.repick = () => { if (P.phase === 'walk' || P.phase === 'wait') pick(); }; P.giveUp = () => pick(); P.pause = () => P.phase !== 'drop'; }
 
   // ── putting a bad hole right, by hand ── a little off: ream it over toward the paint. A lot off: fill it and dig a new one.
@@ -66,7 +70,7 @@ export function makeSet(ctx, side, rev = true, live = null) {
       const m = missOf(p), k = m.d > 0.001 ? Math.min(1, dt * 0.3 / m.d) : 0; p.x -= m.x * k; p.z -= m.z * k; h.x = p.x; h.z = p.z; h.lean = p.lean = Math.max(0, p.lean - dt * 2.4); h.wide = Math.min(1, h.wide + dt * 0.1); h.pile += dt * 0.12;
       if (missOf(p).d < 0.05 && p.lean < 0.2) { p.x = p.mx; p.z = p.mz; p.digQ = Math.max(p.digQ || 0, 0.78); line(p); P.fix = ''; } return;
     }
-    const want = f.spec.depth[p.terminal ? 'term' : 'line'], was = redo; redo += dt / (p.terminal ? 10 : 8); if (redo < 0.3) { h.depth = Math.max(0.05, (P.deep ??= h.depth) * (1 - redo / 0.3)); h.pile = h.depth; return; }
+    const want = depthOf(f, p), was = redo; redo += dt / (p.terminal ? 10 : 8); if (redo < 0.3) { h.depth = Math.max(0.05, (P.deep ??= h.depth) * (1 - redo / 0.3)); h.pile = h.depth; return; }
     if (was < 0.3) { f.strays.push({ x: h.x, z: h.z, depth: 0, lean: 0, wide: 0, pile: 0, soil: p.ground.soil, filled: 1 }); p.x = p.mx; p.z = p.mz; p.lean = 0; Object.assign(h, { x: p.x, z: p.z, lean: 0, wide: 0.15 }); line(p); }
     h.depth = want * Math.min(1, (redo - 0.3) / 0.7); h.pile = h.depth; p.depth = h.depth; if (redo >= 1) { redo = 0; P.deep = null; p.digQ = 0.75; P.fix = ''; }
   }
@@ -89,7 +93,7 @@ export function makeSet(ctx, side, rev = true, live = null) {
   const rests = () => (Math.abs(P.bias) > 3.2 ? P.lean + (P.bias - Math.sign(P.bias) * 3.2) * 0.75 : P.lean);
   /** What it is worth leaning like that and sitting that high. The live word and the pay both come from here. */
   const spot = () => HD.spot * (1 - WEATHER.pour * WX.slick), full = () => tighten(FULL, spot()), worth = (lean, high) => capped(clamp(0.64 * (1 - ramp(Math.abs(lean), 0.6, 6)) + 0.22 * (P.fill <= 1 ? 1 - ramp(0.96 - P.fill, 0, 0.4) : 1 - ramp(P.fill - 1.09, 0, 0.3)) + 0.14 * (1 - ramp(Math.abs(high), 0.6, 5))), spot() < 1 ? P.fill - 1 : 0, full());
-  const highOf = (p) => { const h = p.hole, want = f.spec.depth[p.terminal ? 'term' : 'line'], miss = missOf(p).d; return (miss > 0.6 ? (miss - 0.6) * 6 * (p.id % 2 ? 1 : -0.7) : 0) + clamp((want - h.depth) * 5 + Math.max(0, h.wide - 0.4) * 5, 0, 8) + (P.fill < 0.85 ? -1.2 * (1 - P.fill) * 3 : 0); };
+  const highOf = (p) => { const h = p.hole, want = depthOf(f, p), miss = missOf(p).d; return (miss > 0.6 ? (miss - 0.6) * 6 * (p.id % 2 ? 1 : -0.7) : 0) + clamp((want - h.depth) * 5 + Math.max(0, h.wide - 0.4) * 5, 0, 8) + (P.fill < 0.85 ? -1.2 * (1 - P.fill) * 3 : 0); };
   const finish = () => {
     const p = P.post; P.lean = rests(); setLeanRight(p, Math.abs(P.lean) < 0.25 ? 0 : P.lean, L.ux, L.uz);
     p.high = highOf(p); p.fill = P.fill; p.state = 'set'; p.drop = 0;
@@ -143,12 +147,17 @@ export function makeSet(ctx, side, rev = true, live = null) {
     if (P.phase === 'plumb' && !(input.my > 0.3)) off = true;      // still leaning on W from the walk up is not walking on
     away = !act && !deep && input.my > 0.3 && (off || P.phase === 'pour') ? away + dt : 0;      // walking on leaves it as it stands. Seen from the side W is a push, not a walk
     if (live && p.state !== 'hole' && p.state !== 'post') { pick(); return; }      // it is not there any more
+    if (P.phase === 'heavy') { if (ctx.lifter?.(p)) stand(p); return; }
+    if (P.phase === 'brace') {
+      if (act) { brT += dt; player.pose = 'dig'; player.carry = 'hammer'; if ((knock -= dt) <= 0) { knock = 0.45; ctx.emit('knockNail', { x: p.x, y: 0.4, z: p.z, q: 0.7 }); ctx.kick(0.15); } } P.brace = clamp(brT / BIG.hold); p.brT = 0;
+      if (brT >= BIG.hold) { p.brace = 1; finish(); } else if (away > 0.5) P.quit = foot; return;
+    }
     if (P.phase === 'pour') {
       HD = handOn(ctx, 'set'); if (act && P.fill < 1.36) {
-        player.pose = barrow() ? (L.st > 0 ? 'scoopL' : 'scoopR') : 'pour'; player.carry = barrow() ? 'shovel' : 'bag'; const r = (0.6 + 0.12 * ctx.flow()) * (F.flow || 1) * (ctx.pace?.('set') ?? 1) * (1 - 0.4 * HD.jump) / (1 + p.hole.wide * 0.5) / (p.terminal ? 1.3 : 1); P.fill += dt * (P.pail ? r / (1 + r * PAIL) : r); if (HD.jump && (slop -= dt) <= 0) { slop = EVERY * (1 + 0.5 * wob(p.id + 9, P.t * 3)); P.fill = Math.min(1.36, P.fill + SLOP * HD.jump * (barrow() || mixed ? 1 : Math.min(1, (ctx.pace?.('set') ?? 1) * 4))); ctx.emit('splash', { x: p.x, y: 0.3, z: p.z, q: 0.3 + 0.4 * HD.jump }); }
+        player.pose = barrow() ? (L.st > 0 ? 'scoopL' : 'scoopR') : 'pour'; player.carry = barrow() ? 'shovel' : 'bag'; const r = (0.6 + 0.12 * ctx.flow()) * (F.flow || 1) * (ctx.pace?.('set') ?? 1) * (1 - 0.4 * HD.jump) / (1 + p.hole.wide * 0.5) / (p.terminal ? 1.3 : 1) / (0.5 + 0.5 * mixOf(p)); P.fill += dt * (P.pail ? r / (1 + r * PAIL) : r); if (HD.jump && (slop -= dt) <= 0) { slop = EVERY * (1 + 0.5 * wob(p.id + 9, P.t * 3)); P.fill = Math.min(1.36, P.fill + SLOP * HD.jump * (barrow() || mixed ? 1 : Math.min(1, (ctx.pace?.('set') ?? 1) * 4))); ctx.emit('splash', { x: p.x, y: 0.3, z: p.z, q: 0.3 + 0.4 * HD.jump }); }
         splash -= dt; if (splash <= 0) { splash = 0.12; ctx.emit('pour', { x: p.x, y: 0.2, z: p.z, q: clamp(P.fill), over: P.fill > 1.1 }); }
       }
-      p.fill = P.fill; if (P.fill >= 1.36 || (!act && P.fill >= ENOUGH) || (away > 0.5 && P.fill > 0.3)) { away = 0; if (p.state === 'post') { P.phase = 'plumb'; P.leanV = P.lean > 0 ? 10 : -10; } else { stand(p); P.short = P.fill < ENOUGH; } }
+      p.fill = P.fill; if (P.fill >= 1.36 || (!act && P.fill >= ENOUGH) || (away > 0.5 && P.fill > 0.3)) { away = 0; if (p.state === 'post') { P.phase = 'plumb'; P.leanV = P.lean > 0 ? 10 : -10; } else { P.short = P.fill < ENOUGH; raise(p); } }
       return;
     }
     // ── levelling ── the grip comes on as the concrete goes off
@@ -161,12 +170,14 @@ export function makeSet(ctx, side, rev = true, live = null) {
     setLeanRight(p, P.lean, L.ux, L.uz);
     if (Math.abs(P.lean) < 0.8 && Math.abs(P.leanV) < 5) { calm += dt; } else calm = 0;
     P.plumb = calm > 0.1;
-    if (calm > HOLD && P.cure > 0.3 && Math.abs(P.bias) < 3.2 || P.cure >= 1 || (input.act?.pressed && P.cure > 0.12) || away > 0.4) finish();
+    if (calm > HOLD && P.cure > 0.3 && Math.abs(P.bias) < 3.2 || P.cure >= 1 || (input.act?.pressed && P.cure > 0.12) || away > 0.4) { if (isTall(p)) toBrace(p); else finish(); }
   };
   P.guide = () => {
     const p = P.post; if (!p) return { x: 0, z: 0, label: P.phase === 'wait' ? 'Next hole is coming' : '' };
     if (P.phase === 'pour') return { x: p.x, z: p.z, label: P.fill > 0.97 ? 'Let go!' : P.pail ? 'Pour. Water by the pail, the hose is too far away' : 'Pour', fill: P.fill, on: true, live: [row('Concrete', P.fill - 1, full(), { fill: true })] };
     if (P.phase === 'plumb') return { x: p.x, z: p.z, key: [deep ? 'W S' : 'A D', !P.plumb && P.grip < 0.9 ? (deep ? (P.lean * face > 0 ? 'pull it toward you' : 'push it away') : P.lean * face > 0 ? 'push it left' : 'push it right') : 'plumb, hold it there'], lean: P.lean, fill: P.fill, on: true, or: ['Space', 'leave it like that'], live: [row('Plumb', P.lean * face, PLUMB), row('Concrete', P.fill - 1, full(), { fill: true })], sofar: worth(rests(), highOf(p)) };
+    if (P.phase === 'heavy') return { x: p.x, z: p.z, label: 'It takes a machine or somebody else' };
+    if (P.phase === 'brace') return { x: p.x, z: p.z, label: '', key: ['Space', `hold to brace it, ${Math.round((P.brace || 0) * 100)}%`], on: true };
     if (P.fix) return { x: p.x, z: p.z, label: '', key: ['Q', redo > 0 ? `keep digging. ${Math.round(redo * 100)}%` : P.fix === 'ream' ? `hold to ream it over, ${missOf(p).d > 0.3 ? `${inches(missOf(p).d)} off` : 'it is crooked'}` : `hold to fill it and dig a new one, ${inches(missOf(p).d)} off`], or: redo > 0 ? null : ['Space', 'good enough'] };
     return { x: p.x, z: p.z, label: P.near < 3 ? !hollow || p.fill >= ENOUGH || p.state === 'post' ? 'Hold to set the post' : 'Hold to pour the concrete' : 'To the next hole' };
   };

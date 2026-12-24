@@ -4,7 +4,7 @@
 //       q: how good the fence is, 0..1. per: the time it took against the Project's own (yard.clock / yard.par). late: finished after sundown
 //       wait: how many mornings a Project of several days stood there with nothing done the day before. lawn: dollars of ruts. fines: dollars of things broken. left: how many things still lie in the yard
 //   review(co, at, r, who)    it goes in the company's book, or takes the place of the one from the same yard (what he left there counts once he has gone)
-//                             a line of the book: at, t: the address in words, s: stars, w: what they said, d: the day, m: the mood, x: has told the neighbours or not, y: has called back
+//                             a line of the book: at, t: the address in words, s: stars, w: what they said, d: the day, m: the mood, x: has told the neighbours or not, y: has called back, p: who it was, when everybody knows them (play/castwords.js)
 //   starsOf(co)               { n, avg }      starRow(s)   five stars, s of them gold, for a card
 // It starts at 5 and every part takes its bit off. All guesses, to be played in.
 
@@ -25,10 +25,10 @@ export function rate({ q = 0, per = 0, late = false, lawn = 0, fines = 0, left =
 
 /** How many of them the company keeps word for word. The count and the sum are of all of them. */
 export const KEEP = 24;
-export const tidyStars = (v) => ({ n: max(0, num(v?.n) | 0), sum: max(0, num(v?.sum)), last: (Array.isArray(v?.last) ? v.last : []).filter((r) => r && typeof r.at === 'string' && r.s >= 1 && r.s <= 5).map((r) => ({ at: r.at, t: String(r.t || ''), s: round(r.s), w: String(r.w || ''), d: num(r.d), m: String(r.m || ''), x: r.x ? 1 : 0, y: r.y ? 1 : 0 })).slice(-KEEP) });
+export const tidyStars = (v) => ({ n: max(0, num(v?.n) | 0), sum: max(0, num(v?.sum)), last: (Array.isArray(v?.last) ? v.last : []).filter((r) => r && typeof r.at === 'string' && r.s >= 1 && r.s <= 5).map((r) => ({ at: r.at, t: String(r.t || ''), s: round(r.s), w: String(r.w || ''), d: num(r.d), m: String(r.m || ''), x: r.x ? 1 : 0, y: r.y ? 1 : 0, ...(r.p ? { p: String(r.p) } : null) })).slice(-KEEP) });
 /** key: the address and which part of town, so the same number on the next street is somebody else. */
-export function review(co, at, r, who = at, mood = '') {
-  const B = co.stars ||= tidyStars(), key = `${co.moves}/${at}`, was = B.last.find((q) => q.at === key), line = { at: key, t: who, s: r.stars, w: r.why, d: co.day, m: mood, x: 0, y: 0 };
+export function review(co, at, r, who = at, mood = '', p = '') {
+  const B = co.stars ||= tidyStars(), key = `${co.moves}/${at}`, was = B.last.find((q) => q.at === key), line = { at: key, t: who, s: r.stars, w: r.why, d: co.day, m: mood, x: 0, y: 0, ...(p ? { p } : null) };
   co.name = max(0, min(FAME.full, num(co.name) + FAME.points[r.stars - 1] - (was ? FAME.points[was.s - 1] : 0))); co.top = max(num(co.top), rankAt(co.name));
   if (was) { const d = r.stars - was.s; B.sum += d; Object.assign(was, line); return d; } B.n++; B.sum += r.stars; B.last.push(line); if (B.last.length > KEEP) B.last.shift(); return r.stars;
 }

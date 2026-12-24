@@ -1,6 +1,6 @@
 // fence/shape.js — where every bit of steel is right now, worked out from the data. No three.js.
 // All the sag, lean, wave and snap you can see comes from here, so it can be checked without a picture.
-import { fwd, bayAt, railH } from './model.js';
+import { fwd, bayAt, railH, odOf, faceOf, lowOf } from './model.js';
 
 const D2R = Math.PI / 180, PI = Math.PI;
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -27,12 +27,12 @@ export function postPoint(f, p, h) {
 /** The top rail at s feet along a run, with every wave and kink it was given. */
 export function railAt(f, run, s) {
   const [j, k] = bayAt(run, s), A = f.posts[run.posts[j]], B = f.posts[run.posts[j + 1]], bay = f.bays[run.bays[j]];
-  const a = postPoint(f, A, railH(f, A)), b = postPoint(f, B, railH(f, B)), w = Math.sin(PI * k);
+  const a = postPoint(f, A, railH(f, A, run.up)), b = postPoint(f, B, railH(f, B, run.up)), w = Math.sin(PI * k);
   const e = k * k * (3 - 2 * k) * 0.35 + k * 0.65;                         // it bends over a high post, it doesn't snap
   let y = mix(a[1], b[1], e) + (bay.sag || 0) / 12 * w, out = (bay.sag || 0) / 18 * Math.sin(2 * PI * k);
   for (const st of run.rail?.sticks || []) if (st.home && st.s0 > 0.1 && st.q < 0.8) { const d = Math.abs((run.rail.rev ? run.len - s : s) - st.s0); if (d < 2) y -= (0.8 - st.q) * 0.22 * (1 - d / 2); }
   if (bay.out) y = mix(y, 0.12, bay.out);                                   // taken down to let a machine out
-  const sd = f.sides[run.side];
+  const sd = f.sides[run.side]; if (run.tiers > 1) out += faceOf(f) * (mix(odOf(f, A), odOf(f, B), k) - f.spec.od.rail) / 2;      // between big posts the rail sits flush with the side the mesh is on
   return [mix(a[0], b[0], k) + sd.nx * out, y, mix(a[2], b[2], k) + sd.nz * out];
 }
 
@@ -61,7 +61,7 @@ export function meshPoint(f, run, g, v, out, i = 0) {
   const M = run.mesh, t = f.t || 0, m = g * meshEnd(run), s = M.from ? run.len - m : m, sd = f.sides[run.side];
   const [j, k] = bayAt(run, s), A = f.posts[run.posts[j]], B = f.posts[run.posts[j + 1]], bay = f.bays[run.bays[j]], w = Math.sin(PI * k);
   const L = limpAt(f, run, m), top = railAt(f, run, s), seed = run.id * 31;
-  const hA = railH(f, A), hB = railH(f, B);
+  const hA = railH(f, A, run.up), hB = railH(f, B, run.up), face = faceOf(f), low = lowOf(f, run);
   // Wave of the loose fabric: long lazy bellies with ruffles on top of them.
   const belly = 0.5 + 0.5 * Math.sin(s * 0.83 + seed + 1.6 * Math.sin(s * 0.21 + seed)), ruff = Math.sin(s * 2.35 + 2.2 * Math.sin(s * 0.47 + seed));
   const settled = M.state === 'tight' || M.state === 'snap';
@@ -82,9 +82,9 @@ export function meshPoint(f, run, g, v, out, i = 0) {
     const age = t - M.snapT - (run.len - m) / run.len * 0.8;
     if (age > 0 && age < 2) { const a = Math.exp(-3.4 * age); off += 0.24 * a * Math.sin(38 * age) * Math.sin(PI * clamp(v * 0.9 + 0.05)) * (0.35 + 0.65 * w); dip += 0.05 * a * Math.sin(30 * age); }
   }
-  const yTop = top[1] + 0.05 - dip, yBot = Math.max(0.03, 0.14 - dip * 0.7), y = mix(yTop, yBot, v);
+  const yTop = top[1] + 0.05 - dip, yBot = low ? low - 0.12 - dip * 0.5 : Math.max(0.03, 0.14 - dip * 0.7), y = mix(yTop, yBot, v);      // a higher one laps over the rail under it
   const a = postPoint(f, A, Math.min(y, hA)), b = postPoint(f, B, Math.min(y, hB)), wTop = (1 - v) ** 3;
-  const o = 0.12 + Math.max(-0.05, off);
+  const o = (0.12 + Math.max(-0.05, off) + (run.tiers > 1 ? mix(odOf(f, A), odOf(f, B), k) / 2 - 0.06 : 0)) * -face;
   out[i] = mix(mix(a[0], b[0], k), top[0], wTop) - sd.nx * o;
   out[i + 1] = y;
   out[i + 2] = mix(mix(a[2], b[2], k), top[2], wTop) - sd.nz * o;

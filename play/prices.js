@@ -19,6 +19,8 @@ export const TRAILERS = [
   { id: 'small', name: 'Small trailer', price: 0, load: 80, both: 0, does: 'Takes a machine or material, not both.' },
   { id: 'big', name: 'Big trailer', price: 8500, load: 160, both: 80, does: 'Takes a machine and material in one trip.' },
 ];
+/** The scissor lift, for a fence higher than he reaches from the grass (actors/lift.js). Both numbers only hold the place: the spend piece sets them. */
+export const LIFT = { rent: 180, buy: 14000 };
 /** Machines. rent: dollars a day. */
 export const RIGS = [
   { id: 'auger', name: 'Auger', price: 0, rent: 0, does: 'Digs the post holes.' },
@@ -26,6 +28,7 @@ export const RIGS = [
   { id: 'drill', name: 'Auger for the skid steer', price: 6500, rent: 110, needs: 'loader', does: 'Goes on the skid steer in place of the forks: digs the post holes from the seat, faster than the walk-behind. Rides on the trailer with it.' },
   { id: 'ex', name: 'Mini excavator', price: 28000, rent: 340, does: 'Digs the post holes with its boom, from further away.' },
   { id: 'pounder', name: 'Post pounder machine', price: 9000, rent: 90, does: 'Drives every post: no holes, no concrete, and nothing to dig with on the trailer.' },
+  { id: 'lift', name: 'Scissor lift', price: LIFT.buy, rent: LIFT.rent, does: 'For tall fences, like a backstop: takes you up to the parts you cannot reach from the grass. It is brought to the yard for you.' },
 ];
 /** The rest. */
 export const EXTRAS = [
@@ -51,7 +54,7 @@ export const RANKS = [
   { name: 'One-man band', crew: 1, at: 0, opens: 'chain link' },
   { name: 'Small crew', crew: 2, at: 12, opens: 'wood, tear-outs, temp fence, the playground and the backstop' },
   { name: 'Contractor', crew: 3, at: 30, opens: 'pools, ornamental, the farm, the park and the ball diamond' },
-  { name: 'Commercial', crew: 4, at: 55, opens: 'storage yards with barbed wire, and the school yard' },
+  { name: 'Commercial', crew: 4, at: 55, opens: 'storage yards with barbed wire, the school yard, and the tall backstop' },
   { name: 'Industrial', crew: 5, at: 85, opens: 'the whole field at the farm: 600 ft and up' },
 ];
 /** Hiring (play/hire.js). n: how many stand at the shop, a new lot every so many days. A man's speed, accuracy and care lie round mid, up a bit with every level of the company, wide from the worst to the best. His wage a day: base, and skill on top for a man who is 1 at everything; haggle: he asks so much more or less.

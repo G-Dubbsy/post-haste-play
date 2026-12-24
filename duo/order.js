@@ -15,6 +15,8 @@
 // Going back: where the new fence shuts the machine out of holes that are left, one finished stretch may come down again (fence/passes/down.js). Its work is then simply open again, here and on the board.
 // duo/work.js asks the fence whether a piece is ready (ready). This says why not (why), and counts (part, board).
 import { cureWait } from '../fence/cure.js';
+import { tallWait, BY_HAND, FROM_LIFT } from '../fence/tall.js';
+import { isTall } from '../fence/model.js';
 import { bayFull } from '../fence/passes/board.js';
 import { rowsAt } from '../fence/wood.js';
 import { bracesOf, openBrace, shocks } from '../fence/farm.js';
@@ -45,6 +47,7 @@ export function why(f, q, at = null) {
     if (m) return IN_WAY_SAY[m.w]; if (q.kind !== 'set') return 'Take the old fence out of this side first';
   }
   { const c = r && cureWait(f, r, q.kind); if (c) return c; }      // a Project of several days
+  if (r && f.tall) { const w = r.posts.every((i) => f.posts[i].state === 'set') && tallWait(f, r); if (w) return w; if (r.up && r.posts.every((i) => f.posts[i].state === 'set') && (q.kind === 'rail' ? true : q.kind === 'mesh' ? r.rail.fin : q.kind === 'ties' ? r.mesh.state === 'tight' : r.tied)) return FROM_LIFT; }      // a tall fence: fence/tall.js
   /** So many of these posts are not standing yet. */
   const stand = (ids) => {
     const a = ids.map((i) => f.posts[i]).filter((p) => p.state !== 'set'), n = a.length, gate = q.kind === 'gate' || q.kind === 'tgate', what = f.spec.temp ? 'base' : gate ? 'gate post' : a.every((p) => p.driven) ? (a.some((p) => p.terminal) ? 'post' : 'line post') : 'post'; if (!n) return '';
@@ -52,7 +55,7 @@ export function why(f, q, at = null) {
     if (f.spec.temp) return `Put the ${which} down first`; if (a.every((p) => p.driven)) return `Drive the ${which} first`; return dig === n ? `Dig and set the ${which} first` : `Set the ${which} first`;
   };
   switch (q.kind) {
-    case 'dig': return 'Dig the holes here first'; case 'set': case 'fset': return 'Dig the holes here first';
+    case 'dig': return sd.posts.some((i) => isTall(f.posts[i]) && f.posts[i].state === 'mark') ? BY_HAND : 'Dig the holes here first'; case 'set': case 'fset': return 'Dig the holes here first';
     case 'plate': case 'base': return ''; case 'drive': case 'drivem': return ''; case 'rail': return railWait(f, r);
     case 'mesh': return stand(r.posts) || 'Hang the top rail here first'; case 'ties': return 'Roll out and pull the mesh here first'; case 'rings': return 'Tie the mesh here first'; case 'barb': return 'Hog ring the bottom wire here first';
     case 'board': return stand(r.posts) || 'Put the stringers up here first'; case 'tops': return 'Nail the boards on this side first';

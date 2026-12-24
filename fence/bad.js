@@ -23,7 +23,7 @@ export function badOnes(f, side) {
   const out = [], S = f.spec, H = S.height, add = (kind, no, run, i, x, y, z, q, o) => out.push({ id: `${kind}${no}.${i}`, n: 10000 + KIND.indexOf(kind) * 100000 + no * 1000 + i, kind, side, run, x, y, z, q, ...o });
   if (S.temp) return out;
   for (const id of side.runs) {
-    const run = f.runs[id]; if (run.gate || run.dn === 1) continue; const at = (s, rev = false) => { const k = run.s0 + (rev ? run.len - s : s); return [side.ax + side.ux * k, side.az + side.uz * k]; }, bays = run.bays.map((i) => f.bays[i]);
+    const run = f.runs[id]; if (run.gate || run.dn === 1 || run.up) continue; const at = (s, rev = false) => { const k = run.s0 + (rev ? run.len - s : s); return [side.ax + side.ux * k, side.az + side.uz * k]; }, bays = run.bays.map((i) => f.bays[i]);
     if (some(run.rail?.done) && !S.farm) {
       const R = run.rail, L = railAt(f, run, R.rev), k = (s) => { const v = R.rev ? run.len - s : s; let j = 0; while (j < bays.length - 1 && v > run.at[j + 1] + 0.01) j++; return j; };
       R.done.forEach((q, i) => {

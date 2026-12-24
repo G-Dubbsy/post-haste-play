@@ -5,7 +5,7 @@
 // Hit ACT as your hands reach each one. The first and last go into the rail ends on the terminal posts,
 // and the last stick is cut to fit: it runs past the last post, you hold ACT and the saw goes through it, then it drops into the rail end.
 // The bottom tension wire pays out behind you.
-import { clamp, lane, brake, jumps, stride, tapped, wentBy, handOn } from './common.js'; import { standOn } from '../route.js'; import { bent } from '../model.js'; import { railStop } from '../cure.js'; import { beatQ, firstQ, beatBands, note, tighten, inBands, row, zone, PERFECT } from '../grade.js';
+import { clamp, lane, brake, jumps, stride, tapped, wentBy, handOn } from './common.js'; import { standOn } from '../route.js'; import { bent, highOf } from '../model.js'; import { railStop } from '../cure.js'; import { beatQ, firstQ, beatBands, note, tighten, inBands, row, zone, PERFECT } from '../grade.js';
 
 const LANE = 2.1, HAND = 1.1, CUT = { bandsaw: 1.5, hacksaw: 2 }, LONG = 1.7;
 
@@ -17,6 +17,7 @@ export const sawQ = (k, bands = SAW) => inBands(k <= 1 ? clamp(1 - (1 - k) / 0.4
 
 export function makeRail(ctx, run, rev = false) {
   const foot = !!ctx.foot?.(), f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), posts = run.posts.map((i) => f.posts[i]);
+  const H = highOf(f, run);
   // Beats, in feet along the run from where you start.
   const beats = [];
   posts.forEach((p, i) => { const s = rev ? run.len - run.at[i] : run.at[i]; beats.push({ kind: p.terminal ? (s < 0.1 ? 'start' : 'end') : 'cap', s, post: p }); });
@@ -42,7 +43,7 @@ export function makeRail(ctx, run, rev = false) {
 
   const land = (b, q, how) => {
     b.q = q; P.i++; R.done.push(q); P.beat = beats[P.i] || null; P.progress = P.i / beats.length;
-    const [x, z] = L.at(b.s), y = f.spec.height, good = q > 0.6;
+    const [x, z] = L.at(b.s), y = H, good = q > 0.6;
     if (b.kind === 'cap') { b.post.cap = true; b.post.capQ = q; ctx.emit('railStep', { x, y, z, q }); }
     else {
       const st = R.sticks[b.stick]; if (st) { st.home = true; st.q = q; st.hit = f.t; st.gap = 0; R.to = st.s1; R.held = R.sticks.findIndex((o) => !o.home); }
@@ -61,7 +62,7 @@ export function makeRail(ctx, run, rev = false) {
     const s = L.along(player); if (!foot) P.hand = s + HAND; P.slow = Math.max(0, P.slow - dt);
     if (cut) {                                                   // through the end of the last stick
       player.mode = 'walk'; player.pose = 'tie'; player.carry = tool(); player.path = L.path(0.9, L.len - 0.9, L.st * LANE, 0); P.err = null; const HD = handOn(ctx, 'rail'), saw = tighten(SAW, HD.spot);
-      if (input.act?.down) { cut.on = true; cut.k = Math.min(MOST, cut.k + dt / CUT[tool()] * (ctx.pace?.('rail') ?? 1)); if ((cut.t -= dt) <= 0) { cut.t = tool() === 'bandsaw' ? 0.3 : 0.42; const [x, z] = L.at(L.len + 0.15, L.st * 0.2); ctx.emit(tool() === 'bandsaw' ? 'bandSaw' : 'hackSaw', { x, y: f.spec.height, z, q: 0.7 }); ctx.kick(0.05); } }
+      if (input.act?.down) { cut.on = true; cut.k = Math.min(MOST, cut.k + dt / CUT[tool()] * (ctx.pace?.('rail') ?? 1)); if ((cut.t -= dt) <= 0) { cut.t = tool() === 'bandsaw' ? 0.3 : 0.42; const [x, z] = L.at(L.len + 0.15, L.st * 0.2); ctx.emit(tool() === 'bandsaw' ? 'bandSaw' : 'hackSaw', { x, y: H, z, q: 0.7 }); ctx.kick(0.05); } }
       P.saw = cut.v = Math.max(0, cut.k + (cut.on ? 0.05 * HD.jump * jumps(run.id + 41, cut.k * 6) * clamp(cut.k * 3) : 0)); cut.bands = saw;      // a rusty saw jumps about in the cut
       if (cut.k >= MOST || (!input.act?.down && cut.v >= LEAST)) { const c = cut; cut = null; P.phase = 'walk'; tail.over = 0; note(zone(c.v - 1, saw) === PERFECT ? '' : c.v < 1 ? 'left too long' : 'cut too short'); land(P.beat, sawQ(c.v, saw), 'cut'); if (!P.beat) fin(); } return;
     }
@@ -86,8 +87,8 @@ export function makeRail(ctx, run, rev = false) {
   };
   const fin = () => { R.held = -1; for (const id of run.bays) f.bays[id].rail = 1; R.to = R.wire = run.len; R.fin = true; P.done = true; P.progress = 1; };
   P.guide = () => {
-    const b = P.beat; if (!b) return { x: 0, z: 0, label: '' }; if (cut) { const [x, z] = L.at(L.len + 0.15, L.st * 0.2); return { x, z, y: f.spec.height + 0.09 - 0.19 * clamp(cut.k), on: true, live: [row('Cut', cut.v - 1, cut.bands || SAW, { fill: true })], ...(cut.v > 0.97 ? { label: 'Let go!' } : { key: ['Space', `hold to cut the last rail, with the ${tool() === 'hacksaw' ? 'hacksaw' : 'band saw'}`] }) }; } const [x, z] = L.at(b.s1 ?? b.s); return { x, z, y: f.spec.height, label: b.kind === 'joint' ? 'Slap the joint' : b.kind === 'cap' ? 'Tap the cap' : b.kind === 'end' && tail.over > 0 ? 'Cut it to fit' : 'Rail end', close: clamp(1 - Math.abs(P.err ?? 9) / 5), err: P.err, bands: beatBands(b.w), ring: true, on: true }; };
-  P.cam = () => ({ dist: 10.5, height: f.spec.height + 2, yaw: -0.52 * L.st, look: { x: L.at(P.hand + 2.5)[0], y: f.spec.height - 0.9, z: L.at(P.hand + 2.5)[1] }, k: 2.6 });
+    const b = P.beat; if (!b) return { x: 0, z: 0, label: '' }; if (cut) { const [x, z] = L.at(L.len + 0.15, L.st * 0.2); return { x, z, y: H + 0.09 - 0.19 * clamp(cut.k), on: true, live: [row('Cut', cut.v - 1, cut.bands || SAW, { fill: true })], ...(cut.v > 0.97 ? { label: 'Let go!' } : { key: ['Space', `hold to cut the last rail, with the ${tool() === 'hacksaw' ? 'hacksaw' : 'band saw'}`] }) }; } const [x, z] = L.at(b.s1 ?? b.s); return { x, z, y: H, label: b.kind === 'joint' ? 'Slap the joint' : b.kind === 'cap' ? 'Tap the cap' : b.kind === 'end' && tail.over > 0 ? 'Cut it to fit' : 'Rail end', close: clamp(1 - Math.abs(P.err ?? 9) / 5), err: P.err, bands: beatBands(b.w), ring: true, on: true }; };
+  P.cam = () => ({ dist: 10.5, height: H + 2, yaw: -0.52 * L.st, look: { x: L.at(P.hand + 2.5)[0], y: H - 0.9, z: L.at(P.hand + 2.5)[1] }, k: 2.6 });
   Object.defineProperty(P, 'waits', { get: () => P.i === i0 });       // the one that waits for you
   P.lane = L;
   return P;

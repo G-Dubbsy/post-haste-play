@@ -4,7 +4,7 @@
 // Clean hits in a row speed you up. A miss just leaves that tie off, and the mesh hangs there to show it.
 // Loose mesh won't hold still while you tie it.
 import { clamp, lane, brake, stride, tapped, wentBy } from './common.js'; import { standOn } from '../route.js';
-import { beatQ, firstQ, beatBands } from '../grade.js';
+import { beatQ, firstQ, beatBands } from '../grade.js'; import { lowOf, highOf } from '../model.js';
 
 const LANE = 1.9, HAND = 0.7, ZIP = 0.42;
 
@@ -13,7 +13,7 @@ export const tiesAt = (f, run, rev) => tieList(f, run, rev).map((o) => o.s);
 /** The same, and what each is: { s, bay: which bay of the run, of: how many make up that bay's ties, k: which tie of the bay, or post: which post of the run }. */
 export const tieList = (f, run, rev) => { const at = rev ? run.at.map((s) => run.len - s).reverse() : run.at, a = []; for (let j = 0; j < at.length - 1; j++) { const len = at[j + 1] - at[j], n = Math.max(1, Math.round(len / f.spec.tie)); const m = at.length - 2, last = j === m; for (let k = 0; k < n; k++) a.push({ s: at[j] + len * k / n, bay: rev ? m - j : j, of: n + (last ? 1 : 0), ...(k ? { k: rev ? n - 1 - k : k - 1 } : { post: rev ? m + 1 - j : j }) }); if (last) a.push({ s: run.len, bay: rev ? 0 : j, of: n + 1, post: rev ? 0 : m + 1 }); } return a; };
 export function makeTies(ctx, run, rev = false) {
-  const foot = !!ctx.foot?.(), f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), H = f.spec.height;
+  const foot = !!ctx.foot?.(), f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), H = highOf(f, run), H0 = lowOf(f, run), tall = H - H0;
   const posts = run.posts.map((i) => f.posts[i]), bays = run.bays.map((i) => f.bays[i]), beats = [];
   if (rev) { posts.reverse(); bays.reverse(); }
   const old = run.tieRev === rev && run.tieQ?.length ? run.tieQ : null, i0 = old ? old.length : 0; if (!old) { run.tieQ = []; run.tieRev = rev; }
@@ -46,8 +46,8 @@ export function makeTies(ctx, run, rev = false) {
     if (!foot && P.i === i0 && !P.zip && P.hand > from + (from < 1.2 ? (P.back ? 1.9 : 4) : P.back ? 0.8 : 1)) { P.back = true; player.path = { ...L.path(L.len + 2, 0.9, -L.st * LANE, 9), auto: true }; return; }
     if (P.zip) {                                                  // down the post, five ties in a breath
       const z = P.zip, p = z.b.post; z.k += dt / (ZIP / (1 + 0.5 * ctx.flow())) * (f.perk?.ties ?? 1);
-      while (z.n < Math.floor(z.k * 5) && z.n < 5) { z.n++; ctx.emit('tie', { x: p.x, y: H * (1 - z.n / 5.4), z: p.z, q: z.q, zip: z.n }); ctx.kick(0.07); }
-      p.ties = z.n;
+      while (z.n < Math.floor(z.k * 5) && z.n < 5) { z.n++; ctx.emit('tie', { x: p.x, y: H0 + tall * (1 - z.n / 5.4), z: p.z, q: z.q, zip: z.n }); ctx.kick(0.07); }
+      if (run.up) p.tu = Object.assign([...(p.tu || [])], { [run.up - 1]: z.n }).map((v) => v || 0); else p.ties = z.n;      // tu: the same, for the heights over the first
       if (z.k >= 1 || (!input.act?.down && z.k > 0.12)) {
         const q = z.q * (0.35 + 0.65 * clamp(z.n / 5)); P.zip = null; score(z.b, q);
         ctx.hit(q, p.terminal ? 12 : 9, { x: p.x, y: H + 1, z: p.z }, z.n >= 5);

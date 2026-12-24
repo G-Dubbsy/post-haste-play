@@ -16,7 +16,7 @@ export const isUp = (r) => !r.gate && !r.temp && (r.mesh?.state === 'tight' || !
 /** Which finished stretches keep the machine from holes that are left. here(x, z): it can drive there. beyond(x, z): from there it can get to one of those holes. clear(x, z, run): room for it on the line itself, once that stretch is down. */
 export function between(f, { here, beyond, clear }) {
   const out = new Set(); for (const r of f.runs) {
-    if (!isUp(r)) continue; const s = f.sides[r.side], at = (k, d) => [s.ax + s.ux * k + s.nx * d, s.az + s.uz * k + s.nz * d];
+    if (!isUp(r) || r.tiers > 1) continue; const s = f.sides[r.side], at = (k, d) => [s.ax + s.ux * k + s.nx * d, s.az + s.uz * k + s.nz * d];
     for (let k = r.s0 + 3; k < r.s0 + r.len - 2.9 && !out.has(r.id); k += 1.5) { if (!clear(...at(k, 0), r)) continue; for (const d of [1, -1]) if ([3, 4.5, 6].some((v) => here(...at(k, v * d))) && [3, 4.5, 6].some((v) => beyond(...at(k, -v * d)))) out.add(r.id); }
   } return out;
 }

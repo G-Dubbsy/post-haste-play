@@ -27,6 +27,8 @@ const COLOURS = ['#ffc45e', '#6fb7ff', '#d79bff', '#ff9db0'];
 
 /** How his work was graded, for the friend's page: what bad work cost and how much of it, what the grades came to, and his fines (play/paid.js). */
 const NONE = [], gradesOf = (B) => [Math.round(B.cost || 0), B.bads || 0, B.awfuls || 0, Math.round(B.work || 0), Math.round(Math.max(0, (B.drops || 0) - (B.graded || 0)))];
+/** Under what name a machine's numbers go down the link: m and its first letter. The lift would be a second ml, next to the loader. */
+const road = (m) => (m.kind === 'lift' ? 'mu' : `m${m.kind[0]}`);
 export function makeDuo(role) {
   const up = parent.PHLINK, link = up.link, boss = role === 'host', no = boss ? 0 : up.yard.you || 1, { out, inn } = namesFor(no), me0 = PLAYERS[no];
   /** A place for somebody else. from: the seat whose packets tell of him, when he has no link to this page. */
@@ -54,7 +56,7 @@ export function makeDuo(role) {
     return Object.assign(b, {
       step() {
         b.keep(); const o = S.me(), { rec, track, time } = S; if (!pal.on || !o) return; if (boss && S.hold) { S.held = null; if (S.now.g !== S.grab || rec.mode !== 'free') return; S.hold = false; track(key).from(time(), st.x, st.z, st.heading); }
-        b.riding = o.m === 'ride' ? P.machines.find((m) => m.kind === 'truck') || null : null; b.place = o.o || 1; person.obj.visible = pal.on && (o.m !== 'ride' || b.boards); const want = o.m === 'walk' || o.m === 'ride' ? null : P.machines.find((m) => m.kind === o.m), m = want && P.me.on !== want && !seats.some((Q) => Q !== S && Q.pal.on && Q.body?.machine === want) ? want : null; if (m !== b.machine) { b.machine = m; if (m) track(`m${m.kind[0]}`).from(time(), m.state.x, m.state.z, m.state.heading); else track(key).from(time(), st.x, st.z, st.heading); }
+        b.riding = o.m === 'ride' ? P.machines.find((m) => m.kind === 'truck') || null : null; b.place = o.o || 1; person.obj.visible = pal.on && (o.m !== 'ride' || b.boards); const want = o.m === 'walk' || o.m === 'ride' ? null : P.machines.find((m) => m.kind === o.m), m = want && P.me.on !== want && !seats.some((Q) => Q !== S && Q.pal.on && Q.body?.machine === want) ? want : null; if (m !== b.machine) { b.machine = m; if (m) track(road(m)).from(time(), m.state.x, m.state.z, m.state.heading); else track(key).from(time(), st.x, st.z, st.heading); }
         const a = track(key).at(time(), 1 / 60); if (m) { st.x = m.state.x; st.z = m.state.z; st.heading = m.state.heading; st.speed = m.state.speed; } else if (a) { st.x = a[0]; st.z = a[1]; st.heading = a[2]; st.speed = a[3]; }
         st.fly = (!m && a?.[5]) || 0; st.tip = (!m && a?.[6]) || 0; st.gas = (!m && a?.[7]) || 0; st.up = (!m && a?.[8]) || 0; st.back = (!m && a?.[9]) || 0; st.mode = m ? m.kind : o.m === 'ride' ? 'truck' : o.m === 'forks' ? 'forks' : 'walk'; st.pose = o.p; st.prop = o.t || null; st.carry = !boss || o.w || !level || o.n ? o.c || null : S.held; S.full = !!o.n; st.armful = o.n || 0; P.haul?.arms(person, o.c, o.n); if (rec) { rec.working = !!o.w; if (!boss) rec.y = a?.[4] || 0; } const l = b.pipe(); b.steer = l ? Math.max(-1, Math.min(1, l.om / 6)) : 0; pal.mode = st.mode; pal.x = st.x; pal.z = st.z;
       },
@@ -73,8 +75,8 @@ export function makeDuo(role) {
 
   /** Everything the game has, once it is built. */
   D.wire = (parts) => {
-    P = parts; P.machines = [P.truck, P.auger, P.loader, P.ex].filter(Boolean); sit(one); const { life } = P; life.set({ others: crowd });
-    if (!boss) { D.mirror = makeMirror({ no, track, now, ask: (w, v) => { asked = 1.2; send({ t: 'do', w, v }); }, time, crew: (folk = [...P.help.crew]), y: P.place.y }); D.mirror.street(life); for (const m of P.machines) m.puppet = (dt) => { if (offAt[m.kind] > 0 || now.own?.[m.kind] === me0) { offAt[m.kind] = Math.max(0, (offAt[m.kind] || 0) - dt); if (now.own?.[m.kind] === me0) offAt[m.kind] = Math.max(offAt[m.kind], 0.02); if (!(offAt[m.kind] > 0)) track(`m${m.kind[0]}`).from(time(), m.state.x, m.state.z, m.state.heading); m.follow(dt, m.state.x, m.state.z, m.state.heading, 0, ...(m.kind === 'truck' ? [0, false, 0, false] : [false, { depth: m.bit.depth > 0 ? 0 : -0.6, spin: 0, load: 0, lean: 0 }])); return; } const a = track(`m${m.kind[0]}`).at(time(), dt); if (a) hearMachine(m, dt, a); }; }
+    P = parts; P.machines = [P.truck, P.auger, P.loader, P.ex, P.lift].filter(Boolean); sit(one); const { life } = P; life.set({ others: crowd });
+    if (!boss) { D.mirror = makeMirror({ no, track, now, ask: (w, v) => { asked = 1.2; send({ t: 'do', w, v }); }, time, crew: (folk = [...P.help.crew]), y: P.place.y }); D.mirror.street(life); for (const m of P.machines) m.puppet = (dt) => { if (offAt[m.kind] > 0 || now.own?.[m.kind] === me0) { offAt[m.kind] = Math.max(0, (offAt[m.kind] || 0) - dt); if (now.own?.[m.kind] === me0) offAt[m.kind] = Math.max(offAt[m.kind], 0.02); if (!(offAt[m.kind] > 0)) track(road(m)).from(time(), m.state.x, m.state.z, m.state.heading); m.follow(dt, m.state.x, m.state.z, m.state.heading, 0, ...(m.kind === 'truck' ? [0, false, 0, false] : !m.bit ? [false, null] : [false, { depth: m.bit.depth > 0 ? 0 : -0.6, spin: 0, load: 0, lean: 0 }])); return; } const a = track(road(m)).at(time(), dt); if (a) hearMachine(m, dt, a); }; }
     on('*', (type, d) => { if (replay || d.far || !playing || !(MINE.has(type) || (boss && HOSTS.has(type))) || (type === 'hammer' && d.y == null)) return; const o = {}; for (const k in d) { const v = d[k]; if (typeof v === 'number') o[k] = round(v * 100) / 100; else if (typeof v === 'string') o[k] = k === 'who' || k === 'by' ? rename(out, v) : v; else if (v === true) o[k] = 1; } for (const S of linked) if (S === one || S.pal.on) tellOf(S, type, o); });
     on('hole', (d) => { if (!d.far && !d.splash) stat.holes++; });
     on('meshSnap', (d) => { if (d.two > 0.3) { if (!d.far) stat.pulls++; tipOver(d); } });
@@ -124,7 +126,7 @@ export function makeDuo(role) {
   function pack(S, all = false, W = boss ? world(all || tick % 2 === 0) : null) {
     const { link } = S, st = P.me.state, B = P.build, tr = {}, meta = {}, o = { meta, track(k, a) { if (all || !same(S.sent[k], a)) tr[k] = S.sent[k] = a; } }, w = B.working ? 1 : 0, long = !w && you?.pipe && st.carry;
     meta.me = { m: st.mode, p: st.pose || 'idle', c: st.carry || '', t: st.prop || '', n: P.haul?.load?.arm?.n, w, l: long ? 1 : 0, d: round(B.money), b: round(B.best), h: B.hits || 0, q: round((B.sumQ || 0) * 100) / 100, u: stat.pulls, v: stat.holes, x: gradesOf(B), ...(st.mode === 'ride' && P.haul?.place > 1 ? { o: P.haul.place } : null) }; o.track(`p${me0}`, [...standing(st), boss ? round((you?.y || 0) * 100) / 100 : 0, round((st.fly || 0) * 100) / 100, round((st.tip || 0) * 100) / 100, round((st.gas || 0) * 100) / 100, round((st.up || 0) * 100) / 100, round((st.back || 0) * 100) / 100]); if (long) o.track(`l${me0}`, sayPipe(you.pipe));
-    for (const m of P.machines) if (boss ? S.body.machine !== m : P.me.on === m) o.track(`m${m.kind[0]}`, sayMachine(m));
+    for (const m of P.machines) if (boss ? S.body.machine !== m : P.me.on === m) o.track(road(m), sayMachine(m));
     if (boss) { Object.assign(meta, W.meta); meta.gr = S.grab; meta.lo = S.held || ''; for (const [k, a] of W.tr) o.track(k, a); const L = here().filter((Q) => Q !== S && Q.me()); if (L.length) meta.o = Object.fromEntries(L.map((Q) => [Q.n, tellMate(Q, o)])); } else { meta.g = S.ack; if (D.career) meta.fz = D.career.fined; }
     if (all) S.known = {}; const m = { t: 's', T: T() }, d = diff(S.known, meta), f = all ? S.sync.all() : S.sync.take(), wire = here().length > 1 && B.help ? { ...B.wire, hw: mate.n } : B.wire, k = JSON.stringify(wire); if (Object.keys(tr).length) m.m = tr; if (d) m.d = d; if (f) m.f = f; const ot = S.tsync && (all ? S.tsync.all() : S.tsync.take()); if (ot) m.o = ot; if (S.told.length) m.e = S.told.splice(0); if (k !== S.lastK || all) { S.lastK = k; m.k = wire; } S.send(m); void link;
   }
@@ -175,7 +177,7 @@ export function makeDuo(role) {
     for (const S of here()) S.pal.mode = S.body.state.mode; pair();
     const A = P.me.on?.digs ? P.me.on : P.auger, W = P.build, on = P.me.on === A, him = here().find((S) => S.me()?.m === A.kind), his = !!him; if (!on || !his) W.seize = false; else if (!wasOn && idled) W.seize = true; wasOn = on; idled = !!W.idle;        // he sat on it and did nothing: you got on, and it's yours
     { const who = him || mate; if (on && who.pal.ta && !W.seize) { P.me.eject(); P.hud.say(`${who.pal.name} took over the ${A.name || 'auger'}`, 3); } }
-    for (const m of P.machines) { const Q = seats.find((S) => S.body?.machine === m); m.taken = !!Q && !(m === A && idled); if (boss) m.puppet = Q ? (s) => { const a = Q.track(`m${m.kind[0]}`).at(Q.time(), s); if (a) hearMachine(m, s, a); } : null; else if (P.me.on === m) offAt[m.kind] = 0.5; }
+    for (const m of P.machines) { const Q = seats.find((S) => S.body?.machine === m); m.taken = !!Q && !(m === A && idled); if (boss) m.puppet = Q ? (s) => { const a = Q.track(road(m)).at(Q.time(), s); if (a) hearMachine(m, s, a); } : null; else if (P.me.on === m) offAt[m.kind] = 0.5; }
     if (!boss) {
       if (now.tl) P.build.kit?.unpack(now.tl, now.tv); const has = P.me.on && now.own?.[P.me.on.kind];
       if (has && has !== me0 && !(W.seize && on)) { P.me.eject(); P.hud.say(`${D.nameOf(has)} got there first`, 2); } if (now.who?.[me0]?.m === 'free' || !now.who) one.ack = now.gr ?? 0;
@@ -190,7 +192,7 @@ export function makeDuo(role) {
   // ── The fence ──
   D.work = (fence, me, auger, free, ex = null) => {
     const digs = (m) => !!m?.digs; let lastRig = auger; void ex;
-    const hand = { st: me.state, get onAuger() { return digs(me.on); }, rig: () => (digs(me.on) ? (lastRig = me.on) : digs(D.body?.machine) ? (lastRig = D.body.machine) : digs(seats.find((S) => digs(S.body?.machine))?.body.machine) ? (lastRig = seats.find((S) => digs(S.body?.machine)).body.machine) : digs(lastRig) ? lastRig : auger), get hopping() { return me.hopping; }, get full() { return !B.pass && !!me.state.carry; } };
+    const hand = { st: me.state, get onAuger() { return digs(me.on); }, /** The lift he stands on (actors/lift.js), for the higher parts of a tall fence. */ lift: () => me.lift?.() || null, rig: () => (digs(me.on) ? (lastRig = me.on) : digs(D.body?.machine) ? (lastRig = D.body.machine) : digs(seats.find((S) => digs(S.body?.machine))?.body.machine) ? (lastRig = seats.find((S) => digs(S.body?.machine)).body.machine) : digs(lastRig) ? lastRig : auger), get hopping() { return me.hopping; }, get full() { return !B.pass && !!me.state.carry; } };
     const B = makeWork({ fence, hand, auger, pal: partner, no, others: () => { const L = here(); return L.length > 1 ? L.filter((S) => S !== mate).map((S) => S.pal) : NONE; }, boss, shout: emit, free });
     for (const S of linked) { S.sync = makeFenceSync(fence, { boss, like: S === one ? null : one.sync }); S.tsync = makeTearSync(fence, { boss, who: no, from: S.n, like: S === one ? null : one.tsync }); } D.sync = one.sync; D.tsync = one.tsync; B.settle = () => { D.sync.settle(); D.tsync?.settle(); }; B.ctx.who = no; return B;
   };

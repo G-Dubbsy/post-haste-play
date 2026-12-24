@@ -239,10 +239,12 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
   /** What to take out of this box: what the work waits for, then what can go up now. */
   const inBoxK = (sp, lk) => (lk && spare(sp, lk) > 0 ? lk : (TH && FIRST.find((q) => spare(sp, q) > 0 && open(q))) || KINDS.find((q) => spare(sp, q) > 0));
   /** The nearest place that has some of these: the truck, an orange box, a pile on the grass. */
-  function from(k) {
-    const a = []; if (onTruck[k] > 0) { const D = TH && PT && DECK[k], q = D && trailer.at(D[0] < 0 || (!D[0] && trailer.local(st.x, st.z).lx < 0) ? -trailer.spec.half - 0.35 : trailer.spec.half + 0.35, D[1] + trailer.spec.shift), [x, z] = q ? [q.x, q.z] : PT?.() ? [pad().x, pad().z] : edgeAt(); a.push({ x, y: 5, z, text: 'Grab', off: 'off the truck' }); } for (const sp of spots) if ((TH ? sp.have[k] : spare(sp, k)) > 0) a.push({ x: sp.x, y: 3, z: sp.z, text: 'Grab', off: 'out of the orange box' }); for (const q of loose) if (q.k === k && by(q)) a.push({ x: q.x, y: 3, z: q.z, text: 'Pick up', off: 'off the grass' });
-    return a.reduce((b, o) => (!b || hypot(o.x - st.x, o.z - st.z) < hypot(b.x - st.x, b.z - st.z) ? o : b), null);
+  function from(k, p = st) {
+    const a = []; if (onTruck[k] > 0) { const D = TH && PT && DECK[k], q = D && trailer.at(D[0] < 0 || (!D[0] && trailer.local(p.x, p.z).lx < 0) ? -trailer.spec.half - 0.35 : trailer.spec.half + 0.35, D[1] + trailer.spec.shift), [x, z] = q ? [q.x, q.z] : PT?.() ? [pad().x, pad().z] : edgeAt(); a.push({ x, y: 5, z, text: 'Grab', off: 'off the truck' }); } for (const sp of spots) if ((TH ? sp.have[k] : spare(sp, k)) > 0) a.push({ x: sp.x, y: 3, z: sp.z, text: 'Grab', off: 'out of the orange box', sp }); for (const q of loose) if (q.k === k && by(q)) a.push({ x: q.x, y: 3, z: q.z, text: 'Pick up', off: 'off the grass', q });
+    return a.reduce((b, o) => (!b || hypot(o.x - p.x, o.z - p.z) < hypot(b.x - p.x, b.z - p.z) ? o : b), null);
   }
+  /** One of them is on the fence now: which box's share that was. */
+  function placed(k, side) { const s0 = spots[spotOf[side.i]], sp = s0.want[k] > s0.used[k] ? s0 : spots.find((q) => q.want[k] > q.used[k]) || s0; sp.used[k]++; show(sp); tell({ us: spots.indexOf(sp), k }); }
   /** Temp fence: none of a kind left anywhere and the fence still wants some (it flew off somewhere): the crew brings more, and it costs. Never stuck. */
   let gone = 0; function stock1() { if (!host || !helperOn || (gone += 1 / 60) < 2) return; gone = 0; for (const k of KINDS) { const pk = L.pal?.(k)?.k; const n = openFor(fence, k).length; if (!n || from(k) || arm?.k === k || trip?.k === k || pk === k) continue; onTruck[k] += k === 'mesh' ? 1 : n; carrying(); L.extra += 60; yard.build.money -= 60; emit('digNote', { text: `The crew brought more ${WORD[k].replace('the ', '')}. -$60`, who: 'you' }); } }
   const L = {
@@ -292,10 +294,12 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
     // ── At the shop (play/shopload.js) ── shop: is there loading going on. shopAt(x, z): is that at the shop. space(k, n): how many of them the truck still takes. The host puts the piles there
     /** The fence is up: what is left lying goes on the truck. cart(true): the wheelbarrow he is pushing as well, cart(): could it from here. */ tidy: false, cart: null,
     shop: false, shopAt: null, shopMid: null, space: null, close: (pad = 1.5) => byTruck(st.x, st.z, pad) && (!overGate(arm?.k) || !onto() || behind()), /** What is in his arms goes on the truck from here. */ get onIt() { return onto() && !!arm && !me.on && L.close() && (!L.space || L.space(arm.k, 1) > 0); }, stock: (k, n, x, z, h) => lay(k, n, x, z, h), more(q, n) { loose = loose.filter((o) => o !== q); q.g.removeFromParent(); lay(q.k, q.n + n, q.x, q.z, q.h, q.id); }, fewer: (q, n) => less(q, n),
+    /** Temp fence, a hired man (play/gang.js): the nearest place that has some, and taking up to n of them there. Only the host asks. The bucket of clamps stays where it is, he takes a pocketful. */
+    men: !TH ? null : { from, back(k, n) { if (k !== 'mesh') { onTruck[k] += n; carrying(); } }, used: (k, side) => { if (k !== 'mesh') placed(k, side); }, take(k, n, p) { const a = from(k, p); if (!a) return 0; if (k === 'mesh') return 12; n = min(n, ARM[k][1]); if (a.q) { n = min(n, a.q.n); less(a.q, n); } else if (a.sp) { n = min(n, a.sp.have[k]); a.sp.have[k] -= n; show(a.sp); } else n = takeOff(k, n); return n; } },
     /** Temp fence: what is in his arms, for duo/tempwork.js. use: one of them is on the fence now. next: what to fetch, and the nearest place that has it. */
     hold: !TH ? null : {
       get k() { return arm?.k || null; }, get n() { return arm?.n || 0; }, get word() { return arm ? WORD[arm.k].replace('the ', '') : ''; }, get say() { return arm ? T.count(arm.k, arm.n) : ''; },
-      use(k, side) { if (k === 'mesh' || !arm || arm.k !== k) return; arm.n--; const s0 = spots[spotOf[side.i]], sp = s0.want[k] > s0.used[k] ? s0 : spots.find((q) => q.want[k] > q.used[k]) || s0; sp.used[k]++; show(sp); tell({ us: spots.indexOf(sp), k }); if (arm.n <= 0) arm = null; },      // a bucket of clamps lasts
+      use(k, side) { if (k === 'mesh' || !arm || arm.k !== k) return; arm.n--; placed(k, side); if (arm.n <= 0) arm = null; },      // a bucket of clamps lasts
       back(s) { if (arm) { s.carry = CARRY[arm.k]; s.pose = 'carry'; } },
       next() { for (const k of FIRST) { if (!open(k)) continue; const a = from(k); if (a) return { ...a, k, say: T.name(k), text: `${a.text} the ${WORD[k].replace('the ', '')} ${a.off}` }; } return null; },
     },

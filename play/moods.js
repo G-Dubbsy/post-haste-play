@@ -6,6 +6,7 @@
 //                       no: how likely they say no to a high price. asks: times what a high price costs in stars
 // All guesses, to be played in.
 import { stream } from '../gen/rand.js';
+import { CAST } from './castwords.js';
 
 export const MOODS = {
   easy: { name: 'Easy', note: 'happy with most things', odds: 30, weigh: { work: 0.8, time: 0.6 }, more: 0.3, tip: 1, no: 0.1, asks: 0.6,
@@ -23,6 +24,7 @@ export const MOODS = {
 /** The storage yard and the shop's own yard have nobody who wants a chat. */
 const quiet = (lot) => !!(lot.works || lot.shop);
 export function moodOf(seed, lot) {
+  if (CAST[lot.who]) return CAST[lot.who].mood;      // somebody everybody knows is always the same
   const L = Object.keys(MOODS).filter((k) => !(quiet(lot) && k === 'chatty')), all = L.reduce((a, k) => a + MOODS[k].odds, 0); let r = stream(seed, `mood/${lot.key}`).next() * all;
   for (const k of L) if ((r -= MOODS[k].odds) < 0) return k; return 'easy';
 }

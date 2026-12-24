@@ -23,6 +23,7 @@ const SHOT = {
   auger: { dist: 15.5, up: 5.8, side: 1.6, pitch: -0.24, fov: 58, lead: 0.1, follow: 2.6, wait: 1.1 },
   loader: { dist: 21, up: 8.2, side: 0.6, pitch: -0.25, fov: 60, lead: 0.12, follow: 2.8, wait: 1.1 },
   ex: { dist: 21, up: 8.2, side: 0.6, pitch: -0.25, fov: 60, lead: 0.12, follow: 2.8, wait: 1.1 },
+  lift: { dist: 15.5, up: 5.4, side: 1.6, pitch: -0.2, fov: 58, lead: 0.1, follow: 1.2, wait: 1.8 },      // the scissor lift (actors/lift.js): over his shoulder on the platform, and up with it
   mast: { dist: 21, up: 8.2, side: 0.6, pitch: -0.25, fov: 60, lead: 0.12, follow: 2.8, wait: 1.1 },      // driving a machine only the fov of these counts: actors/machineview.js has the rest. Riding along on one, all of it
   haul: { dist: 46, up: 12, side: 0, pitch: -0.2, fov: 60, lead: 0.13, follow: 3.1, wait: 1.1 },        // Career: the truck with a skid steer or a mini excavator on the trailer, seen from up high over it (HAUL_TILT)
 };
@@ -78,10 +79,10 @@ export function makeCamera(cam, { world = null, yaw = 0, crowns = [], poles = []
     const kl = ease(dt, 3.2), lx = vx * now.lead, lz = vz * now.lead; lead.x += (lx - lead.x) * kl; lead.z += (lz - lead.z) * kl;
     hintW += ((H ? 1 : 0) - hintW) * ease(dt, H?.k || 2.4); if (first) { lead.x = lead.z = 0; hintW = 0; pitch = S.pitch; }
     haulW = first ? +(mode === 'haul') : haulW + (+(mode === 'haul') - haulW) * ease(dt, 3);
-    { const up = on ? 0 : st.fly || 0; lift = first ? up : lerp(lift, up, ease(dt, 9)); }      // up on something, or in the air: it goes up with him (actors/leap.js)
+    { const up = on ? on.state.floor || 0 : st.fly || 0; lift = first ? up : lerp(lift, up, ease(dt, 9)); }      // up on something, or in the air: it goes up with him (actors/leap.js)
     const p = P2(O, seated, dt), sy = sin(api.yaw), cy = cos(api.yaw), narrow = tall ? 0.35 : 1, side = now.side * narrow * (1 - hintW);
     let px = p.x + lead.x + cy * side, py = now.up + p.y + lift, pz = p.z + lead.z - sy * side, dist = now.dist * api.zoom * (tall ? on ? 1.12 : 1.3 : 1) + (on ? min(5, abs(v) * 0.09) : 0), pit = pitch - HAUL_TILT * haulW;
-    if (last.H || H) { const h = H || last.H; if (H) last.H = { ...H }; const L = h.look, kh = hs.on && !first ? ease(dt, h.k || 2.4) : 1, T = { x: L ? (L.x - p.x) * 0.62 * tight : lead.x, y: L ? L.y ?? 3 : 3.4 + p.y, z: L ? (L.z - p.z) * 0.62 * tight : lead.z, d: h.dist, h: h.height || 7 }; for (const k in T) hs[k] += (T[k] - hs[k]) * kh; hs.on = true;
+    if (last.H || H) { const h = H || last.H; if (H) last.H = { ...H }; const L = h.look, kh = hs.on && !first ? ease(dt, h.k || 2.4) : 1, T = { x: L ? (L.x - p.x) * 0.62 * tight : lead.x, y: L ? (L.y ?? 3 + (on ? lift : 0)) : 3.4 + p.y + (on ? lift : 0), z: L ? (L.z - p.z) * 0.62 * tight : lead.z, d: h.dist, h: h.height || 7 }; for (const k in T) hs[k] += (T[k] - hs[k]) * kh; hs.on = true;
       const hd = hs.d, hp = -Math.atan2(hs.h - 3.2, hd) + offPitch; dist = lerp(dist, hd * (tall ? 1.15 : 1), hintW); pit = lerp(pit, hp, hintW); px = lerp(px, p.x + hs.x, hintW); pz = lerp(pz, p.z + hs.z, hintW); py = lerp(py, hs.y, hintW); if (!H && hintW < 0.01) { last.H = null; hs.on = false; } }
     if (!M) mOn = null; mW = first ? +!!M : mW + (+!!M - mW) * ease(dt, 2.8);
     if (mW > 0.002) { px = lerp(px, p.x + ms.x, mW); py = lerp(py, p.y + ms.y, mW); pz = lerp(pz, p.z + ms.z, mW); dist = lerp(dist, ms.dist * api.zoom * (tall ? 1.15 : 1), mW); pit = lerp(pit, ms.pitch, mW); }
@@ -93,7 +94,7 @@ export function makeCamera(cam, { world = null, yaw = 0, crowns = [], poles = []
     tight = first ? 1 : lerp(tight, clamp((reach - 2) / max(1, dist * 0.6 - 2), 0.15, 1), ease(dt, 2.5));      // squeezed against a wall it stays behind him, not past him
     eye.set(px + bx * reach, max(0.7 + high(px + bx * reach, pz + bz * reach), py + by * reach), pz + bz * reach); look.set(px - bx * 10, py - by * 10, pz - bz * 10);
     // on foot and in the machines it ducks under the leaves (low > 0); raised, it goes over them (low < 0) and tips down to keep looking at the truck
-    const low = lerp(leaves(eye.x, eye.y, eye.z), haulW > 0.001 ? eye.y - over(eye.x, eye.y, eye.z) : 0, haulW);
+    const low = lerp(leaves(eye.x, eye.y, eye.z), haulW > 0.001 ? eye.y - over(eye.x, eye.y, eye.z) : 0, haulW) * (on?.kind === 'lift' ? 1 - clamp((lift - 3) / 5, 0, 1) : 1);
     duck = first ? low : lerp(duck, low, ease(dt, low < 0 || duck < 0 ? low < duck ? 8 : 1.5 : low > duck ? 9 : 2.5)); eye.y -= duck; look.y -= max(0, duck) * 0.35; if (H && H.look) look.set(px, py, pz); if (mW > 0.002) look.lerp(focus.set(px, py - ms.low, pz), mW);
     const T = api.tip && !on && !H ? api.tip() : null; let nd = 0; if (T) { const sq = clamp((dist * 0.75 - reach) / (dist * 0.35), 0, 1), down = Math.atan2(eye.y - T[1], max(0.5, hypot(T[0] - eye.x, T[2] - eye.z))), have = Math.atan2(eye.y - look.y, hypot(look.x - eye.x, look.z - eye.z)); nd = max(0, down - now.fov * PI / 180 * 0.2 - have) * sq; }
     nod = first ? nd : lerp(nod, nd, ease(dt, 7)); if (nod > 0.002) { const have = Math.atan2(eye.y - look.y, hypot(look.x - eye.x, look.z - eye.z)); look.y = eye.y - Math.tan(min(1.3, have + nod)) * hypot(look.x - eye.x, look.z - eye.z); }

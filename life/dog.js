@@ -5,7 +5,7 @@ import { mover, go, walk, face } from './mover.js';
 import { clamp, stream, wrap, headTo, WALK1 } from './town.js';
 
 const WALKS = 3.6, TROT = 8, RUN = 17, SPRINT = 27;
-export const NAMES = ['Biscuit', 'Tank', 'Maple', 'Rivet', 'Moose', 'Dozer', 'Timber', 'Pickles'];
+export const NAMES = ['Digger', 'Tank', 'Maple', 'Rivet', 'Moose', 'Dozer', 'Timber', 'Pickles'];
 
 export function makeDog(T, seed, { emit = () => {} } = {}) {
   const R = stream(seed, 'dog'), C = T.customer, at = T.nav.nearest(C.foot[0] + 8, C.foot[1]) || C.foot;

@@ -31,6 +31,8 @@ export function makePeople(T, seed, { emit = () => {} } = {}) {
   function onward(p) {
     if (p === mowHand && p.mow && /^(mow|cord)$/.test(p.mode)) { const b = behind(p.mow.mower); p.free = false; if (!go(T, p, ...b, 'person')) { p.free = true; goBy(p, [b]); } set(p, 'toMower'); return; } if (!p.path || !p.goal || p.free) return; const g = p.goal; if (!go(T, p, ...g, 'person')) goBy(p, [g]);
   }
+  /** Looks the other way: P is somebody they would rather not see. */
+  const turnAway = (p, P) => { p.lookAt = { x: 2 * p.x - P.x, z: 2 * p.z - P.z }; p.shy = true; };
   const gaitPose = (p) => (p.v > 8 ? 'run' : p.v > 0.4 ? 'walk' : 'idle');
 
   // ── Lawns that need cutting ──
@@ -48,11 +50,11 @@ export function makePeople(T, seed, { emit = () => {} } = {}) {
   const pick = (not) => { const H = homes.filter((h) => h !== not && h !== cust && !busy(h)); return H.length ? R.pick(H) : null; };
   const wander = (near) => { const side = R.pick([1, -1]); for (let k = 0; k < 9; k++) { const x = clamp((near ?? 0) + R.range(90, 260) * R.pick([1, -1]), -225, 275); if (Math.abs(x - T.cross) < 26) continue; const q = T.nav.nearest(x, side * WALK, 4); if (q) return q; } return [0, WALK]; };
   function strollOut(role) { const h = pick(null); if (!h) return null; const p = add(role, { pace: role === 'jogger' ? R.range(9, 10.5) : R.range(3.9, 4.9), legs: role === 'jogger' ? R.int(3, 5) : R.int(1, 2) }); if (role === 'dogwalker') { p.role = 'walker'; p.dog = { x: h.inside[0], z: h.inside[1], h: 0, v: 0, gait: 0, sniff: 0, kind: R.pick(['small', 'long', 'curly']), col: R.pick(['#f1ede2', '#a8693a', '#2a2a2c', '#c9a06a']) }; p.pace = 3.7; } exit(p, h, () => nextLeg(p)); return p; }
-  function nextLeg(p) { p.free = false; if (p.legs-- > 0) { const q = wander(p.x); if (go(T, p, ...q, 'person')) { set(p, 'stroll'); return; } } goHome(p, pick(null) || p.home, 'gone'); }
+  function nextLeg(p) { p.free = false; if (p.legs-- > 0) { const q = wander(p.x); if (go(T, p, ...q, 'person')) { set(p, 'stroll'); return; } } goHome(p, (!p.cast && pick(null)) || p.home, 'gone'); }
 
   const kid = add('kid', { bike: true, mode: 'ride', pace: 10.5, seed: seed + 5, pose: 'bike', foot: 0, lean: 0, watchAt: 12, steer: 0, spin: 0, r: 1.5 }); { const q = T.nav.nearest(clamp(cust.u + 130, -220, 180), -cust.side * WALK, 8) || [0, WALK]; kid.x = q[0]; kid.z = q[1]; kid.h = Math.PI / 2; go(T, kid, ...wander(kid.x), 'person'); }
   const mowHand = add('walker', { mode: 'wait', hidden: true, seed: seed + 9, mow: null }); let mowAt = 2;
-  const customer = add('customer', { mode: 'inside', hidden: true, seed: seed + 3, home: cust }); customer.x = cust.inside[0]; customer.z = cust.inside[1];
+  const customer = add('customer', { mode: 'inside', hidden: true, seed: seed + 3, home: cust, cast: cust.lot.who }); customer.x = cust.inside[0]; customer.z = cust.inside[1];
   const win = (() => { const H = cust.lot.house, w = H.windows.filter((q) => q.face === 'f' && q.y < 11 && q.w > 2.8 && Math.abs(q.x - H.door.x) > 3).sort((a, b) => b.w - a.w)[0]; if (!w) return null; const [x, z] = lotToWorld(cust.lot, w.x, w.z + 0.06); return { x, z, y: w.y, w: w.w, h: w.h, rot: cust.lot.rot, peek: 0, want: 0, side: R.pick([1, -1]), wave: 0, look: 0, until: 4 }; })();
   let comeOut = 34, cheer = 0;
 
@@ -97,7 +99,7 @@ export function makePeople(T, seed, { emit = () => {} } = {}) {
     if (p.mode === 'inside') { if (comeOut < 0 && (!win || win.peek < 0.1 || (win.want = 0)) && !busy(cust) && W.time > 7 && W.time < 22 && Math.hypot(P.x - cust.foot[0], P.z - cust.foot[1]) < 170) exit(p, cust, () => { p.free = false; seek(p, P); }); }
     else if (p.mode === 'visit') { if (stroll(p, dt, W, 4.2, { stop: 1 }) || p.mt > 30) set(p, 'watch', { hold: R.range(16, 30) }); p.pose = gaitPose(p); }
     else if (p.mode === 'watch') {
-      walk(T, p, dt, 0); face(p, P.x, P.z, dt, 3); p.lookAt = P; const d = Math.hypot(P.x - p.x, P.z - p.z); p.pose = p.mt < 2.2 || cheer > 0 || (p.mt > 9 && p.mt < 10.6) ? 'wave' : 'idle'; p.hips = p.mt > 4 ? 1 : 0;
+      walk(T, p, dt, 0); face(p, P.x, P.z, dt, 3); p.lookAt = P; const d = Math.hypot(P.x - p.x, P.z - p.z); p.pose = A.mind?.(p) !== 'cross' && (p.mt < 2.2 || cheer > 0 || (p.mt > 9 && p.mt < 10.6)) ? 'wave' : 'idle'; p.hips = p.mt > 4 ? 1 : 0; { const m = A.mind?.(p); if (p.mt < 4) p.told = false; else if (!p.told) { p.told = true; if (m) A.met?.(p, m); } if (m === 'cross' && p.mt > 5) { face(p, 2 * p.x - P.x, 2 * p.z - P.z, dt, 4); turnAway(p, P); } }
       if (d < 4.2) { const q = T.nav.nearest(p.x + (p.x - P.x) / d * 6, p.z + (p.z - P.z) / d * 6, 6); if (q && go(T, p, ...q, 'person')) set(p, 'visit', { mt: 20 }); } else if (p.mt > p.hold || d > 60) { if (d < 60 && R.chance(0.4)) seek(p, P); else goHome(p, cust, 'inside'); }
     }
   }
@@ -106,7 +108,7 @@ export function makePeople(T, seed, { emit = () => {} } = {}) {
   const beside = (c, side, back = 0) => [c.x + Math.cos(c.h) * side * (c.W / 2 + 1.5) + Math.sin(c.h) * back, c.z - Math.sin(c.h) * side * (c.W / 2 + 1.5) + Math.cos(c.h) * back];
   const A = {
     people, doors, lawns, window: win, level: 1, kid, customer, mowHand,
-    /** For play/folks.js: somebody new, still indoors, and how anybody here gets about. */ hire: (role) => add(role, { hidden: true, pace: 4.6 }), kit: { exit, goHome, stroll, gaitPose, set, busy, go, walk, face },
+    /** For play/folks.js: somebody new, still indoors, and how anybody here gets about. */ hire: (role) => add(role, { hidden: true, pace: 4.6 }), kit: { exit, goHome, stroll, gaitPose, set, busy, go, walk, face, turnAway }, /** Set by play/locals.js: what they think of you ('happy', 'cross' or nothing), which of you is nearest, and that they met you. */ mind: null, near: null, met: null,
     /** The seed the next one out will have (see add), so the drawing can have the body ready. */
     get nextSeed() { return (seed * 31 + (id + 1) * 977) >>> 0; },
     /** The bus let a kid off. */
@@ -125,14 +127,14 @@ export function makePeople(T, seed, { emit = () => {} } = {}) {
       const out = people.filter((p) => !p.hidden && (p.mode === 'stroll' || p.mode === 'exit' || p.mode === 'toDoor') && p !== customer && p !== mowHand).length, day = W.time > 6 && W.time < 22.5 ? (W.wet ? 0.5 : 1) : 0.15;
       if ((nextOut -= dt) < 0) { nextOut = R.range(7, 18); if (out < Math.round(5 * A.level * day)) { const jog = people.some((p) => p.role === 'jogger'), dw = people.some((p) => p.dog); strollOut(!jog && R.chance(0.5) ? 'jogger' : !dw && R.chance(0.6) ? 'dogwalker' : 'walker'); } }
       for (const p of people) {
-        p.mt += dt; p.lookAt = null; if (p.hidden && p.mode !== 'wait' && p.mode !== 'inside') continue;
+        p.mt += dt; p.lookAt = null; p.shy = false; if (p.hidden && p.mode !== 'wait' && p.mode !== 'inside') continue;
         if (p.fall) { if (fall(p, dt, { open: T.nav.open, ground: T.ground, emit })) onward(p); if (p.dog) p.dog.v = 0; continue; }
         if (p === kid) { biking(p, dt, W); p.y = T.ground(p.x, p.z); continue; }
-        if (p.mode === 'task' && p.task) { p.y = T.ground(p.x, p.z); p.task(p, dt, W); continue; }      // somebody with something to do at the Project (play/folks.js)
+        if (p.mode === 'task' && p.task) { p.y = T.ground(p.x, p.z); p.task(p, dt, W); if (p.dog) leash(p, dt, W); continue; }      // somebody with something to do at the Project (play/folks.js)
         if (p.mode === 'exit') { const h = p.home, d = doorOf(h); if (p.mt > 0.45 && !p.path) goBy(p, [h.sill, h.top, h.foot]); if (p.path && walk(T, p, dt, 3.6, { turn: 6, stop: 0.7, ease: false })) { p.free = false; p.y = 0; d.want = 0; p.next(); } else { if (p.path && p.i > 1) d.want = 0; p.y = porchY(h, p.x, p.z); } p.pose = gaitPose(p); }
         else if (p.mode === 'toDoor') { if (stroll(p, dt, W, p.pace > 8 ? p.pace * 0.8 : p.pace, { stop: 0.9 })) { if (busy(p.home)) { p.mt = 0; } else { p.free = true; goBy(p, [p.home.top, p.home.sill, p.home.inside]); set(p, 'enter'); } } p.pose = gaitPose(p); p.y = T.ground(p.x, p.z); }
         else if (p.mode === 'enter') { const h = p.home, d = doorOf(h); if (p.i >= 2) d.want = 1; const at = Math.hypot(p.x - h.sill[0], p.z - h.sill[1]), hold = at < 1.4 && d.open < 0.7 && p.i === 3; const done = hold ? (p.v = 0, false) : walk(T, p, dt, 3.2, { turn: 7, stop: 0.6, ease: false }); p.y = porchY(h, p.x, p.z); p.pose = gaitPose(p); if (done) { d.want = 0; emit('screenDoor', { x: d.x, z: d.z, gain: 0.8 }); p.free = false; if (p.then === 'gone') p.gone = true; else if (p.then === 'inside') { p.hidden = true; set(p, 'inside'); comeOut = R.range(60, 120); } else { p.hidden = true; set(p, 'wait'); mowAt = R.range(25, 60); } } }
-        else if (p.mode === 'stroll') { const sn = p.dog && p.dog.sniff > 0; const done = stroll(p, dt, W, sn ? 0.01 : p.pace); if (sn) p.v = Math.max(0, p.v - 12 * dt); p.pose = gaitPose(p); p.y = T.ground(p.x, p.z); const d = Math.hypot(W.player.x - p.x, W.player.z - p.z); if (d < 26 && p.role !== 'jogger') { p.lookAt = W.player; if (!p.said && d < 20) { p.said = true; p.wave = 1.6; } } if (done) nextLeg(p); }
+        else if (p.mode === 'stroll') { const sn = p.dog && p.dog.sniff > 0; const done = stroll(p, dt, W, sn ? 0.01 : p.pace); if (sn) p.v = Math.max(0, p.v - 12 * dt); p.pose = gaitPose(p); p.y = T.ground(p.x, p.z); const P = A.near?.(p) || W.player, d = Math.hypot(P.x - p.x, P.z - p.z); if (d < 26 && p.role !== 'jogger') { const m = A.mind?.(p); if (m === 'cross') turnAway(p, P); else p.lookAt = P; if (!p.said && d < 20) { p.said = true; if (m !== 'cross') p.wave = m === 'happy' ? 2.8 : 1.6; A.met?.(p, m); } } if (done) nextLeg(p); }
         else if (p.mode === 'toCar') { if (stroll(p, dt, W, p.pace, { stop: 1.2 }) || p.mt > 25) { set(p, 'getIn'); emit('carDoor', { x: p.x, z: p.z }); } p.pose = gaitPose(p); p.y = T.ground(p.x, p.z); }
         else if (p.mode === 'getIn') { const c = p.car, k = clamp(p.mt / 0.7, 0, 1); if (p.bx === undefined) { p.bx = p.x; p.bz = p.z; } const bx = p.bx, bz = p.bz; p.x = lerp(bx, c.x - Math.cos(c.h) * 1, k); p.z = lerp(bz, c.z + Math.sin(c.h) * 1, k); p.y = -1.6 * k; p.h = toward(p.h, c.h, dt * 6); p.pose = 'drive'; if (k >= 1) { c.ready = true; p.gone = true; } }
         else if (p === mowHand) { mowing(p, dt, W); if (p.mode !== 'exit') p.y = T.ground(p.x, p.z); }

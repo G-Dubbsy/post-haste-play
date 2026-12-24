@@ -19,6 +19,7 @@ import { dugOnes, bracesOf, openBrace, plugAt } from '../fence/farm.js';
 import { wrapClips } from '../fence/passes/farm.js';
 import { badOnes } from '../fence/bad.js';
 import { tiesOn } from '../fence/passes/strip.js';
+import { faceOf } from '../fence/model.js';
 
 const { min, max } = Math;
 /** A piece at a time: more than one of you can be at the same stretch, each at a piece of their own. */
@@ -61,8 +62,8 @@ export function makePoints({ fence: f, holes, marks, st, rev = () => null, drivi
     rings: (q) => line(q, q.run.ringQ?.length || 0, !!q.run.ringRev, (R, n) => ringsAt(f, q.run, R)[n] ?? 0),
     barb: (q) => line(q, q.run.barb.q.length, !!q.run.barb.rev, (R, n) => barbAt(q.run, R, n)),
     mesh(q) {
-      const r = q.run, M = r.mesh, R = M.from === 1; if (M.state === 'rolling') return [on1(q, R, min(r.len, max(0, M.rolled - 1.5)), -1.5, { begun: true })]; if (M.state !== 'none') return [on1(q, R, r.len, -0.8, { begun: true })];
-      const a = pullRev(f, r, false), b = pullRev(f, r, true); return (a === b ? [a] : [a, b]).map((v) => on1(q, v, 0, -1));      // only from an end that can be pulled from
+      const r = q.run, M = r.mesh, R = M.from === 1; if (M.state === 'rolling') return [on1(q, R, min(r.len, max(0, M.rolled - 1.5)), 1.5 * faceOf(f), { begun: true })]; if (M.state !== 'none') return [on1(q, R, r.len, 0.8 * faceOf(f), { begun: true })];
+      const a = pullRev(f, r, false), b = pullRev(f, r, true); return (a === b ? [a] : [a, b]).map((v) => on1(q, v, 0, faceOf(f)));      // only from an end that can be pulled from
     },
     board(q) {
       const r = q.run, v = rev(q), go = (R) => { const L = []; for (let j = q.from ?? 0; j < (q.to ?? r.bays.length); j++) { const b = f.bays[r.bays[j]], a = boardsIn(f.spec, b.len); a.forEach((o, k) => { if (!b.wb?.length || b.wb.length !== a.length * 3 || b.wb[k * 3] === 99) L.push(R ? r.len - r.at[j] - o.s : r.at[j] + o.s); }); } return L.length ? on1(q, R, min(...L), 0, { begun: r.bays.slice(q.from ?? 0, q.to ?? r.bays.length).some((i) => f.bays[i].pan > 0) }) : null; };

@@ -34,6 +34,21 @@ export function specFor({ height = 5, colour = 'galv', weight = 'light', barb = 
     od: heavy ? { line: 2.375 / 12, term: 2.875 / 12, rail: 1.66 / 12 } : { line: 1.66 / 12, term: 2.375 / 12, rail: 1.375 / 12 },
     wire: heavy ? 0.088 : 0.068 };
 }
+/**
+ * A tall fence (a ball diamond's backstop): several heights of mesh on the same posts. spec.tall = [{ side, from, to, tiers }], feet along that side: there the fence is tiers x spec.height high.
+ * Where the height changes a post of its own goes in ('step'), and the mesh ends there like at any end post. Every height over the first is a stretch of its own on the same posts:
+ * run.up 1, 2 ... (nothing for the lowest), run.tiers how many there are on those posts. So its rail, mesh, ties and rings are the same work as on any fence, only higher up, and from a lift.
+ * Guesses, for him to check. od: the pipe, across. hole: from the middle to the edge. depth: how deep. mix: how many ordinary post holes of concrete it takes. slow: how much slower it digs.
+ */
+export const TALL = { 2: { od: 4.5 / 12, hole: 0.75, depth: 5, mix: 4, slow: 2.4 }, 3: { od: 6.625 / 12, hole: 1, depth: 6, mix: 8, slow: 3.6 } };
+/** Is this one of the big posts, that no man digs a hole for by hand or stands up alone? */
+export const isTall = (p) => p?.tall > 1;
+const big = (p) => (p?.tall > 1 ? TALL[Math.min(3, p.tall)] : null);
+export const odOf = (f, p) => big(p)?.od ?? (p.terminal ? f.spec.od.term : f.spec.od.line), holeOf = (f, p) => big(p)?.hole ?? (p.terminal ? f.spec.hole.term : f.spec.hole.line), depthOf = (f, p) => big(p)?.depth ?? f.spec.depth[p?.terminal ? 'term' : 'line'], mixOf = (p) => big(p)?.mix ?? 1, slowOf = (p) => big(p)?.slow ?? 1;
+/** Where a stretch starts and ends, feet over the grass. */
+export const lowOf = (f, run) => (run?.up || 0) * f.spec.height, highOf = (f, run) => ((run?.up || 0) + 1) * f.spec.height;
+/** The way the mesh faces: on most fences the outside (-1), on a backstop the field (spec.meshIn: 1), so a ball never pushes it off its rails. */
+export const faceOf = (f) => (f.spec.meshIn ? 1 : -1);
 export const D2R = Math.PI / 180;
 
 /** Unit vector a heading points along. */
@@ -70,8 +85,9 @@ export function makeFence({ points, closed = false, gates = [], spec = {}, groun
       const s0 = g.at - g.width / 2, s1 = g.at + g.width / 2;
       stops.push({ s: s0, kind: 'gate' }, { s: s1, kind: 'gate', gate: g });
     }
-    const last = k === count - 1;
+    const last = k === count - 1, tall = (S.tall || []).filter((t) => t.side === k), tiersAt = (s) => tall.reduce((a, t) => (s > t.from && s < t.to ? Math.max(a, t.tiers) : a), 1);
     stops.push({ s: len, p: last && closed ? first : null, kind: last && !closed ? 'end' : 'corner' });
+    if (tall.length) { for (const s of new Set(tall.flatMap((t) => [t.from, t.to]))) if (s > 1 && s < len - 1 && !stops.some((o) => Math.abs(o.s - s) < 1)) stops.push({ s, kind: 'step' }); stops.sort((a, b) => a.s - b.s); }      // the height changes at a post of its own
     const put = (s, kind, ft = null) => { const p = post(ax + ux * s, az + uz * s, kind); if (S.farm) { p.ft = ft || 'big'; if (kind !== 'line') { p.driven = false; p.state = 'mark'; } else { p.driven = true; p.state = 'stake'; p.make = p.ft === 'wood' ? 'fwood' : 'ftee'; } } return p; };      // farm: what sort of post, and the line posts are driven (fence/farm.js)
     side.posts.push(A.id);
     for (let k = 1; k < stops.length; k++) {
@@ -93,13 +109,23 @@ export function makeFence({ points, closed = false, gates = [], spec = {}, groun
         // from: which end the mesh starts at (-1 = the far end). rolled, slack and front in feet; T is the pull, 1 = right.
         run.mesh = { state: 'none', from: -1, rolled: 0, slack: 1.5, drift: [], T: 0, front: 0, snapT: 0, q: 0 };
       }
+      if (!gate && tall.length) { const t = tiersAt(u.s + L / 2); if (t > 1) run.tiers = t; }
       runs.push(run); side.runs.push(run.id);
     }
     prev = posts[side.posts[side.posts.length - 1]];
     sides.push(side);
   }
+  // the heights over the first: the same posts, a stretch of their own
+  for (const r of runs.filter((o) => o.tiers > 1)) {
+    for (const i of r.posts) posts[i].tall = Math.max(posts[i].tall || 0, r.tiers);
+    for (let up = 1; up < r.tiers; up++) {
+      const u = { ...r, id: runs.length, up, posts: [...r.posts], at: [...r.at], bays: [], rail: { to: 0, sticks: [], wire: 0 }, mesh: { state: 'none', from: -1, rolled: 0, slack: 1.5, drift: [], T: 0, front: 0, snapT: 0, q: 0 } };
+      for (const i of r.bays) { const b = { ...bays[i], i: bays.length, run: u.id, ties: [] }; bays.push(b); u.bays.push(b.i); } runs.push(u); sides[r.side].runs.push(u.id);
+    }
+  }
   // strays: holes nobody asked for. under(x, z): the ground there. hard: 0 Calm, about a half Some, 1 Full.
   const F = { spec: S, posts, bays, runs, sides, closed, house, points, gapSegs, done: false, strays: [], hard: 0.45, under: (x, z) => (ground ? ground.at(x, z) : posts[0].ground) };
+  { const t = Math.max(1, ...runs.map((r) => r.tiers || 1)); if (t > 1) F.tall = t; }      // how many heights at most: such a fence needs a lift (actors/lift.js)
   if (S.farm) { for (const p of posts) p.ft ||= 'big'; F.braces = farmBraces(F); }
   // the machine with the post pounder on it (fence/passes/drive.js): dropped off inside the fence, near where the first of its posts goes. Which of the two comes out of where the fence is, so both screens have the same one
   if (posts.some((p) => p.driven && (p.make === 'fwood' || S.driven === 'machine'))) { const s = sides[0], k = Math.min(9, s.len / 2); F.rig = { kind: Math.abs(Math.round(points[0][0] * 3 + points[0][1] * 7 + s.len)) % 2 ? 'ex' : 'loader', x: s.ax + s.ux * k + s.nx * 13, z: s.az + s.uz * k + s.nz * 13, h: headingOf(s.ux, s.uz) }; }
@@ -140,10 +166,10 @@ export function lyingAt(f, p, len) {
 }
 /** Is it lying there? From when somebody starts setting that side. */
 export const lying = (p) => (!!p.laid && p.state === 'hole' && !p.plate) || p.state === 'bydig' || p.state === 'byhole';      // by: one that would not drive and is dug by hand (fence/passes/drive.js)
-/** How high the rail sits on this post. */
-export const railH = (f, p) => f.spec.height - 0.07 + p.high / 12;
+/** How high the rail sits on this post. up: which height of a tall fence. */
+export const railH = (f, p, up = 0) => f.spec.height * ((up || 0) + 1) - 0.07 + p.high / 12;
 /** How high the steel of the post itself goes. */
-export const topH = (f, p) => f.spec.height + p.high / 12 + (p.terminal ? 0.2 : -0.2);
+export const topH = (f, p) => f.spec.height * (p.tall || 1) + p.high / 12 + (p.terminal || p.tall > 1 ? 0.2 : -0.2);
 /** Lean measured to the right of travel (signed degrees). */
 export function leanRight(p, dx, dz) { const [lx, lz] = fwd(p.leanDir), [rx, rz] = rightOf(dx, dz); return p.lean * (lx * rx + lz * rz); }
 export function setLeanRight(p, deg, dx, dz) { const [rx, rz] = rightOf(dx, dz), k = deg < 0 ? -1 : 1; p.lean = Math.abs(deg); p.leanDir = headingOf(rx * k, rz * k); }

@@ -43,11 +43,11 @@ export function makeDoorView(M, n = 5) {
 }
 
 // ── Somebody at the window ── the same person as the customer, pressed flat behind the curtain.
-export function makeWindowView(M, w, seed) {
+export function makeWindowView(M, w, seed, who = 'customer') {
   if (!w) return { obj: new THREE.Group(), draw() {} }; const obj = new THREE.Group(), S = new Shape(), hw = w.w / 2, hh = w.h / 2, cw = Math.min(hw * 0.5, 1.15); obj.position.set(w.x, w.y, w.z); obj.rotation.y = w.rot;
   S.set({ col: '#2c241c', crease: 20 }).face([[-hw, -hh, 0.02], [hw, -hh, 0.02], [hw, hh, 0.02], [-hw, hh, 0.02]], [0, 0, 1]); S.set({ col: '#55432f' }).face([[-hw, -hh, 0.022], [hw, -hh, 0.022], [hw, -hh * 0.2, 0.022], [-hw, -hh * 0.2, 0.022]], [0, 0, 1]); S.set({ col: '#e8c27a' }).face([[hw * 0.15, hh * 0.1, 0.024], [hw * 0.5, hh * 0.1, 0.024], [hw * 0.42, hh * 0.5, 0.024], [hw * 0.23, hh * 0.5, 0.024]], [0, 0, 1]); const room = new THREE.Mesh(S.geometry(), M.solid); obj.add(room);
   const C = new Shape(); C.set({ crease: 70 }); for (let i = 0; i < 5; i++) { const x = -0.5 + i / 5; C.set({ col: i % 2 ? '#d9cfba' : '#c6bba4' }).loft([{ at: [x + 0.1, -hh, 0], r: [0.115, 0.05] }, { at: [x + 0.1, hh, 0], r: [0.1, 0.05] }], { seg: 6, up: [0, 0, 1] }); } const cg = C.geometry(), cur = [-1, 1].map(() => { const m = new THREE.Mesh(cg, M.solid); m.position.z = 0.17; obj.add(m); return m; });
-  const L = look(seed, 'customer'), rig = makeRig(BODY, bustGeo(L), M.solid, 5.4), B = rig.B, fig = new THREE.Group(); fig.add(rig.mesh); rig.mesh.castShadow = false; fig.scale.set(0.97, 0.97, 0.1); fig.rotation.y = 0; rig.mesh.rotation.y = Math.PI; obj.add(fig); B.root.scale.set(1, 1, 1); const waist = 3.35;
+  const L = look(seed, who || 'customer'), rig = makeRig(BODY, bustGeo(L), M.solid, 5.4), B = rig.B, fig = new THREE.Group(); fig.add(rig.mesh); rig.mesh.castShadow = false; fig.scale.set(0.97, 0.97, 0.1); fig.rotation.y = 0; rig.mesh.rotation.y = Math.PI; obj.add(fig); B.root.scale.set(1, 1, 1); const waist = 3.35;
   const G = new Shape(); G.set({ col: '#f0ede4', crease: 20 }); for (const [a, b, c, d] of [[-hw - 0.2, -hh - 0.2, hw + 0.2, -hh], [-hw - 0.2, hh, hw + 0.2, hh + 0.2], [-hw - 0.2, -hh, -hw, hh], [hw, -hh, hw + 0.2, hh], [-0.05, -hh, 0.05, hh]]) G.box(a, b, 0.02, c, d, 0.3); const frame = new THREE.Mesh(G.geometry(), M.solid); frame.receiveShadow = true; obj.add(frame);
   // Anything below the sill hides behind the wall.
   const skirt = new Shape(); skirt.set({ col: '#f0ede4' }).box(-hw - 0.2, -hh - 0.22, 0.02, hw + 0.2, -hh, 0.34); obj.add(new THREE.Mesh(skirt.geometry(), M.solid)); let t = 0, wv = 0;

@@ -8,7 +8,8 @@
 // Off the mark is where the post will stand. More than CATCH feet off and it's just a hole in the lawn.
 // ALT over a bad hole fills it in, and you can dig it again.
 import { clamp, lerp, near, ramp, wob, lane } from './common.js';
-import { setLeanRight, missOf, nearestMark, refit } from '../model.js';
+import { setLeanRight, missOf, nearestMark, refit, isTall, depthOf, slowOf } from '../model.js';
+import { strong, TOO_SMALL } from '../tall.js';
 import { GRADES, fallBands, note, row, zone } from '../grade.js';
 import { inWay, IN_WAY_SAY } from '../old.js';
 import { LEAN } from '../look.js';
@@ -55,12 +56,12 @@ export function makeDig(ctx, side, rev = false, { any = null, taken = () => '', 
       if (f.posts.some((p) => (p.state === 'hole' || p.state === 'byhole') && p.fill > 0.02 && hypot(p.hole.x - b.x, p.hole.z - b.z) < 1.1)) return tell('There is concrete in that one already');
       if (f.posts.some((p) => (p.state === 'post' || p.state === 'set') && hypot(p.x - b.x, p.z - b.z) < 1.1)) { ctx.emit('clang', { x: b.x, y: 1, z: b.z, q: 0.5 }); return tell('That spot is taken. By a post'); }
       const s = auger.surfaceAt?.(b.x, b.z); if (s && /concrete|road|asphalt|wood|brick|water/.test(s)) { ctx.emit('rock', { x: b.x, y: 0.2, z: b.z, q: 1 }); ctx.kick(0.4); return tell(s === 'wood' ? 'That is the deck' : s === 'water' ? 'Not in there' : 'That is concrete'); }
-      const [p, d] = nearestMark(f, b); if (any && p && d < CATCH && !any().includes(p)) return tell(IN_WAY_SAY[inWay(f.old, p.mx, p.mz)] || 'Not here yet'); if (p && d < CATCH && taken(p)) return tell(`${taken(p)} has that one`); hx = b.x; hz = b.z; let post = p && d < CATCH ? p : null;
+      const [p, d] = nearestMark(f, b); if (any && p && d < CATCH && !any().includes(p)) return tell(IN_WAY_SAY[inWay(f.old, p.mx, p.mz)] || 'Not here yet'); if (p && d < CATCH && taken(p)) return tell(`${taken(p)} has that one`); if (p && d < CATCH && isTall(p) && !strong(auger.kind)) return tell(TOO_SMALL); hx = b.x; hz = b.z; let post = p && d < CATCH ? p : null;
       if (post) { const pull = min(d, help >= 1 ? 1.2 : help * 0.7), k = d > 0.001 ? pull / d : 0; hx += (post.mx - hx) * k; hz += (post.mz - hz) * k; P.spot = hypot(post.mx - hx, post.mz - hz); }      // the arms give a little. Calm gives a lot
       P.post = post; g = post ? post.ground : f.under(hx, hz); P.depth = 0; P.lean = g.tilt * 1.1; P.bites = 0; wide = meanLean = 0; if (!post) P.spot = 9;
       hole = { x: hx, z: hz, depth: 0, lean: 0, wide: 0, pile: 0, open: false }; if (post) { if (post.hole?.depth > 0.2) f.strays.push(Object.assign(post.hole, { soil: g.soil })); post.hole = hole; } else { hole.soil = g.soil; f.strays.push(hole); }
     }
-    P.target = f.spec.depth[P.post?.terminal ? 'term' : 'line']; P.leanV = g.tilt * 3; P.load = 0.1; P.stall = 0; P.band = null; P.t = 0; told = -9; off = dirt = 0; P.phase = 'drill'; ctx.emit('step', { surface: 'dirt', x: hx, y: 0, z: hz });
+    P.target = depthOf(f, P.post); P.leanV = g.tilt * 3; P.load = 0.1; P.stall = 0; P.band = null; P.t = 0; told = -9; off = dirt = 0; P.phase = 'drill'; ctx.emit('step', { surface: 'dirt', x: hx, y: 0, z: hz });
   };
   const lift = () => { P.phase = 'lift'; liftT = 0.42; armed = false; P.progress = 1 - left() / count; };
   /** What the hole is worth. The average lean of the whole hole gives the grade, by the very limits the upright line changes colour at (LEAN): white PERFECT, green GOOD, yellow OKAY, orange BAD, red REALLY BAD.
@@ -129,8 +130,8 @@ export function makeDig(ctx, side, rev = false, { any = null, taken = () => '', 
     if (band?.kind === 'stiff') { grab = 1.9; hard = 1.5; }
     if (P.bites && band) { const k = 1 / (1 + 0.45 * P.bites); hard = max(1, hard * k); grab *= k; }      // every jam breaks it up some: no hole takes all day
     if (P.stall > 0) { P.stall -= dt; P.rpm = near(P.rpm, 0.05, dt * 6); } else P.rpm = near(P.rpm, 0.35 + 0.65 * P.press * (1 - 0.62 * clamp(P.load) ** 1.6), dt * 7);
-    const feed = P.stall > 0 ? 0 : (P.press * (1.32 + 0.25 * flow)) * tool.feed / hard * (p?.terminal ? 0.92 : 1);
-    P.load = clamp(P.load + (P.press * grab * tool.grab * (0.75 + P.depth * 0.22) - (1 - P.press) * 3.4 - 0.06) * dt, 0, 2);
+    const feed = P.stall > 0 ? 0 : (P.press * (1.32 + 0.25 * flow)) * tool.feed / hard * (p?.terminal ? 0.92 : 1) / slowOf(p);
+    P.load = clamp(P.load + (P.press * grab * tool.grab * (0.75 + (isTall(p) ? min(P.depth, 3) : P.depth) * 0.22) - (1 - P.press) * 3.4 - 0.06) * dt, 0, 2);
     if (P.load >= 1 && P.stall <= 0) {                          // it bit
       P.stall = 0.42; P.load = 0.35; P.bites++; P.leanV += (P.lean >= 0 ? 1 : -1) * 24; wide += 0.1;
       ctx.emit('bite', { x: hx, y: 0, z: hz, q: 0 }); ctx.kick(0.9); ctx.miss(0.35, 'the bit grabbed');

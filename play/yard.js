@@ -3,7 +3,7 @@
 // for, in whatever order you like. This keeps the clock, makes what is finished solid, and ends the Project.
 import { lotToWorld } from '../gen/lot.js';
 import { makeGround, LOTS } from '../fence/ground.js';
-import { makeFence, insideBy } from '../fence/model.js';
+import { makeFence, insideBy, isTall } from '../fence/model.js';
 import { makeRoom } from './room.js';
 import { needs, layout } from './spots.js';
 import { makeWork } from '../duo/work.js';
@@ -43,10 +43,11 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
   FENCE.top = fence.spec.height;      // hands go to this fence's top rail
   const rigs = [auger, loader, ex].filter(Boolean), rides = () => !!me.on && rigs.includes(me.on), digs = (m) => !!m?.digs && rigs.includes(m), onRig = () => digs(me.on); let lastRig = digger || auger; fence.rigs = () => rigs;
   /** The machine that digs: the one somebody is on, or the last one anybody dug with. */
-  const rig = () => (digs(me.on) ? (lastRig = me.on) : duo?.mates.some((m) => digs(m.machine)) ? (lastRig = duo.mates.find((m) => digs(m.machine)).machine) : digs(lastRig) ? lastRig : auger);      // the skid steer digs while it has the auger on (play/gear.js)
+  const bigOne = () => (fence.tall && fence.posts.some((p) => isTall(p) && p.state === 'mark') && !duo?.mates.some((m) => m.machine) && rigs.find((m) => m !== auger && digs(m))) || null;      // a tall fence with big holes left: the one that can dig them (fence/tall.js)
+  const rig = () => (digs(me.on) ? (lastRig = me.on) : duo?.mates.some((m) => digs(m.machine)) ? (lastRig = duo.mates.find((m) => digs(m.machine)).machine) : bigOne() || (digs(lastRig) ? lastRig : auger));      // the skid steer digs while it has the auger on (play/gear.js)
   fence.parked = () => [...rigs.filter((m) => me.on !== m), ...(fence.rig && !fence.rig.on ? [{ state: { x: fence.rig.x, z: fence.rig.z, heading: fence.rig.h }, solid: { hx: 3.1, hz: 4 } }] : [])];      // the machine stays where it was left: the work goes round it. fence.rig: the one with the post pounder on it (fence/passes/drive.js)
   /** One person: the same work list as for two (duo/work.js), with nobody at the other end. */
-  const alone = () => { const hand = { st, get onAuger() { return onRig(); }, rig, get hopping() { return me.hopping; }, get full() { return !B.pass && (!!st.carry || !!st.busy); } }, B = makeWork({ fence, hand, auger, pal: { on: false, c: '', w: 0, cp: -1, ph: '', hp: 0, tk: '', ta: 0, mode: 'walk', name: '' }, boss: true, shout: emit, free }); return B; };
+  const alone = () => { const hand = { st, get onAuger() { return onRig(); }, /** The lift he stands on (actors/lift.js), for the higher parts of a tall fence. */ lift: () => me.lift?.() || null, rig, get hopping() { return me.hopping; }, get full() { return !B.pass && (!!st.carry || !!st.busy); } }, B = makeWork({ fence, hand, auger, pal: { on: false, c: '', w: 0, cp: -1, ph: '', hp: 0, tk: '', ta: 0, mode: 'walk', name: '' }, boss: true, shout: emit, free }); return B; };
   const build = duo ? duo.work(fence, me, auger, free, ex) : alone(), walled = new Map(); let clock = 0, cold = false, warned = false, outing = null, tallyT = 0;
   /** Beside side i, s feet along it and r feet in, facing down it. */
   const spot = (i, s, r) => { const q = fence.sides[i]; return [q.ax + q.ux * s + q.nx * r, q.az + q.uz * s + q.nz * r, atan2(-q.ux, -q.uz)]; };
@@ -77,13 +78,13 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
     get shut() { const R = rig(), a = R.state; return me.on !== R && insideBy(fence, a.x, a.z, 0) && !fence.runs.some((r) => r.gate && r.len >= 9.5); },
     /** The last open side is going up with the machine still in there: say so, once. */
     warn() {
-      const P = build.pass; if (warned || !P || P.kind === 'dig') return; const open = new Set(fence.runs.filter((r) => !r.gate && !shut(r)).map((r) => r.side)); if (open.size !== 1 || !open.has(P.side.i) || !G.shut) return;
+      const P = build.pass; if (warned || !P || P.kind === 'dig') return; const open = new Set(fence.runs.filter((r) => !r.gate && !r.up && !shut(r)).map((r) => r.side)); if (open.size !== 1 || !open.has(P.side.i) || !G.shut) return;
       warned = true; emit('digNote', { text: "Machine's still in there. Drive it out before you close it up", who: 'you' });
     },
     /** Closed it up anyway: a bay comes down, the machine drives out over it, the bay goes back up. It costs. */
     getOut() {
       if (G.trapped || !G.shut || duo?.mates.some((m) => digs(m.machine))) return 0; const R = rig(), a = R.state, ok = (x, z, r) => world.free(x, z, r, (s) => /^yard/.test(s.tag || '') || s === R.solid); let best = null;
-      for (const r of fence.runs) if (!r.gate && r.rail) r.bays.forEach((id, k) => {
+      for (const r of fence.runs) if (!r.gate && r.rail && !(r.tiers > 1)) r.bays.forEach((id, k) => {
         const b = fence.bays[id], s = fence.sides[r.side], m = r.s0 + r.at[k] + b.len / 2, [ix, iz] = spot(s.i, m, 6), [ox, oz] = spot(s.i, m, -8); if (b.len < 7 || !ok(ox, oz, 2.6) || insideBy(fence, ox, oz, 0)) return;
         let d = hypot(ix - a.x, iz - a.z), hit = 0; for (let q = 0.2; q < 1; q += 0.2) if (!ok(a.x + (ix - a.x) * q, a.z + (iz - a.z) * q, 2)) hit++; d += hit * 25; if (!best || d < best.d) best = { d, b, ix, iz, ox, oz };
       });
@@ -109,7 +110,7 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
    * Any order means you can close the yard up before the back of it is dug, with the machine on the wrong side. Whatever it can't get to any more
    * is dug by hand (build.cut: those sides). Looked at when something went up or the machine was left somewhere else, a few hundred spots a step.
    */
-  let look = null, looked = ''; const HARD = /^yardfence$/, PASS = /^(auger|loader|ex|traffic|delivery|truck|trailer|gear|yardold|yardthing|bin)$/;
+  let look = null, looked = ''; const HARD = /^yardfence$/, PASS = /^(auger|loader|ex|traffic|delivery|truck|trailer|gear|yardlift|yardold|yardthing|bin)$/;
   function* flood(old, mark = null) {
     const R = rig(), D = 3, big = R.kind === 'loader', wideR = big ? 2.9 : 1.9, from = big ? 8.1 : 5.5, d0 = big ? 6.2 : 3.6, d1 = big ? 9.8 : 7.6, a = R.state, xs = fence.posts.map((p) => p.mx), zs = fence.posts.map((p) => p.mz), x0 = Math.min(a.x, ...xs) - 60, x1 = Math.max(a.x, ...xs) + 60, z0 = Math.min(a.z, ...zs) - 60, z1 = Math.max(a.z, ...zs) + 60, W = Math.ceil((x1 - x0) / D), seen = new Set(), wide = new Set(fence.runs.filter((r) => r.gate && r.len >= 9.5).map((r) => r.wall));
     const far = new Set(fence.posts.filter((p) => p.state === 'mark').map((p) => p.id)), q = [[a.x, a.z]], key = (x, z) => Math.round((x - x0) / D) + Math.round((z - z0) / D) * (W + 2), ok = (x, z) => world.free(x, z, wideR, (s) => s === R.solid || PASS.test(s.tag || '') || wide.has(s) || (old && HARD.test(s.tag || ''))); if (mark) { q.length = 0; for (const id of mark) { const p = fence.posts[id]; for (let h = 0; h < 6.2; h += 0.5) { const x = x0 + Math.round((p.mx + Math.sin(h) * from - x0) / D) * D, z = z0 + Math.round((p.mz + Math.cos(h) * from - z0) / D) * D; if (!seen.has(key(x, z)) && ok(x, z)) { seen.add(key(x, z)); q.push([x, z]); } } } } else seen.add(key(a.x, a.z)); spread = (x, z) => seen.has(key(x, z)) && ok(x, z);
@@ -131,14 +132,14 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
   /** What is up is something you walk round: a run at a time, in whatever order they go up. */
   const isUp = (r) => runUp(r) || !!r.panel?.fin || r.leaf?.state === 'shut';
   function solid() {
-    for (const r of fence.runs) if (!walled.has(r)) { if (isUp(r)) { walled.set(r, null); wall({ ...fence.sides[r.side.i ?? r.side], runs: [r.id] }); } } else if (r.dn && !isUp(r) && walled.get(r)) { world.remove(walled.get(r)); walled.delete(r); G.offWall?.(r); }      // taken back down (fence/passes/down.js): you walk and drive through again
+    for (const r of fence.runs) if (r.up) continue; else if (!walled.has(r)) { if (isUp(r)) { walled.set(r, null); wall({ ...fence.sides[r.side.i ?? r.side], runs: [r.id] }); } } else if (r.dn && !isUp(r) && walled.get(r)) { world.remove(walled.get(r)); walled.delete(r); G.offWall?.(r); }      // taken back down (fence/passes/down.js): you walk and drive through again
   }
   /** Somewhere open inside the yard, off every line, near where the side ended. */
   function parking(i) {
     const s = fence.sides[i]; for (const r of [14, 17, 20, 24]) for (const b of [12, 18, 24, 6]) { const [x, z, h] = spot(i, s.len - b, r); if (world.free(x, z, 4.6, auger.solid) && fence.sides.every((q) => (x - q.ax) * q.nx + (z - q.az) * q.nz > 9)) return [x, z, h]; } return null;
   }
   function wall(side) {
-    for (const r of side.runs.map((k) => fence.runs[k])) { const m = r.s0 + r.len / 2; const o = { x: side.ax + side.ux * m, z: side.az + side.uz * m, hx: r.len / 2, hz: 0.12, rot: -atan2(side.uz, side.ux), top: 5, tall: fence.spec.height || 5, tag: r.gate ? 'yardgate' : 'yardfence' }; if (r.gate) { r.wall = o; o.gate = r.id; } else { world.add(o); walled.set(r, o); } }      // a gate is only a wall while it is hung and shut: see gateTick
+    for (const r of side.runs.map((k) => fence.runs[k])) { const m = r.s0 + r.len / 2; const o = { x: side.ax + side.ux * m, z: side.az + side.uz * m, hx: r.len / 2, hz: 0.12, rot: -atan2(side.uz, side.ux), top: 5, tall: (fence.spec.height || 5) * (r.tiers || 1), tag: r.gate ? 'yardgate' : 'yardfence' }; if (r.gate) { r.wall = o; o.gate = r.id; } else { world.add(o); walled.set(r, o); } }      // a gate is only a wall while it is hung and shut: see gateTick
     G.onWall?.(side);
   }
   // ── A real machine in a tight yard ── what it knocks over, and what that costs whoever is driving

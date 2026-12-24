@@ -13,7 +13,7 @@ import { makeFenceSync } from '../duo/fencesync.js';
 import { isUp } from '../fence/passes/down.js';
 
 const num = (v, d = 0) => (Number.isFinite(v) ? v : d), SUMS = ['money', 'best', 'work', 'bads', 'awfuls', 'cost', 'hits', 'sumQ', 'drops', 'graded', 'slips'];
-export const isLong = (J) => !!J && J.feet >= LONG.feet && !J.spec?.temp && !J.old;
+export const isLong = (J) => !!J && (J.feet >= LONG.feet || J.tall > 8) && !J.spec?.temp && !J.old;
 export const cures = (J) => isLong(J) && !J.spec.farm;
 
 /** pals: what each friend did here so far (duo/game.js D.works). It goes in with his own: tomorrow the friend's page starts from nothing. */
@@ -30,7 +30,7 @@ export function openSite(r, { fence, build, yard, sync, day }) {
   yard.lay.spots.forEach((s, i) => { for (const k in s.used) { s.used[k] = num(r.used?.[i]?.[k]); s.have[k] = num(r.have?.[i]?.[k]); } });
 }
 export function siteFence(S, lot, J, r, seed) { const f = makeFence({ points: J.points, ground: makeGround({ seed, along: J.points, trees: [], from: lot.from, kind: J.soil || 'easy' }), inside: J.inside, gates: J.gates, closed: J.closed, pads: J.pads || [], spec: J.spec, house: J.house, gaps: J.gaps }); put(f, r.f, makeFenceSync(f, { boss: true })); return f; }
-export const wallsOf = (f) => f.runs.filter((r) => !r.gate && (isUp(r) || r.panel?.fin)).map((r) => { const s = f.sides[r.side], m = r.s0 + r.len / 2; return { x: s.ax + s.ux * m, z: s.az + s.uz * m, hx: r.len / 2, hz: 0.12, rot: -Math.atan2(s.uz, s.ux), top: f.spec.height || 5, tag: 'fence' }; });
+export const wallsOf = (f) => f.runs.filter((r) => !r.gate && !r.up && (isUp(r) || r.panel?.fin)).map((r) => { const s = f.sides[r.side], m = r.s0 + r.len / 2; return { x: s.ax + s.ux * m, z: s.az + s.uz * m, hx: r.len / 2, hz: 0.12, rot: -Math.atan2(s.uz, s.ux), top: (f.spec.height || 5) * (r.tiers || 1), tag: 'fence' }; });
 export const tidySites = (v) => Object.fromEntries(Object.entries(v && typeof v === 'object' ? v : {}).filter(([at, r]) => /^[a-z]\d+$/.test(at) && r && typeof r === 'object' && r.f && typeof r.f === 'object').map(([at, r]) => [at, { ...r, day: num(r.day, 1), w: num(r.w, num(r.day, 1)), cold: num(r.cold), lvl: num(r.lvl), offer: num(r.offer), bid: ASK[r.bid] ? r.bid : 'fair', p: Math.min(1, Math.max(0, num(r.p))) }]));
 /** How many days in a row nobody has been there, as it stands on that morning. */
 export const idleOn = (r, day) => Math.max(0, day - 1 - r.w);

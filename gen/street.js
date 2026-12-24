@@ -12,6 +12,7 @@ import { makeRoads, turn, choices, hidden } from './roads.js';
 import { fenceTall, sortSolids, solidsAt, gapTo } from './solids.js';
 import { fieldLot } from './field.js';
 import { planAreas, growRoads, layAreas } from './areas.js';
+import { layLocals } from './locals.js';
 import { layHills } from './hills.js';
 export { lotToWorld, turn, choices, hidden, solidsAt, gapTo };
 
@@ -270,7 +271,7 @@ export function makeStreet(seed, at = null, { field = true } = {}) {
   for (const C of S.sites) { const L = lineOf(C), c = Math.cos(C.rot), s = Math.sin(C.rot);
     for (const l of mainLots) if (l !== C && Math.abs(l.u - C.u) < 100 && l.side === C.side) l.items = l.items.filter((it) => { if (!it.solid) return true; const [wx, wz] = lotToWorld(l, it.x, it.z), dx = wx - C.x, dz = wz - C.z, x = dx * c - dz * s, z = dx * s + dz * c, r = Math.max(...it.solid) + 3.5; return !(Math.abs(Math.abs(x) - L.cw) < r && z < L.front + r && z > L.back - r); }); }
 
-  finishSolids(S);
+  finishSolids(S); layLocals(S);
   // Start on the sidewalk across from the customer, looking along the street.
   const back = -C.side;
   const inTheWay = (o, x, z) => (o.tag === 'car' && Math.abs(o.z) < 15 && Math.abs(o.z - z) < 10 ? o.x < x + 12 && o.x > x - 26 : gapTo(o, x, z) < 2);   // and no parked car filling the view

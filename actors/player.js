@@ -98,10 +98,13 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
   /** The whole fixed step: him, whatever he is driving, and the parked ones. */
   function step(dt, input, yaw = 0) {
     prev.x = st.x; prev.z = st.z; prev.heading = st.heading; prev.fly = st.fly || 0; let drive = null; ladder(dt); if (on || hop || st.mode !== 'walk') leap.stop();
+    if (on?.kind === 'lift' && !hop && on.state.up > 0.02 && st.mode === 'walk') st.mode = 'lift';      // up on the scissor lift nothing takes him off it
     const should = st.mode === 'walk' ? null : find(st.mode); if (should !== on && !(hop && hop.dir < 0)) { if (on) { if (!should && st.path) on.clear?.(st.path); getOut(!!should); } if (should) { on = should; hop = null; person.going = null; st.busy = false; } st.mode = should ? should.kind : 'walk'; } // a pass changed the mode
     if (hop) {
       hop.t += dt; const T = hop.walk + hop.climb; hop.m.door(hop.d.side, hop.t > hop.walk - 0.15 && hop.t < T - 0.06);
       if (hop.t >= T) { if (hop.dir < 0) { on = null; } else emit(hop.m.kind === 'truck' ? 'door' : 'step', { surface: 'concrete', x: hop.d.x, y: 3, z: hop.d.z, open: false, q: 0.7 }); hop.m.door(hop.d.side, false); hop = null; person.going = null; st.busy = false; }
+    } else if (on?.kind === 'lift') {                                           // the scissor lift: E brings it down first, he walks to the back, and then he steps off (actors/lift.js)
+      if (input.use.pressed) { if (on.state.up > 0.3 && !on.state.settling && !on.leaving) on.say?.('Down first, then off'); on.leaving = true; } if (on.leaving && on.ready) { on.leaving = false; getOut(); } if (on) drive = input;
     } else if (on) { if (input.use.pressed && !st.path && abs(on.state.speed) < 14) { if (on.bit?.depth > 0) later = 1.5; else if (abs(on.state.speed) < 2) getOut(); else leaving = true; } else if (later > 0) { later -= dt; if (!st.path && !(on.bit?.depth > 0)) { later = 0; getOut(); } } if (on) drive = input; }
     else {
       const cart = st.path ? null : wheeled(st); if (!cart && st.bar) st.bar.on = null; if (st.path) follow(dt, input); else if (cart) wheel(dt, input, cart); else if (!leap.pre(dt, input)) walk(dt, input, yaw); if (st.path) leap.stop(); else leap.post(dt);      // a piece of work that moves him comes first
@@ -110,6 +113,7 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
       if (AUTO.has(st.pose) || (st.pose === 'barrow' && !st.carry)) st.pose = st.carry ? 'carry' : st.prop && CARRIED[st.prop] ? CARRIED[st.prop] : st.speed > 11 ? 'run' : st.speed > 0.6 ? 'walk' : 'idle';
     }
     if (leaving && on && !hop) { drive = { ...input, mx: input.mx, my: -Math.sign(on.state.speed) }; if (abs(on.state.speed) < 1.5) { leaving = false, later = 0; on.state.speed = 0; getOut(); drive = null; } } if (!on) leaving = false;   // pressing E while rolling brakes first
+    for (const m of machines) if ('rider' in m) m.rider = m === on ? (hop ? hop.dir : 2) : 0;
     for (const m of machines) if (m.puppet && m !== on) m.puppet(dt); else m.update(dt, m === on && !hop ? drive : null, st); leap.ride();       // puppet: the other player has it
     if (on && !(hop && hop.dir < 0)) { const m = on.state; st.x = m.x; st.z = m.z; st.heading = m.heading; st.speed = m.speed; st.along = m.along || 0; st.near = null; }
   }
@@ -121,9 +125,9 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
     for (const m of machines) m.draw(dt, a);
     const O = person.obj; let off = !!hop && hop.dir < 0 && !person.going;
     if (on && !off) {
-      on.obj.updateMatrixWorld(true); on.seat.getWorldPosition(seatAt); on.seat.getWorldQuaternion(seatQ); const s = on.state, act = { pose: on.pose, carry: 'none', steer: on.kind === 'truck' ? clamp(s.steer * 2.6, -1, 1) : s.steer, gas: s.gas || 0, shake: 0 };
+      on.obj.updateMatrixWorld(true); on.seat.getWorldPosition(seatAt); on.seat.getWorldQuaternion(seatQ); const s = on.state, act = on.act ? on.act(st) : { pose: on.pose, carry: 'none', steer: on.kind === 'truck' ? clamp(s.steer * 2.6, -1, 1) : s.steer, gas: s.gas || 0, shake: 0 };
       if (hop && person.going) { person.going.t = max(0, hop.t - dt); if (go(person, dt, { x: st.x, z: st.z, h: st.heading, act })) { wasIn = hop.dir > 0; if (!wasIn) { prev.x = st.x; prev.z = st.z; prev.heading = st.heading; } return; } off = hop.dir < 0; }
-      if (!off) { P.copy(seatAt); O.quaternion.copy(seatQ); person.update(dt, act); wasIn = true; return; }
+      if (!off) { P.copy(seatAt); O.quaternion.copy(seatQ); if (on.glides) person.jump(P.x, P.z); person.update(dt, act); wasIn = true; return; }
     }
     if (wasIn) { wasIn = false; person.jump(st.x, st.z, st.heading); prev.x = st.x; prev.z = st.z; prev.heading = st.heading; }
     const px = lerp(prev.x, st.x, a), pz = lerp(prev.z, st.z, a), gy = world?.y ? world.y(px, pz) : 0; lift += (gy - lift) * min(1, dt * 14); const hh = prev.heading + wrap(st.heading - prev.heading) * a, bk = lerp(prev.back, st.back, a), want = stool(st.pose), act = { pose: st.pose || 'idle', carry: st.carry || st.prop, speed: st.speed, steer: st.steer || 0, gas: st.gas || 0 };
@@ -131,6 +135,6 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
     box = near(box, want, dt * 4.5); person.over = lerp(prev.fly || 0, st.fly || 0, a) + lerp(prev.up, st.up, a) + box; P.set(px + sin(hh) * bk, lift + person.over, pz + cos(hh) * bk); O.rotation.set(st.tip || 0, hh, 0);
     person.update(dt, act);
   }
-  return { state: st, step, draw, leap, person, machines, doors, /** Up onto this machine by this door, now (play/grabs.js). */ getOn(m, d) { if (on || hop || st.busy || st.path || m.taken) return false; getIn(m, d); return true; }, /** Out of the seat, now. */ eject() { person.going = null; if (on) getOut(true); later = 0; leaving = false; }, get on() { return on; }, get hopping() { return !!hop; },
+  return { state: st, step, draw, leap, person, machines, doors, /** On the scissor lift: what the work from it needs (fence/passes), or null. */ lift: () => (on?.kind === 'lift' && !hop && !on.leaving ? { stop: on.state.stop, up: on.state.up, moving: !!on.moving, x: on.state.x, z: on.state.z, h: on.state.heading } : null), /** Up onto this machine by this door, now (play/grabs.js). */ getOn(m, d) { if (on || hop || st.busy || st.path || m.taken) return false; getIn(m, d); return true; }, /** Out of the seat, now. */ eject() { person.going = null; if (on) getOut(true); later = 0; leaving = false; }, get on() { return on; }, get hopping() { return !!hop; },
     jump(nx, nz, h = st.heading) { leap.stop(); if (person.going && !person.going.seat) person.going = null; st.x = prev.x = nx; st.z = prev.z = nz; st.heading = prev.heading = h; st.vx = st.vz = st.speed = 0; person.jump(nx, nz, h); } };
 }

@@ -12,6 +12,7 @@
 // other Project changes. Lot feet as everywhere: x across, z = 0 at the front lot line and negative going back.
 //   lot.plan = { shape, pts, closed, gates, house, inside, start, ring, line: { cw, front, back }, where, gate, corners }     ring: what the line closes in together with what stands there already
 //   lot.curb = where along the front the truck parks     lot.play = [{ x0, x1, z0, z1, n, role }] on the ground: who is there, kept inside that box (play/crowd.js)
+//       from the third level on he wants the tall one there (shape=tallstop, spec.tall): 24 ft behind the plate, 16 ft on both wings, and down to 8 ft at the benches
 //   lot.plan.looks = where dev/place-look.mjs takes its pictures     lvlOf(shape) = the company's level from which they ring (play/career.js needs, play/prices.js RANKS)
 import { stream } from './rand.js';
 import { lotToWorld } from './lot.js';
@@ -20,7 +21,7 @@ import { tempWords } from '../fence/temp.js';
 import { DRIVEN, drivenWords } from './project.js';
 
 const { min, max, abs, round, hypot, cos, sin, sqrt, PI } = Math;
-export const PLACE_SHAPES = ['park', 'playground', 'school', 'outfield', 'backstop'];      // the school's temp fence is a 'temp', like any other
+export const PLACE_SHAPES = ['park', 'playground', 'school', 'outfield', 'backstop', 'tallstop'];      // the school's temp fence is a 'temp', like any other
 /** What each one asks for. lvl: see above. */
 const ASKS = {
   park: { heights: [4, 5, 5, 6], black: 0.6, lvl: 2 },
@@ -28,7 +29,7 @@ const ASKS = {
   school: { heights: [5, 6, 6], black: 0.35, lvl: 3 },
   temp: { kind: 'temp', lvl: 1 },
   outfield: { heights: [4, 5, 5, 6], black: 0.3, lvl: 2 },
-  backstop: { heights: [8], black: 0.3, heavy: 1, lvl: 1 },
+  backstop: { heights: [8], black: 0.3, heavy: 1, lvl: 1 }, tallstop: { heights: [8], black: 0.3, heavy: 1, lvl: 3 },
 };
 const BRICK = [['brick', '#a4553c'], ['brick', '#8a4333'], ['brick', '#b98a63'], ['stone', '#a79d8c']], LEAF = ['maple', 'oak', 'oak', 'birch'];
 
@@ -166,7 +167,9 @@ function diamond(S, dim, B) {
     Q.house = building(R, { vols: [[cx - 7, cx + 7, -90, -75, 10], [roads.x0, roads.x1, roads.z0, roads.z1, 8], [backs.x0, backs.x1, backs.z0, backs.z1, 8]], skin, door: [cx, -75], drive: { x0: cx - 2.5, x1: cx + 2.5, z0: -75, mat: 'concrete', walk: true },
       pads: field.clay.map((q) => area(q.map(([a, b]) => fq(a, b)), { mat: 'clay' })) }); Q.mow = field.mow.map((q) => area(q.map(([a, b]) => fq(a, b)), { k: 0.86 }));
     Q.house.vols[1].open = 'b'; Q.house.vols[2].open = o > 0 ? 'r' : 'l';
-    Q.plan = { shape: 'backstop', pts, closed: false, gates: [{ side: 0, at: 26, width: 4 }], house: false, inside: fq(4, 4), start: fq(26, -5), ring: [...pts, fq(-OFF, 100), fq(100, 100), fq(100, -OFF)], line: { cw: max(abs(xq(HD - OFF)), abs(xq(HD + 41.5))), front: HZ + OFF, back: HZ - 41.5 }, where: 'behind home plate at the ball diamond', gate: "walk gate by the players' bench", corners: 2, looks: [['plate', [xq(HD + 34), 9, HZ - 40], [xq(HD), 4, HZ]], ['bench', [xq(HD + 20), 6, HZ - 14], [xq(HD + 51), 3, HZ + 20]]] };
+    // how high, and from where to where along each side (fence/model.js). Side 0 comes from the bench with the gate in it, 1 is right behind the plate, 2 goes to the other bench. Guesses, for him to check
+    const wings = 17.5, tall = [{ side: 0, from: 28, to: 45.5, tiers: 2 }, { side: 1, from: 0, to: 17, tiers: 3 }, { side: 2, from: 0, to: wings, tiers: 2 }];
+    Q.plan = { tall, shape: 'backstop', pts, closed: false, gates: [{ side: 0, at: 26, width: 4 }], house: false, inside: fq(4, 4), start: fq(26, -5), ring: [...pts, fq(-OFF, 100), fq(100, 100), fq(100, -OFF)], line: { cw: max(abs(xq(HD - OFF)), abs(xq(HD + 41.5))), front: HZ + OFF, back: HZ - 41.5 }, where: 'behind home plate at the ball diamond', gate: "walk gate by the players' bench", corners: 2, looks: [['plate', [xq(HD + 34), 9, HZ - 40], [xq(HD), 4, HZ]], ['bench', [xq(HD + 20), 6, HZ - 14], [xq(HD + 51), 3, HZ + 20]]] };
     for (const [x, z, t] of [[...fq(0, 0), 0], [...fq(BASE, 0), 1], [...fq(BASE, BASE), 1], [...fq(0, BASE), 1]]) G.put(Q, 'base', x, z, null, { home: !t }); G.put(Q, 'rubber', ...fq(BASE / 2, BASE / 2), null, { rot: -o * PI / 4 }); G.put(Q, 'chalk', ...fq(0, 0), null, { rot: 0, s: o, n: far - 1 });
     for (const [t, a, b, rot] of [['batter', 0, 0, -o * PI / 4], ['foulpole', far + 1.6, 0, 0], ['foulpole', 0, far + 1.6, 0], ['batrack', 51, -23.6, PI], ['batrack', -23.6, 51, o * PI / 2]]) { const [x, z] = fq(a, b); Q.items.push({ t, x, z, rot, r: 0.5 }); }
     G.put(Q, 'bleachers', ...fq(17, -29), [9, 4], { rot: PI }); G.put(Q, 'bleachers', ...fq(-26, 17), [9, 4], { rot: o * PI / 2 }); G.put(Q, 'trashcan', xq(HD - 20), -24, [1.1]);
@@ -198,16 +201,17 @@ function tempPlace(lot, P) {
   return { shape: P.shape, what: P.where, points, lot: P.pts, closed: P.closed, pads: [], gates: P.gates, gaps: [], spec, house: P.house, inside: at(P.inside), start: null, words: tempWords({ spec, feet, panels, what: P.where, gate: P.gate }), feet, par: round(1.9 * feet + 14 * P.corners + 22 * P.gates.length + 25), things: [], fences: [], colour: spec.colour, weight: spec.weight, key: { shape: P.shape, height: spec.height, colour: spec.colour, gate: P.gate } };
 }
 export function placeProject(S, seed, want = {}, k = 0) {
-  const lot = S.customer, P = lot.plan, A = ASKS[P.shape]; if (want.old || (want.shape && want.shape !== P.shape) || (want.kind && want.kind !== (A.kind || 'chain'))) return null;
+  const lot = S.customer, P = lot.plan, up = !!P.tall && (want.shape === 'tallstop' || (!want.shape && !want.height && !want.posts && stream(seed, `tallstop/${k}`).next() < 0.5)),      /* Quick Build: one or the other. Career says which (play/career.js callOf) */ A = ASKS[up ? 'tallstop' : P.shape]; if (want.old || (want.shape && want.shape !== P.shape && !up) || (want.kind && want.kind !== (A.kind || 'chain'))) return null;
   if (A.kind === 'temp') return tempPlace(lot, P);
   const R = stream(seed, k ? `at place/${k}` : 'at place'), at = ([x, z]) => lotToWorld(lot, x, z), n = P.pts.length, points = P.pts.map(at), h = R.pick(A.heights), black = R.next() < A.black, heavy = R.next() < (A.heavy || 0.4);
-  const spec = specFor({ height: want.height || h, colour: want.colour === 'galvanized' ? 'galv' : want.colour || (black ? 'black' : 'galv'), weight: want.weight || (heavy ? 'heavy' : 'light') });
+  const spec = specFor({ height: want.height || h, colour: want.colour === 'galvanized' ? 'galv' : want.colour || (black ? 'black' : 'galv'), weight: want.weight || (heavy ? 'heavy' : 'light') }); if (up) Object.assign(spec, { height: 8, tall: P.tall, meshIn: true });
   let feet = 0; for (let i = 0; i < (P.closed ? n : n - 1); i++) feet += hypot(points[(i + 1) % n][0] - points[i][0], points[(i + 1) % n][1] - points[i][1]);
   // driven posts, as on any other chain link (gen/project.js)
   const asked = ['driven', 'all', 'machine'].includes(want.posts), D = stream(seed, k ? `at place driven/${k}` : 'at place driven'), yes = D.next() < DRIVEN.chain, all = D.next() < DRIVEN.every;
-  if (want.posts !== 'set' && (asked || yes)) { const m = makeFence({ points, gates: P.gates, closed: P.closed, spec: { ...spec, driven: true } }).posts.filter((p) => p.driven).length; if (m >= (asked ? 1 : DRIVEN.least)) spec.driven = asked ? (want.posts === 'driven' ? true : want.posts) : all ? 'all' : true; }
-  const par = round(2.35 * feet + 14 * P.corners + 22 * P.gates.length + 25);
-  return { shape: P.shape, points, lot: P.pts, closed: P.closed, pads: [], gates: P.gates, gaps: [], spec, house: P.house, inside: at(P.inside), start: P.start ? at(P.start) : null, words: `${round(feet)} ft of ${spec.height} ft ${spec.colour === 'black' ? 'black ' : ''}chain link${drivenWords(spec)}, ${P.where}, ${P.gate}`, feet, par, things: [], fences: [], colour: spec.colour, weight: spec.weight, key: { shape: P.shape, height: spec.height, colour: spec.colour, gate: P.gate } };
+  if (!up && want.posts !== 'set' && (asked || yes)) { const m = makeFence({ points, gates: P.gates, closed: P.closed, spec: { ...spec, driven: true } }).posts.filter((p) => p.driven).length; if (m >= (asked ? 1 : DRIVEN.least)) spec.driven = asked ? (want.posts === 'driven' ? true : want.posts) : all ? 'all' : true; }
+  const high = up ? max(...P.tall.map((t) => t.tiers)) * 8 : 0, more = up ? P.tall.reduce((a, t) => a + (t.to - t.from) * (t.tiers - 1), 0) : 0, shape = up ? 'tallstop' : P.shape;      // more: feet of fence that hang over the first height
+  const par = round(2.35 * feet + 14 * P.corners + 22 * P.gates.length + 25 + (up ? 4 * more + 240 : 0));
+  return { shape, ...(up ? { tall: high, more: round(more) } : null), points, lot: P.pts, closed: P.closed, pads: [], gates: P.gates, gaps: [], spec, house: P.house, inside: at(P.inside), start: P.start ? at(P.start) : null, words: up ? `A tall backstop: ${round(feet)} ft of ${spec.colour === 'black' ? 'black ' : ''}chain link, ${high} ft high behind home plate, down to 8 ft at the benches, ${P.gate}` : `${round(feet)} ft of ${spec.height} ft ${spec.colour === 'black' ? 'black ' : ''}chain link${drivenWords(spec)}, ${P.where}, ${P.gate}`, feet, par, things: [], fences: [], colour: spec.colour, weight: spec.weight, key: { shape, height: up ? high : spec.height, colour: spec.colour, gate: P.gate } };
 }
 /** The level a company has reached before a place with this shape rings. */
 export const lvlOf = (shape) => ASKS[shape]?.lvl || 0;

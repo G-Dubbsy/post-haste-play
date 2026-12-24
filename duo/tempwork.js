@@ -36,7 +36,7 @@ export function makeTempWork({ fence: f, hand, pal, B, ctx, tasks, shout }) {
   const st = hand.st, tally = new Map(); let aim = null, slowed = false, tip = null, open = [], blank = null;
   const hold = () => (B.hold?.k ? B.hold : null), taskOf = (S) => (S ? tasks.find((q) => q.kind === S.kind && (S.run ? q.run === S.run : q.side === S.side)) || null : null);
   /** Somebody else is at that very spot. */
-  const taken = (S) => pal.on && pal.w && pal.cp === S.id && !!pal.c?.startsWith(S.kind) && pal.ph !== 'carry';
+  const taken = (S) => pal.on && pal.w && pal.cp === S.id && !!pal.c?.startsWith(S.kind) && pal.ph !== 'carry' || !!B.hired?.some((m) => m.w && m.cp === S.id && m.c?.startsWith(S.kind));
   const spots = (k) => (k ? openFor(f, k) : st.carry ? [] : openBare(f)).filter((S) => !taken(S));
   /** A second pair of hands: a friend at your side with nothing of their own on. */
   const helped = () => (pal.on && !pal.w && hypot(pal.x - st.x, pal.z - st.z) < HANDS && (BIG(B.hold?.k) || (B.pass && /lift|sit|turn|hinge|wheel/.test(B.pass.phase))) ? 1 : 0);

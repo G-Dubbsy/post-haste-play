@@ -5,7 +5,7 @@
 // `dress` is optional: the street's own dress() from view/paint.js, so the fence gets the same haze.
 import * as THREE from 'three';
 import { makeRng } from '../shared/rng.js';
-import { topH, railH, runPoint, lying, lyingAt } from './model.js';
+import { topH, railH, runPoint, lying, lyingAt, odOf, holeOf, depthOf, lowOf, highOf, faceOf } from './model.js';
 import { postPoint, railAt, meshPoint, meshEnd, sideOf } from './shape.js';
 import { ringsIn } from './passes/rings.js';
 import { sideClear } from './old.js';
@@ -27,7 +27,7 @@ const SEG = 1.25, GU = 0.5, GV = 8;                        // feet per rail piec
 /** kept: it is finished and stands in town (play/standing.js): no ribbons on what could be done over. */
 export function createFenceView({ scene, renderer, fence: f, ground = null, dress = K.plainDress, env = null, seed = 3, kept = false }) {
   const root = new THREE.Group(); root.name = 'fence'; scene.add(root);
-  const R = makeRng(seed), S = f.spec, n = f.posts.length, total = f.sides.reduce((a, s) => a + s.len, 0);
+  const R = makeRng(seed), S = f.spec, n = f.posts.length, total = f.sides.reduce((a, s) => a + s.len, 0) + f.runs.reduce((a, r) => a + (r.up ? r.len : 0), 0);
   const envMap = env || K.steelSky(renderer, { sunDir: K.SUN.uSunDir.value });
   const std = (o) => dress(new THREE.MeshStandardMaterial({ envMap, ...o }));
   const worn = typeof f.old === 'string';      // tear out and replace: the old fence itself (fence/old.js sets old = 'chain'). The new one has fence.old = that fence, and is drawn new
@@ -47,9 +47,9 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
 
   const rl = S.od.line / 2, rt = S.od.term / 2, rr = S.od.rail / 2;
   const posts = inst(cyl, steel, n), ring = new THREE.TorusGeometry(1, 0.16, 6, 18); ring.rotateX(Math.PI / 2);
-  const loops = inst(K.loopCap(rr / rl), zinc, n), domes = inst(K.domeCap(), zinc, n), bands = inst(new THREE.CylinderGeometry(1, 1, 1, 14, 1, false), zinc, n * 14);
-  const rails = inst(cyl, steel, Math.ceil(total / SEG) + f.runs.length * 12), sleeves = inst(cyl, zinc, Math.ceil(total / S.stick) + f.runs.length * 4);
-  const wires = inst(cyl8, zinc, f.bays.length * 3 + 8, false), ties = inst(new THREE.TorusGeometry(1, 0.2, 5, 12), zinc, Math.ceil(total / S.tie) * 2 + n * 8 + Math.ceil(total / 3), false);
+  const loops = inst(K.loopCap(rr / rl), zinc, n), domes = inst(K.domeCap(), zinc, n), bands = inst(new THREE.CylinderGeometry(1, 1, 1, 14, 1, false), zinc, n * 14 + f.runs.length * 22);
+  const rails = inst(cyl, steel, Math.ceil(total / SEG) + f.runs.length * 12 + (f.tall ? n * 2 : 0)), sleeves = inst(cyl, zinc, Math.ceil(total / S.stick) + f.runs.length * 4);
+  const wires = inst(cyl8, zinc, f.bays.length * 3 + 8, false), ties = inst(new THREE.TorusGeometry(1, 0.2, 5, 12), zinc, Math.ceil(total / S.tie) * 2 + n * 8 * (f.tall || 1) + Math.ceil(total / 3), false);
   const collars = inst(new THREE.SphereGeometry(1, 18, 6, 0, Math.PI * 2, 0, Math.PI / 2), concrete, n), heaps = inst(K.heap(R), dirt, n + 40);
   const held = inst(cyl, steel, 8), stakes = inst(new THREE.BoxGeometry(0.12, 1, 0.06), wood, f.sides.length * 2 + 2);
   // barbed wire: the arm on every post, three strands, and the barbs
@@ -169,16 +169,18 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
   const driven = makeDrivenLook(root, f);                    // T-posts and wood posts that are driven (fence/driven.js)
   const steelUp = (p, i) => {                                // one post and its cap
     const other = !S.farm && driven.put(p);
-    const r = p.terminal ? rt : rl, up = p.state === 'post' || p.state === 'set', drop = p.driven ? 0 : (p.drop || 0) * 3.2;
+    const r = odOf(f, p) / 2, up = p.state === 'post' || p.state === 'set', drop = p.driven ? 0 : (p.drop || 0) * 3.2;
     if (!up || other || S.panel || S.wood || S.temp || S.farm) {
-      if (lying(p) && !S.panel && !S.wood && !S.temp && !S.farm) { const [e, g] = lyingAt(f, p, topH(f, p) + S.depth[p.terminal ? 'term' : 'line']); pipe(posts, i, va.set(e[0], r + 0.04, e[1]), vb.set(g[0], r + 0.04, g[1]), r); } else { M4.makeScale(0, 0, 0); posts.setMatrixAt(i, M4); }
+      if (lying(p) && !S.panel && !S.wood && !S.temp && !S.farm) { const [e, g] = lyingAt(f, p, topH(f, p) + depthOf(f, p)); pipe(posts, i, va.set(e[0], r + 0.04, e[1]), vb.set(g[0], r + 0.04, g[1]), r); } else { M4.makeScale(0, 0, 0); posts.setMatrixAt(i, M4); }
       M4.makeScale(0, 0, 0); loops.setMatrixAt(i, M4); domes.setMatrixAt(i, M4); return; }
     const h = topH(f, p), a = postPoint(f, p, -0.4), b = postPoint(f, p, h); va.set(a[0], a[1] + drop, a[2]); vb.set(b[0], b[1] + drop, b[2]); pipe(posts, i, va, vb, r);
     const q = Q.clone(), sd = f.sides[p.sd], yaw = new THREE.Quaternion().setFromAxisAngle(UP, Math.atan2(sd.ux, sd.uz));
-    if (p.cap && !p.terminal) { loops.setMatrixAt(i, M4.compose(A.set(b[0], railH(f, p) - rr * 1.05 - rl * 0.35, b[2]), q.multiply(yaw), Sc.set(r, rl, r))); domes.setMatrixAt(i, M4.makeScale(0, 0, 0)); }
+    if (p.cap && !p.terminal && !(p.tall > 1)) { loops.setMatrixAt(i, M4.compose(A.set(b[0], railH(f, p) - rr * 1.05 - rl * 0.35, b[2]), q.multiply(yaw), Sc.set(r, rl, r))); domes.setMatrixAt(i, M4.makeScale(0, 0, 0)); }
     else if (p.cap) { domes.setMatrixAt(i, M4.compose(A.copy(vb), q, Sc.set(r, r, r))); loops.setMatrixAt(i, M4.makeScale(0, 0, 0)); }
     else { M4.makeScale(0, 0, 0); loops.setMatrixAt(i, M4); domes.setMatrixAt(i, M4); }
   };
+  /** How far off the middle of the posts the bottom wire runs. */
+  const wireOff = (run) => (run.tiers > 1 ? odOf(f, f.posts[run.posts[0]]) / 2 : rl) * 1.1;
   const flush = (...ms) => { for (const m of ms) { m.instanceMatrix.needsUpdate = true; } };
 
   const DIRT = {}; for (const p of f.posts) DIRT[p.ground.soil] = p.ground.dirt; let strayN = -1;
@@ -186,11 +188,11 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
   function update(dt, { player = null, pass: mine = null, others = null } = {}) {
     time += dt; badOnes?.update(dt); for (const P of [mine, ...(others?.all || []).map((o) => o.pass)]) if (P?.kind === 'set' && P.side) for (const id of P.side.posts) f.posts[id].laid = true;      // the posts are laid out along the line
     f.posts.forEach((p, i) => {
-      steelUp(p, i); const h = p.hole, sd = f.sides[p.sd ?? 0], rad = p.terminal ? S.hole.term : S.hole.line;
+      steelUp(p, i); const h = p.hole, sd = f.sides[p.sd ?? 0], rad = holeOf(f, p);
       if (h && h.depth > 0.02) {
         const r = rad * (1 + 0.5 * h.wide), full = clamp(p.fill), x = h.x, z = h.z;
         holes.setMatrixAt(i, M4.compose(A.set(x, 0.045, z), Q.identity(), Sc.set(r, 1, r))); if (full > 0.02 && p.state !== 'set') p.wet = 1; hA.setXYZW(i, 1 * r, Math.max(0.03, h.depth * (1 - full)), i, full > 0.02 && !S.farm ? 2 + (p.wet ?? 1) : p.ground.soil === 'wet' ? 1 : 0);      // 2..3: concrete in it, dark wet to pale dry
-        p.rake = clamp((p.rake || 0) + (p.tied != null ? dt * 0.5 : 0)); const used = (p.state === 'set' ? 0.62 : 1) * (1 - 0.9 * p.rake), pile = clamp(h.pile / 3.2, 0, 1.5) * used, sx = 0.35 + 1.0 * Math.sqrt(pile);     // heap on the string side, off the working lane
+        p.rake = clamp((p.rake || 0) + (p.tied != null ? dt * 0.5 : 0)); const used = (p.state === 'set' ? 0.62 : 1) * (1 - 0.9 * p.rake), pile = clamp(h.pile / 3.2, 0, 1.5) * used * (p.tall > 1 ? p.tall : 1), sx = 0.35 + 1.0 * Math.sqrt(pile);     // heap on the string side, off the working lane
         heaps.setMatrixAt(i, M4.compose(A.set(x - sd.nx * (r + sx * 0.82) + sd.ux * 0.35, 0.0, z - sd.nz * (r + sx * 0.82) + sd.uz * 0.35), Q.setFromAxisAngle(UP, i * 2.1), Sc.set(sx, 0.25 + 0.85 * pile, sx * 0.9)));
         if (full > 0.02) {
           const over = Math.max(0, p.fill - 1.05), cr = r * (0.98 + over * 1.6), y = p.fill < 1 ? -h.depth * (1 - full) * 0.35 : 0.02; p.wet = p.state === 'set' ? Math.max(0, (p.wet ?? 1) - dt / 25) : 1;
@@ -208,11 +210,12 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
     for (const m of [posts, loops, domes, collars]) m.count = n; holes.count = heaps.count = n + Math.min(STRAY, f.strays.length); hA.needsUpdate = true; if (collars.instanceColor) collars.instanceColor.needsUpdate = true;
 
     let ir = 0, is = 0, iw = 0, it = 0, ib = 0, iu = 0;
+    if (f.tall) for (const p of f.posts) if (p.brace === 1 && p.state === 'set') { const sd = f.sides[p.sd], a = postPoint(f, p, 7), s = faceOf(f); for (const [x, z] of [[-sd.nx * s, -sd.nz * s], [sd.ux, sd.uz]]) pipe(rails, ir++, va.set(...a), vb.set(p.x + x * 5.5, 0.05, p.z + z * 5.5), 0.07); }      // braced till the concrete has set (fence/tall.js)
     held.count = cable.count = 0; roll.visible = false; puller.visible = false;
     for (const run of f.runs) {
       if (run.gate || !run.rail) continue;
       const pass = mine?.run === run ? mine : others?.all?.find((o) => o.pass.run === run)?.pass || null;
-      const sd = f.sides[run.side], T = run.rail, P0 = f.posts[run.posts[0]], P1 = f.posts[run.posts[run.posts.length - 1]], M = run.mesh;
+      const sd0 = f.sides[run.side], flip = -faceOf(f), sd = flip > 0 ? sd0 : { ...sd0, nx: -sd0.nx, nz: -sd0.nz }, Y0 = lowOf(f, run), Y1 = highOf(f, run), T = run.rail, P0 = f.posts[run.posts[0]], P1 = f.posts[run.posts[run.posts.length - 1]], M = run.mesh;
       // top rail
       const rv = T.rev, sA = (s) => (rv ? run.len - s : s), sU = rv ? -1 : 1;       // it may have gone in from the far end
       for (const st of T.sticks) {
@@ -224,22 +227,22 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
       // rail ends and bands on the terminals
       [P0, P1].forEach((p, e) => {
         if (!p.cap) return; const sg = e ? -1 : 1, has = (rv ? !e : e) ? T.to >= run.len - 0.1 : T.to > 0; if (!has) return;
-        const a = postPoint(f, p, railH(f, p)), b = railAt(f, run, e ? run.len - 0.42 : 0.42); pipe(bands, ib++, va.set(a[0] + sd.ux * sg * rt * 0.9, a[1], a[2] + sd.uz * sg * rt * 0.9), vb.set(...b), rr * 1.28);
-        const band = (h, tall) => { const u = postPoint(f, p, h - tall / 2), w = postPoint(f, p, h + tall / 2); pipe(bands, ib++, va.set(...u), vb.set(...w), rt * 1.1); };
-        band(railH(f, p), 0.1); if (M.state !== 'none' && (e === (M.from ? 1 : 0) || M.state === 'snap' || M.state === 'tight')) for (let h = 1; h < S.height - 0.4; h += 1) band(h, 0.075);
+        const rp = odOf(f, p) / 2, a = run.tiers > 1 ? railAt(f, run, e ? run.len : 0) : postPoint(f, p, railH(f, p)), b = railAt(f, run, e ? run.len - 0.42 : 0.42); pipe(bands, ib++, va.set(a[0] + sd.ux * sg * rp * 0.9, a[1], a[2] + sd.uz * sg * rp * 0.9), vb.set(...b), rr * 1.28);
+        const band = (h, tall) => { const u = postPoint(f, p, h - tall / 2), w = postPoint(f, p, h + tall / 2); pipe(bands, ib++, va.set(...u), vb.set(...w), rp * 1.1); };
+        band(railH(f, p, run.up), 0.1); if (M.state !== 'none' && (e === (M.from ? 1 : 0) || M.state === 'snap' || M.state === 'tight')) for (let h = 1; h < S.height - 0.4; h += 1) band(Y0 + h, 0.075);
       });
       // bottom tension wire
-      if (T.wire > 0.2 && rv) run.posts.slice(1).forEach((id, j) => {
-        const lo = Math.max(run.at[j], run.len - T.wire), hi = run.at[j + 1]; if (lo >= hi) return; const a = postPoint(f, f.posts[run.posts[j]], 0.2), b = postPoint(f, f.posts[id], 0.2), k = (lo - run.at[j]) / (hi - run.at[j]), o = rl * 1.1;
+      if (run.up) { /* no bottom wire: it goes on the rail under it */ } else if (T.wire > 0.2 && rv) run.posts.slice(1).forEach((id, j) => {
+        const lo = Math.max(run.at[j], run.len - T.wire), hi = run.at[j + 1]; if (lo >= hi) return; const a = postPoint(f, f.posts[run.posts[j]], 0.2), b = postPoint(f, f.posts[id], 0.2), k = (lo - run.at[j]) / (hi - run.at[j]), o = wireOff(run);
         pipe(wires, iw++, va.set(a[0] + (b[0] - a[0]) * k - sd.nx * o, 0.2, a[2] + (b[2] - a[2]) * k - sd.nz * o), vb.set(b[0] - sd.nx * o, 0.2, b[2] - sd.nz * o), 0.0135);
       });
       else if (T.wire > 0.2) run.posts.slice(1).forEach((id, j) => {
         const s0 = run.at[j], s1 = Math.min(run.at[j + 1], T.wire); if (s1 <= s0) return; const a = postPoint(f, f.posts[run.posts[j]], 0.2), b = postPoint(f, f.posts[id], 0.2), k = (s1 - s0) / (run.at[j + 1] - s0);
-        const o = rl * 1.1; pipe(wires, iw++, va.set(a[0] - sd.nx * o, 0.2, a[2] - sd.nz * o), vb.set(a[0] + (b[0] - a[0]) * k - sd.nx * o, k < 1 ? 0.2 + 0.5 * (1 - k) * 0 : 0.2, a[2] + (b[2] - a[2]) * k - sd.nz * o), 0.0135);
+        const o = wireOff(run); pipe(wires, iw++, va.set(a[0] - sd.nx * o, 0.2, a[2] - sd.nz * o), vb.set(a[0] + (b[0] - a[0]) * k - sd.nx * o, k < 1 ? 0.2 + 0.5 * (1 - k) * 0 : 0.2, a[2] + (b[2] - a[2]) * k - sd.nz * o), 0.0135);
       });
       // the stick in your hands
       if (T.held > 0 && pass?.run === run && pass.kind === 'rail') {
-        const st = T.sticks[T.held], far = clamp((st.s0 - pass.hand) / 10), s0 = st.s0 + st.gap + 0.1; if (pass.beat && st.s0 - pass.hand < 11) { const y = S.height - 0.25 - far * 1.6, off = 0.15 + far * 1.0, at = (s, yy) => { const [x, z] = runPoint(f, run, sA(s)); return new V3(x + sd.nx * off, yy, z + sd.nz * off); }; pipe(held, held.count++, at(s0, y + Math.sin(time * 9) * 0.03), at(s0 + (st.s1 - st.s0) + (st.over || 0), y - 0.1 + Math.sin(time * 9 + 1) * 0.09), rr); }
+        const st = T.sticks[T.held], far = clamp((st.s0 - pass.hand) / 10), s0 = st.s0 + st.gap + 0.1; if (pass.beat && st.s0 - pass.hand < 11) { const y = Y1 - 0.25 - far * 1.6, off = 0.15 + far * 1.0, at = (s, yy) => { const [x, z] = runPoint(f, run, sA(s)); return new V3(x + sd.nx * off, yy, z + sd.nz * off); }; pipe(held, held.count++, at(s0, y + Math.sin(time * 9) * 0.03), at(s0 + (st.s1 - st.s0) + (st.over || 0), y - 0.1 + Math.sin(time * 9 + 1) * 0.09), rr); }
       }
       // ties
       run.bays.forEach((id, j) => {
@@ -249,32 +252,32 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
           ties.setMatrixAt(it++, M4.compose(A.set(a[0] - sd.nx * 0.03, a[1] - 0.015, a[2] - sd.nz * 0.03), Q.setFromAxisAngle(UP, yaw + (1 - q) * 0.9), Sc.set(r * 1.15, r, 1 * 0.1)));
         });
       });
-      for (const id of run.posts) { const p = f.posts[id]; if (p.terminal || !p.ties) continue; for (let i = 1; i <= p.ties; i++) { const a = postPoint(f, p, S.height * (1 - i / 5.4)); ties.setMatrixAt(it++, M4.compose(A.set(a[0] - sd.nx * 0.02, a[1], a[2] - sd.nz * 0.02), Q.setFromAxisAngle(C.set(1, 0, 0), Math.PI / 2), Sc.set(rl * 1.25, rl * 1.25, 0.1))); } }
+      for (const id of run.posts) { const p = f.posts[id]; const nt = run.up ? p.tu?.[run.up - 1] : p.ties, big = p.tall > 1 ? odOf(f, p) / 2 : rl; if (p.terminal || !nt) continue; for (let i = 1; i <= nt; i++) { const a = postPoint(f, p, Y0 + S.height * (1 - i / 5.4)); ties.setMatrixAt(it++, M4.compose(A.set(a[0] - sd.nx * 0.02, a[1], a[2] - sd.nz * 0.02), Q.setFromAxisAngle(C.set(1, 0, 0), Math.PI / 2), Sc.set(big * 1.25, big * 1.25, 0.1))); } }
       // hog rings round the bottom wire (fence/passes/rings.js), in the order they went on
       if (run.ringQ?.length) {
         let i = 0; const J = run.bays.map((_, j) => j), yaw = Math.atan2(sd.ux, sd.uz); if (run.ringRev) J.reverse();
-        for (const j of J) { const m = ringsIn(run.at[j + 1] - run.at[j]), a = postPoint(f, f.posts[run.posts[j]], 0.2), c = postPoint(f, f.posts[run.posts[j + 1]], 0.2); for (let k = 0; k < m; k++) { const q = run.ringQ[i++]; if (!(q > 0)) continue; const e = (run.ringRev ? m - 1 - k + 0.5 : k + 0.5) / m, o = rl * 1.1; ties.setMatrixAt(it++, M4.compose(A.set(a[0] + (c[0] - a[0]) * e - sd.nx * o, 0.215, a[2] + (c[2] - a[2]) * e - sd.nz * o), Q.setFromAxisAngle(UP, yaw + (1 - q) * 0.8), Sc.set(0.036, 0.045, 0.045))); } }
+        for (const j of J) { const m = ringsIn(run.at[j + 1] - run.at[j]), a = postPoint(f, f.posts[run.posts[j]], Y0 + 0.2), c = postPoint(f, f.posts[run.posts[j + 1]], Y0 + 0.2); for (let k = 0; k < m; k++) { const q = run.ringQ[i++]; if (!(q > 0)) continue; const e = (run.ringRev ? m - 1 - k + 0.5 : k + 0.5) / m, o = wireOff(run); ties.setMatrixAt(it++, M4.compose(A.set(a[0] + (c[0] - a[0]) * e - sd.nx * o, run.up ? Y0 - 0.07 : 0.215, a[2] + (c[2] - a[2]) * e - sd.nz * o), Q.setFromAxisAngle(UP, yaw + (1 - q) * 0.8), run.up ? Sc.set(rr * 1.5, rr * 1.3, 0.1) : Sc.set(0.036, 0.045, 0.045))); } }
       }
       // tension bars at the ends of the mesh, the roll, the come-along
       if (M.state !== 'none') {
         const end = meshEnd(run), edge = (g) => { const a = meshPoint(f, run, g, 0.01, [0, 0, 0]), b = meshPoint(f, run, g, 0.99, [0, 0, 0]); pipe(bars, iu, va.set(...a), vb.set(...b), 1); Q.setFromUnitVectors(UP, C.subVectors(vb, va).normalize()).multiply(new THREE.Quaternion().setFromAxisAngle(UP, Math.atan2(-sd.uz, sd.ux))); bars.setMatrixAt(iu++, M4.compose(A.addVectors(va, vb).multiplyScalar(0.5), Q, Sc.set(1, va.distanceTo(vb), 1))); };
         edge(0.12 / Math.max(1, end)); if (M.state !== 'rolling') edge(1 - 0.08 / end);
         if (M.state === 'rolling') {
-          const r = Math.sqrt(0.16 ** 2 + (run.len - M.rolled) * 0.0085), m = Math.max(0, M.rolled), s = M.from ? run.len - m : m, [x, z] = runPoint(f, run, s), o = r + 0.18 + Math.max(0, -(M.rollD || 0)) - Math.max(0, M.rollD || 0) * 0.0, sg = M.from ? -1 : 1;
-          roll.visible = true; roll.position.set(x - sd.nx * o + sd.ux * sg * r * 0.4, S.height / 2 + 0.06, z - sd.nz * o + sd.uz * sg * r * 0.4); roll.scale.set(r, S.height, r); roll.rotation.set((M.rollD || 0) * 0.05 * sd.ux, -M.rolled / Math.max(0.25, r) * 0.9, (M.rollD || 0) * 0.05);
+          const r = Math.sqrt(0.16 ** 2 + (run.len - M.rolled) * 0.0085), m = Math.max(0, M.rolled), s = M.from ? run.len - m : m, [x, z] = runPoint(f, run, s), o = r + 0.18 + (run.tiers > 1 ? odOf(f, P0) / 2 : 0) + Math.max(0, -(M.rollD || 0)) - Math.max(0, M.rollD || 0) * 0.0, sg = M.from ? -1 : 1;
+          roll.visible = true; roll.position.set(x - sd.nx * o + sd.ux * sg * r * 0.4, Y0 + S.height / 2 + 0.06, z - sd.nz * o + sd.uz * sg * r * 0.4); roll.scale.set(r, S.height, r); roll.rotation.set((M.rollD || 0) * 0.05 * sd.ux, -M.rolled / Math.max(0.25, r) * 0.9, (M.rollD || 0) * 0.05);
         }
         if (pass?.kind === 'mesh' && pass.run === run && (pass.phase === 'pull' || pass.phase === 'rig' || (pass.phase === 'snap' && M.front < run.len))) {
           const g0 = 1 - 2.6 / end, pEnd = M.from ? P0 : P1, a = meshPoint(f, run, g0, 0.5, tmp.slice()), top = meshPoint(f, run, g0, 0.08, [0, 0, 0]), bot = meshPoint(f, run, g0, 0.92, [0, 0, 0]);
-          const dirK = M.from ? -1 : 1, qK = postPoint(f, pEnd, 2.5); if (come.on) {
+          const dirK = M.from ? -1 : 1, qK = postPoint(f, pEnd, Y0 + 2.5); if (come.on) {
             // it hooks on the end post and pulls the bar in the mesh toward it: x of the model runs from the post into the mesh
-            const L0 = Math.max(1.5, Math.hypot(a[0] - qK[0], a[2] - qK[2])), k = 0.72 + 0.65 * Math.abs(Math.sin(pass.T * 62)); puller.visible = true; puller.position.set(qK[0] - sd.nx * 0.24, 2.5, qK[2] - sd.nz * 0.24); puller.rotation.set(0, Math.atan2(sd.uz * dirK, -sd.ux * dirK), 0);
+            const L0 = Math.max(1.5, Math.hypot(a[0] - qK[0], a[2] - qK[2])), k = 0.72 + 0.65 * Math.abs(Math.sin(pass.T * 62)); puller.visible = true; puller.position.set(qK[0] - sd.nx * (0.12 + odOf(f, pEnd) / 2), Y0 + 2.5, qK[2] - sd.nz * (0.12 + odOf(f, pEnd) / 2)); puller.rotation.set(0, Math.atan2(sd.uz * dirK, -sd.ux * dirK), 0);
             come.handle.rotation.z = k; come.spool.rotation.z = pass.T * 9; come.pull.position.x = L0 - 1.32; come.cable.scale.x = Math.max(0.1, (L0 - 1.32 - come.cable.userData.at[0]) / (2.28 - come.cable.userData.at[0])); continue;
           }
           va.set(...top); vb.set(...bot); va.x -= sd.nx * 0.08; va.z -= sd.nz * 0.08; vb.x -= sd.nx * 0.08; vb.z -= sd.nz * 0.08; pipe(held, held.count++, va, vb, 0.05);      // stretcher bar
-          const dir = M.from ? -1 : 1, q = postPoint(f, pEnd, 2.5), o = rt + 0.12, bx = q[0] - sd.nx * o + sd.ux * dir * 0.1, bz = q[2] - sd.nz * o + sd.uz * dir * 0.1;
-          const mid = new V3(a[0] - sd.nx * 0.1, 2.5, a[2] - sd.nz * 0.1), bodyAt = new V3(bx, 2.5, bz).lerp(mid, 0.45);
+          const dir = M.from ? -1 : 1, q = postPoint(f, pEnd, Y0 + 2.5), o = odOf(f, pEnd) / 2 + 0.12, bx = q[0] - sd.nx * o + sd.ux * dir * 0.1, bz = q[2] - sd.nz * o + sd.uz * dir * 0.1;
+          const mid = new V3(a[0] - sd.nx * 0.1, Y0 + 2.5, a[2] - sd.nz * 0.1), bodyAt = new V3(bx, Y0 + 2.5, bz).lerp(mid, 0.45);
           puller.visible = true; puller.position.copy(bodyAt); puller.rotation.set(0, Math.atan2(-sd.uz, sd.ux), 0); handle.rotation.set(0, 0, (dir < 0 ? 1 : -1) * (0.5 + 0.55 * Math.sin(pass.T * 62)) * -1);
-          const hook = new V3().lerpVectors(bodyAt, mid, 0.7); pipe(cable, cable.count++, new V3(bx, 2.5, bz), bodyAt, 0.018); pipe(cable, cable.count++, bodyAt, hook, 0.018); pipe(cable, cable.count++, hook, va.clone().lerp(vb, 0.18), 0.015); pipe(cable, cable.count++, hook, va.clone().lerp(vb, 0.82), 0.015);
+          const hook = new V3().lerpVectors(bodyAt, mid, 0.7); pipe(cable, cable.count++, new V3(bx, Y0 + 2.5, bz), bodyAt, 0.018); pipe(cable, cable.count++, bodyAt, hook, 0.018); pipe(cable, cable.count++, hook, va.clone().lerp(vb, 0.18), 0.015); pipe(cable, cable.count++, hook, va.clone().lerp(vb, 0.82), 0.015);
         }
       }
     }

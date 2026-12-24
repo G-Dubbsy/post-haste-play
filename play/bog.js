@@ -10,7 +10,7 @@ import { emit } from '../shared/bus.js';
 const { min, max, abs, sign } = Math;
 /** THE DIALS. weight: how fast it sinks. most: how deep it can get, 1 = bogged down. */
 export const BOG = {
-  kinds: { truck: { weight: 1, most: 1 }, loader: { weight: 0.9, most: 1 }, ex: { weight: 0.5, most: 0.6 }, auger: { weight: 0.25, most: 0.3 } },
+  kinds: { truck: { weight: 1, most: 1 }, loader: { weight: 0.9, most: 1 }, ex: { weight: 0.5, most: 0.6 }, auger: { weight: 0.25, most: 0.3 }, lift: { weight: 0.5, most: 0.5 } },
   rate: 0.25, turn: 0.14, dig: 0.07, tow: 1.25,      // sinking a second: driving, more of it while turning, less while it stands and bores
   dry: 0.45,                                        // how fast it comes up again on firm ground
   slow: 0.6,                                        // how much slower it goes at its deepest

@@ -67,7 +67,7 @@ export function createTempView({ root, fence: f, steel, zinc }) {
     // the one in his arms
     const arms = (g, pl, n, two) => { g.visible = !!pl && pl.carry === 'gate' && n > 0; if (!g.visible) return; const h = pl.heading, k = g === carried[1] || g === carried[3] ? 0.55 : 0, rx = cos(h), rz = -sin(h), step = min(1, (pl.speed || 0) / 8), sw = sin(time * (2.4 + step * 3)) * (two ? 0.02 : 0.05 + 0.05 * step), off = 1.2 + k, ry = h + PI / 2 + 0.16; g.position.set(pl.x + rx * off - 5.4 * cos(ry), 0.75 + abs(sin(time * 7)) * 0.08 * step, pl.z + rz * off + 5.4 * sin(ry)); g.scale.x = 1; g.rotation.order = 'YXZ'; g.rotation.set(sw, ry, sw * 0.25);      // his hand near the middle of it, the front a little across him so it shows from behind
     };
-    arms(carried[0], player, 1, player?.slow > 1.6); arms(carried[1], player, (player?.armful || 0) - 1, false); arms(carried[2], others?.player, 1, false); arms(carried[3], others?.player, (others?.player?.armful || 0) - 1, false);
+    arms(carried[0], player, 1, player?.slow > 1.6); arms(carried[1], player, (player?.armful || 0) - 1, false); arms(carried[2], others?.player, 1, false); arms(carried[3], others?.player, (others?.player?.armful || 0) - 1, false); (f.gang?.() || []).forEach((s, i) => arms(carried[4 + i] ||= panel(), s, 1, false));      // the hired crew: one each
     // feet, bags, clamps, braces
     for (const o of per) {
       const p = o.p, set = p.state === 'set', sliding = base?.post === p && base.phase === 'place';
