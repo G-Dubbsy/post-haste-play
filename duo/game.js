@@ -24,7 +24,7 @@ export function makeDuo(role) {
   let P = null, mh = null, you = null, rec = null, level = 0, playing = false, mateReady = false, tick = 0, sent = {}, known = {}, lastK = '', replay = false, grab = 0, hold = false, down = false, held = null, asked = 0, full = false, ended = null, idle = 0, secs = 0, parked = -1, sayLeft = 0, tellT = 0, frozen = false, back = null, wasOn = false, idled = false; const offAt = {}, stat = { pulls: 0, holes: 0 };
   const track = (k) => { let g = guides.get(k); if (!g) guides.set(k, g = makeGuide(trackFor[k[0]] || {})); return g; };
   const send = (m) => link.send({ ...m, n: N }), T = () => round(performance.now()) / 1000, time = () => clock.t;
-  const D = { ask: (w, v) => send({ t: 'do', w, v }), boss, guest: !boss, pal, link, get now() { return now; }, get playing() { return playing; }, get mateReady() { return mateReady; }, get delay() { return clock.delay; }, onGo: null, get name() { return up.name || 'You'; }, next: (at, seed) => up.next(at, seed), look: LOOKS[role] };
+  const D = { ask: (w, v) => send({ t: 'do', w, v }), boss, guest: !boss, pal, link, get now() { return now; }, get playing() { return playing; }, get mateReady() { return mateReady; }, get delay() { return clock.delay; }, onGo: null, get name() { return up.name || 'You'; }, next: (at, seed, from) => up.next(at, seed, from), look: LOOKS[role] };
 
   // ── The other one's body ──
   function makePuppet() {

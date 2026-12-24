@@ -65,18 +65,18 @@ link.onShell((m) => {
   if (m.t === 'Hi') {
     pal = String(m.name || '').slice(0, 16); if (m.v !== VERSION) { link.send({ t: 'Hi', v: VERSION, name }); setTimeout(() => link.close(), 400); card(`<h2>You have different versions of the game</h2><p>Both of you: close the game, open it again and press Ctrl + F5. Then make a new code.</p><div class="row"><button class="go" id="again">Start again</button></div>`); $('again').onclick = () => location.reload(); return; }
     if (role === 'host') { yard ||= { seed: Number(Q.get('seed')) || Math.floor(Math.random() * 1e6), level: keep('ph3d.mayhem') || 'some', n: 1, want: Object.fromEntries(['shape', 'height', 'colour', 'weight', 'kind', 'style', 'stain', 'old', 'posts', 'gate', 'hot', 'point'].filter((k) => Q.get(k)).map((k) => [k, Q.get(k)])) }; /* want: the host's ?shape= and the like, so both build the same */ link.send({ t: 'Yard', ...yard, name }); bar(''); if (frame) { hide(); attach(); } else open(); }
-  } else if (m.t === 'Yard') { yard = { seed: m.seed, at: m.at, level: m.level, n: m.n, want: m.want || {} }; open(); }
-  else if (m.t === 'Next') next(m.at, m.seed); else if (m.t === 'Bye') { gone = true; link.close(); dropped(); }
+  } else if (m.t === 'Yard') { yard = { seed: m.seed, at: m.at, from: m.from, level: m.level, n: m.n, want: m.want || {} }; open(); }
+  else if (m.t === 'Next') next(m.at, m.seed, m.from); else if (m.t === 'Bye') { gone = true; link.close(); dropped(); }
 });
 
 // ── The game inside ──
 function open() {
-  link.detach(); frame?.remove(); frame = document.createElement('iframe'); frame.id = 'game'; frame.allow = 'autoplay; fullscreen; gamepad; clipboard-write'; const q = new URLSearchParams({ duo: role, seed: yard.seed, mayhem: yard.level }); for (const k of ['gfx', 'stats', 'still', ...(role === 'host' ? ['levels'] : [])]) if (Q.get(k)) q.set(k, Q.get(k)); for (const [k, v] of Object.entries(yard.want || {})) q.set(k, v); if (yard.at) q.set('at', yard.at);
+  link.detach(); frame?.remove(); frame = document.createElement('iframe'); frame.id = 'game'; frame.allow = 'autoplay; fullscreen; gamepad; clipboard-write'; const q = new URLSearchParams({ duo: role, seed: yard.seed, mayhem: yard.level }); for (const k of ['gfx', 'stats', 'still', ...(role === 'host' ? ['levels'] : [])]) if (Q.get(k)) q.set(k, Q.get(k)); for (const [k, v] of Object.entries(yard.want || {})) q.set(k, v); if (yard.at) q.set('at', yard.at); if (yard.from) q.set('from', yard.from);
   frame.src = `index.html?${q}`; document.body.prepend(frame); $('card').hidden = true; bar(''); frame.onload = () => frame.contentWindow.focus();
 }
 function attach() { const g = frame.contentWindow.PHDUO; if (g) { g.joined(); link.attach(g.take); } }
-/** at: the next address in the same town. Without it: a new town. */
-function next(at, seed) { const same = /^[ab]\d$/.test(at || '') && Number.isInteger(seed); if (role !== 'host') return link.send(same ? { t: 'Next', at, seed } : { t: 'Next' }); yard = { seed: same ? seed : Math.floor(Math.random() * 1e6), at: same ? at : undefined, level: yard.level, n: yard.n + 1 }; link.send({ t: 'Yard', ...yard, name }); open(); }
+/** at: the next address in the same town, from: where the truck stands (play/nextyard.js). Without at: a new town. */
+function next(at, seed, from) { const same = /^[abfw]\d$/.test(at || '') && Number.isInteger(seed); if (role !== 'host') return link.send(same ? { t: 'Next', at, seed, from } : { t: 'Next' }); yard = { seed: same ? seed : Math.floor(Math.random() * 1e6), at: same ? at : undefined, from: same ? from : undefined, level: yard.level, n: yard.n + 1 }; link.send({ t: 'Yard', ...yard, name }); open(); }
 const api = window.PHLINK = {
   link, get role() { return role; }, get yard() { return yard; }, get pal() { return pal; }, get name() { return name; }, town: null, attach, next,
   get linked() { return link.open; }, invite() { if (role === 'host' && !link.open && $('card').hidden) { bar(''); host(); } },

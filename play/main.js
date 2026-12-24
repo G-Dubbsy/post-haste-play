@@ -35,6 +35,7 @@ import { makeHaul } from './haul.js';
 import { makeTemp } from './temp.js';
 import { clearBehind } from './curb.js';
 import { planRoute } from './route.js';
+import { nextAt, leave, clearOld, arrive } from './nextyard.js';
 import { dressProject } from '../gen/project.js';
 import { offers, projectAt, jobSeed, unpack, fenceUp, townBook, lastTown, closeTown } from './town.js';
 import { makeStanding } from './standing.js';
@@ -86,6 +87,7 @@ for (let i = 0, at = Q.get('at'); i < 60 && !project; i++, at = null) {
   if (!l) { seed++; continue; } if ((l.shop || l.works) && Q.get('at') !== l.key) { Q.set('seed', seed); Q.set('at', l.key); location.replace(`?${Q}`); await new Promise(() => {}); }      // the shop's pipe is longer: start over knowing that
   if (l !== S.customer) S = makeStreet(seed, l.key); project = projectAt(S, seed, S.customer, want, memory);
 }
+const cameFrom = CB ? null : Q.get('from'); Q.delete('from'); if (cameFrom) clearOld(S, cameFrom);      // the last yard, and where the truck stood (play/nextyard.js)
 if (!CB) { Q.set('seed', seed); Q.set('at', S.at); history.replaceState(null, '', `?${Q}`); dressProject(S, project); }      // Career dresses every call on the board before the town is drawn
 let job = jobSeed(S, seed); const up = Object.entries(book.done).filter(([k]) => k !== S.at).map(([k, t]) => [k, unpack(t)]).filter(([, f]) => f); for (const [k, f] of up) fenceUp(S, k, f);      // the ones already built stay up
 
@@ -107,7 +109,7 @@ clearBehind(S, world); const home = CB ? CAREER.parkAt(CB, world) : null, truck 
 const loader = SH ? (() => { const hs = SH.house, [x, z] = lotToWorld(SH, hs.x0 + 29, -11), [fx, fz] = lotToWorld(SH, hs.x0 + 34, -11); return makeLoader({ x, z, heading: Math.atan2(-(fx - x), -(fz - z)), world, surface }); })() : null, ex = SH ? (() => { const hs = SH.house, [x, z] = lotToWorld(SH, hs.x0 + 19.5, -13), [fx, fz] = lotToWorld(SH, hs.x0 + 19.5, -8); return makeExcavator({ x, z, heading: Math.atan2(-(fx - x), -(fz - z)), world, surface }); })() : null, rigs = [truck, auger, loader, ex].filter(Boolean);
 const person = makePerson(duo ? duo.look : { seed: 7, role: 'foreman' }), beside = guest ? [5, -5, 8, -8].find((d) => world.free(S.truck.x + C.side * 3 + d, C.side * 25.5, 1.2)) ?? 3 : 0, me = makePlayer({ x: (home || S.truck).x + (home ? CB.shop : C).side * 3 + beside, z: (home ? CB.shop : C).side * 25.5, heading: hx, world, surface, person, machines: rigs });
 let yard = makeYard({ S, world, me, auger, loader, ex, seed: job, duo, project, keep: !!CB }), { build, fence } = yard; E.point = Q.get('point') === '1' && !CB && !Q.get('bot') && Q.get('auto') !== '1' && !fence.old && !['wood', 'temp', 'farm', 'panel'].some((k) => fence.spec[k]);      // ?point=1, on chain link: point at it (play/aim.js). Everything else stays as it was
-const haul = makeHaul({ S, truck, auger, loader, ex, world, surface, yard, me, scene, duo, career: !!CB, route: CB || duo?.guest || Q.get('drive') === '0' ? null : planRoute(S, world, job) }), { trailer } = haul;
+const haul = makeHaul({ S, truck, auger, loader, ex, world, surface, yard, me, scene, duo, career: !!CB, route: CB || duo?.guest || Q.get('drive') === '0' ? null : (cameFrom && arrive(S, world, surface, cameFrom)) || planRoute(S, world, job) }), { trailer } = haul;
 scene.add(truck.obj, trailer.obj, auger.obj, person.obj); if (loader) scene.add(loader.obj); if (ex) scene.add(ex.obj);
 const sun = () => { SUN.uSunDir.value.copy(U.uSunDir.value); SUN.uSunCol.value.copy(U.uSunCol.value); }; sun();
 let steel = createFenceView({ scene, renderer: gl, fence, ground: yard.ground, dress, seed: job }); const standing = makeStanding({ list: up.map(([, f]) => f), scene, gl, env: steel.envMap, dress });
@@ -228,12 +230,15 @@ let raf = 0, n = 0, ft = 0, worst = 0, slow = 0;
 const loop = (now) => { raf = requestAnimationFrame(loop); const real = now - last, dt = Math.min(0.1, real / 1000 || 0.016); last = now; frame(dt); n++; ft += real; worst = Math.max(worst, real); if (ft > 500) { const r = gl.info.render; G.fps = n * 1000 / ft; slow = playing && set.high && !set.mine && G.fps < 40 ? slow + 1 : 0; if (slow > 11) { slow = 0; set.high = false; quality(); hud.say('Graphics set to low to keep it smooth. G sets it back', 5); } if (!$('stats').hidden) $('stats').textContent = `${G.fps.toFixed(0)} frames a second\n${worst.toFixed(0)} ms slowest\n${r.calls} draws, ${(r.triangles / 1000).toFixed(0)}k triangles`; n = ft = worst = 0; } };
 const go = () => { cancelAnimationFrame(raf); if (!document.hidden && !Q.has('still')) { last = performance.now(); raf = requestAnimationFrame(loop); } }; document.addEventListener('visibilitychange', go);
 
-const another = () => { closeTown(); Q.set('seed', newSeed() % 1000000); for (const k of ['go', 'at']) Q.delete(k); location.href = `?${Q}`; }; hud.another = duo ? () => duo.next() : another;
+const another = () => { closeTown(); Q.set('seed', newSeed() % 1000000); for (const k of ['go', 'at']) Q.delete(k); location.href = `?${Q}`; }; hud.newTown = duo ? () => duo.next() : another;
+// the next yard in this town: he drives there from here. Nobody left who fits: a new neighbourhood
+let nextKey = null; const toYard = (at) => { const from = leave(S, truck); if (duo) return duo.next(at, seed, from); Q.set('at', at); Q.set('go', '1'); Q.set('from', from); location.href = `?${Q}`; };
+hud.another = () => (nextKey ? toYard(nextKey) : hud.newTown()); hud.nextYard = () => (nextKey = nextAt(S, seed, Object.keys(book.done), want, lastThree())) && `${S.sites.find((l) => l.key === nextKey).num} ${S.name}`;
 hud.standing = Object.keys(book.done).length;
 /** The fence is finished: it goes in the town's book, and here is who is left on the street. */
 hud.street = () => { book.save(S.at, fence, build.money, project); const done = Object.keys(book.done); return { done: done.length, money: book.money, left: offers(S, seed, done, lastThree()) }; };
-hud.pick = (at) => { if (duo) return duo.next(at, seed); for (const k of ['shape', 'height', 'colour', 'weight', 'kind', 'style', 'stain', 'old', 'posts', 'gate', 'hot']) Q.delete(k); Q.set('at', at); Q.set('go', '1'); location.href = `?${Q}`; };
-addEventListener('keydown', (e) => { if (e.repeat || e.ctrlKey) return; if (e.code === 'KeyG') { set.high = !set.high; set.mine = true; quality(); hud.say(`Graphics: ${set.high ? 'high' : 'low'}`, 1.6); } else if (e.code === 'KeyF') $('stats').hidden = !$('stats').hidden; else if (CR && (e.code === 'KeyN' || e.code === 'KeyB')) CR.key(); else if (e.code === 'KeyN') { if (!hud.again()) hud.askNew(hud.another); } });
+hud.pick = (at) => { if (!duo) for (const k of ['shape', 'height', 'colour', 'weight', 'kind', 'style', 'stain', 'old', 'posts', 'gate', 'hot']) Q.delete(k); toYard(at); };
+addEventListener('keydown', (e) => { if (e.repeat || e.ctrlKey) return; if (e.code === 'KeyG') { set.high = !set.high; set.mine = true; quality(); hud.say(`Graphics: ${set.high ? 'high' : 'low'}`, 1.6); } else if (e.code === 'KeyF') $('stats').hidden = !$('stats').hidden; else if (CR && (e.code === 'KeyN' || e.code === 'KeyB')) CR.key(); else if (e.code === 'KeyN') { if (!hud.again()) hud.askNew(hud.newTown); } });
 $('stats').hidden = Q.get('stats') !== '1';
 const start = async () => {
   gl.domElement.focus(); if (!bot) { try { gl.domElement.requestPointerLock()?.catch?.(() => {}); } catch { /* drag to look instead */ } }
