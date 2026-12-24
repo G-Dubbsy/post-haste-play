@@ -139,7 +139,7 @@ export class GrassMap {
       for (const it of l.items) { const r = { apron: [it.hw, it.hd], pool: [(it.wx || 14) + 3, (it.wz || 8) + 3], roundPool: [9.5, 9.5], shed: [5, 5], workshop: [8, 7], garden: [10.5, 7.5], beds: [5, 2.4], firepit: [6.8, 6.8], gazebo: [6.8, 6.8], kidpool: [3, 3], ring: [it.r, it.r], ac: [1.5, 1.5], doghouse: [2, 2] }[it.t]; if (r) R(it.x - r[0], it.x + r[0], it.z - r[1], it.z + r[1]); if (it.t === 'path') R(it.x0, it.x1, it.z0, 0); }
     }
     // ground with an outline of its own, over every lot it reaches (gen/places.js)
-    for (const l of S.lots) if (l.mow && seen(l.u - 300, l.v - 300, l.u + 300, l.v + 300)) { const c = lawnTint(S, l), fill = (p, w) => { g.beginPath(); p.pts.forEach(([x, z], i) => { const q = lotToWorld(l, x, z); g[i ? 'lineTo' : 'moveTo']((q[0] - X) * PX, (q[1] - Z) * PX); }); g.closePath(); g.fill(); if (w) { g.lineWidth = w; g.stroke(); } }; for (const p of l.mow) { g.fillStyle = style(c.clone().multiplyScalar(p.k)); fill(p); } g.fillStyle = g.strokeStyle = '#000'; for (const p of l.house.pads) if (p.pts) fill(p, 0.8 * PX); }
+    for (const l of S.lots) if ((l.mow || l.house.pads?.some((p) => p.pts)) && seen(l.u - 300, l.v - 300, l.u + 300, l.v + 300)) { const c = lawnTint(S, l), fill = (p, w) => { g.beginPath(); p.pts.forEach(([x, z], i) => { const q = lotToWorld(l, x, z); g[i ? 'lineTo' : 'moveTo']((q[0] - X) * PX, (q[1] - Z) * PX); }); g.closePath(); g.fill(); if (w) { g.lineWidth = w; g.stroke(); } }; for (const p of l.mow || []) { g.fillStyle = style(c.clone().multiplyScalar(p.k)); fill(p); } g.fillStyle = g.strokeStyle = '#000'; for (const p of l.house.pads) if (p.pts) fill(p, 0.8 * PX); }
     this.tex.value.needsUpdate = true;
   }
 }

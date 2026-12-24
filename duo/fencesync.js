@@ -4,7 +4,7 @@ import { diff, clone } from './tree.js';
 import { refit } from '../fence/model.js';
 
 const POST = ['state', 'x', 'z', 'depth', 'lean', 'leanDir', 'high', 'sh', 'off', 'fill', 'drop', 'cap', 'capQ', 'q', 'digQ', 'setQ', 'ties', 'tied', 'who', 'pl', 'ph', 'slide', 'wcut', 'wch', 'wtq', 'wsaw', 'cl', 'clq', 'bag', 'bagq', 'br', 'brq', 'firm', 'lay', 'tip', 'fast', 'fq', 'ins', 'fl', 'iq', 'nq', 'cured', 'tu', 'brace'], BAY = ['rail', 'sag', 'mesh', 'tension', 'q', 'railQ', 'meshQ', 'tieQ', 'pan', 'ptilt', 'pbr', 'pq', 'lift', 'wt', 'wf', 'wsq', 'fell', 'fdir', 'sq', 'kept', 'bn', 'pn', 'wn'];      // wcut wch wtq wsaw, wt wf wsq ws wb: wood (fence/wood.js)      // pl ph slide: plated posts; pan ptilt pbr pq lift: panels (V5)      // cl clq bag bagq br brq, fell fdir sq, leaf tg hq wq cq chain: temp panels (fence/temp.js)
-const MESH = ['state', 'from', 'rolled', 'rollD', 'slack', 'T', 'front', 'tremble', 'gap', 'up', 'tied', 'off', 'over', 'lift', 'way'], BRACE = ['state', 'lift', 'sp', 'sq', 'tw', 'q', 'back'], RAIL = ['to', 'wire', 'held', 'rev', 'fin'], LEAF = ['state', 'lift', 'drop', 'swing', 'q', 'sag', 'pins', 'py0', 'py1', 'from', 'redo', 'tens', 'lv', 'tst', 'tg', 'hq', 'wq', 'cq', 'chain'], STICK = ['s0', 's1', 'gap', 'home', 'q', 'over'];
+const MESH = ['state', 'from', 'rolled', 'rollD', 'slack', 'T', 'front', 'tremble', 'gap', 'up', 'tied', 'off', 'over', 'lift', 'way'], BRACE = ['state', 'lift', 'sp', 'sq', 'tw', 'q', 'back'], RAIL = ['to', 'wire', 'held', 'rev', 'fin'], LEAF = ['state', 'lift', 'drop', 'swing', 'q', 'sag', 'pins', 'py0', 'py1', 'from', 'redo', 'tens', 'lv', 'tst', 'tg', 'hq', 'wq', 'cq', 'chain', 'rb', 'cb', 'sq', 'sn', 'hs', 'fx', 'gm', 'wob'], STICK = ['s0', 's1', 'gap', 'home', 'q', 'over'];
 const STRAY = ['x', 'z', 'depth', 'lean', 'wide', 'pile', 'open', 'part', 'pl', 'ml', 'bites', 'spot', 'soil', 'filled'];
 const r3 = (v) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : v), pick = (o, ks) => { const r = {}; for (const k of ks) if (o[k] !== undefined && o[k] !== null) r[k] = r3(o[k]); return r; }, list = (a) => a.map(r3);
 // these arrive in steps and are eased into
@@ -37,11 +37,10 @@ export function makeFenceSync(f, { boss, like = null }) {
     all() { S.settle(); known = tree(); return { d: diff(clone(bare), clone(known)), b: [], all: 1 }; },
     /** What the other one changed. */
     put({ d, b = [], all }) {
-      let back = null;        // lists are kept as a copy: the fence adds to its own in place, and that has to show up as a change
-      const walk = (D, K, at, fn) => { for (const k in D) { const v = D[k], p = `${at}/${k}`; if (v !== null && typeof v === 'object' && !Array.isArray(v)) { if (K[k] === undefined || typeof K[k] !== 'object') K[k] = {}; walk(v, K[k], p, (q, w) => fn([k, ...q], w)); } else { if (boss && clock - (mine.get(p) ?? -9) < 1) { (back ||= []).push(p); continue; } if (v === null) delete K[k]; else K[k] = Array.isArray(v) ? v.slice() : v; fn([k], v); } } };
+      let back = false;        // lists are kept as a copy: the fence adds to its own in place, and that has to show up as a change
+      const walk = (D, K, at, fn) => { for (const k in D) { const v = D[k], p = `${at}/${k}`; if (v !== null && typeof v === 'object' && !Array.isArray(v)) { if (K[k] === undefined || typeof K[k] !== 'object') K[k] = {}; walk(v, K[k], p, (q, w) => fn([k, ...q], w)); } else { if (v === null) delete K[k]; else K[k] = Array.isArray(v) ? v.slice() : v; if (boss && clock - (mine.get(p) ?? -9) < 1) { back = true; continue; } fn([k], v); } } };      // back: the host had just changed it too. What the friend has now is in known, so the next take() tells him the host's, also when the host has nothing there
       if (d) walk(d, known, '', (path, v) => put(path, v)); if (all) S.settle(); for (const i of b) { const q = bells[i]; q.o[q.k] = q.was = f.t; }
-      if (back) for (const p of back) { const ks = p.split('/').slice(1); let o = known; for (const k of ks.slice(0, -1)) o = o?.[k]; if (o) delete o[ks.at(-1)]; }        // the host had just changed it too: send the host's again
-      return !!back;
+      return back;
     },
     step(dt) { clock += dt; if (like) return; const e = 1 - Math.exp(-dt * 24); for (const [o, m] of eases) { for (const [k, v] of m) { const g = v - o[k]; if (Math.abs(g) < 0.004) { o[k] = v; m.delete(k); } else o[k] += g * e; } if (!m.size) eases.delete(o); } },
     settle() { for (const [o, m] of eases) for (const [k, v] of m) o[k] = v; eases.clear(); }, tree,

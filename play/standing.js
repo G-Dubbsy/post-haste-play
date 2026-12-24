@@ -7,11 +7,12 @@ export function makeStanding({ list, scene, gl, env, dress, world = null }) {
   /** How far it reaches from its middle, and some more: what stands just outside the picture still throws a shadow into it. */
   const reach = (a) => a.r ??= a.f.points.reduce((m, p) => Math.max(m, Math.hypot(p[0] - a.x, p[1] - a.z)), 0) + 25;
   const all = list.map((f) => { const v = createFenceView({ scene, renderer: gl, fence: f, dress, env, seed: 5, kept: true }), P = f.points; for (let i = 0; i < 3; i++) v.update(1 / 60, {}); return { f, v, x: P.reduce((a, p) => a + p[0], 0) / P.length, z: P.reduce((a, p) => a + p[1], 0) / P.length }; });
-  return { all, update(cam) { if (!all.length) return; see.setFromProjectionMatrix(M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); for (const a of all) { a.v.root.visible = Math.hypot(cam.position.x - a.x, cam.position.z - a.z) < 420 + reach(a) * 0.5; if (a.v.root.visible) { ball.center.set(a.x, 3, a.z); ball.radius = reach(a); a.v.root.visible = see.intersectsSphere(ball); } } },
+  return { all, update(cam, dt = 1 / 60) { if (!all.length) return; for (const a of all) if (a.live && a.v.root.visible) a.v.update(dt, {}); see.setFromProjectionMatrix(M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); for (const a of all) { a.v.root.visible = Math.hypot(cam.position.x - a.x, cam.position.z - a.z) < 420 + reach(a) * 0.5; if (a.v.root.visible) { ball.center.set(a.x, 3, a.z); ball.radius = reach(a); a.v.root.visible = see.intersectsSphere(ball); } } },
     relight(e) { for (const a of all) a.v.root.traverse((o) => { if (o.material?.envMap) o.material.envMap = e; }); },
     /** Career: a fence just finished in this page stays standing with the rest (its own view, already drawn). */
     /** at: the address, for one that is not finished yet (play/site.js): it is solid by itself, and drop(at) takes it away again when he goes on with it. */
     keep(f, v, at = null) { const P = f.points, walls = at ? wallsOf(f) : []; for (const w of walls) world?.add(w); all.push({ at, walls, f, v, x: P.reduce((a, p) => a + p[0], 0) / P.length, z: P.reduce((a, p) => a + p[1], 0) / P.length }); },
-    half(f, at) { const v = createFenceView({ scene, renderer: gl, fence: f, dress, env, seed: 5 }); for (let i = 0; i < 3; i++) v.update(1 / 60, {}); this.keep(f, v, at); },
+    /** live: somebody is at work on it (play/outplay.js), so it is drawn again as it goes up. */
+    half(f, at, live = false) { const v = createFenceView({ scene, renderer: gl, fence: f, dress, env, seed: 5 }); for (let i = 0; i < 3; i++) v.update(1 / 60, {}); this.keep(f, v, at); all.at(-1).live = live; },
     drop(at) { const i = all.findIndex((a) => a.at === at); if (i < 0) return; const [a] = all.splice(i, 1); for (const w of a.walls) world?.remove(w); a.v.dispose(); } };
 }

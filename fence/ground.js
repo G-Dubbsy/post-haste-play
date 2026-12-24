@@ -35,12 +35,13 @@ const hash2 = (seed, x, z) => ((Math.imul(Math.round(x * 4) | 0, 374761393) ^ Ma
 /**
  * makeGround({ seed, along: [[x, z], ...], trees: [{ x, z }], from })
  *   kind: what the whole lot is like (LOTS). Without it a bit of everything, as before there were kinds
+ *   low: [[x, z, r], ...] where the rain water runs to on a hill (gen/slopelot.js lowOf): soft and wet there, whatever else the lot is
  *   from: [x, z] a Project that was carried this far as it is (the farmer's field, gen/areas.js): the soil goes with it
  *   at(x, z)   -> { soil, ...SOILS[soil], bands }  bands = trouble at a depth: { kind, d0, d1, dir }
  *   turn(kind) deals it again as another kind of lot, before anybody has dug: true when it changed
  *   clues      -> [{ kind, x, z, r, rot }] for the view to draw on the grass
  */
-export function makeGround({ seed = 1, along = [], trees = [], base = 'loam', from = [0, 0], kind = '' } = {}) {
+export function makeGround({ seed = 1, along = [], trees = [], base = 'loam', from = [0, 0], kind = '', low = [] } = {}) {
   const patches = [], clues = [];
   function dealAll(kind) {
   const R = makeRng(seed), deck = (LOTS[kind] || LOTS.mixed).deck; let hand = []; patches.length = clues.length = 0;
@@ -56,13 +57,14 @@ export function makeGround({ seed = 1, along = [], trees = [], base = 'loam', fr
   for (const t of trees) patches.push({ soil: 'root', x: t.x, z: t.z, r: t.r || 11, ux: 1, uz: 0, tree: true });
   // the low spots of a wet lot: bigger, in the yard beside the line, where the machine drives
   if (kind === 'wet' && along.length > 1) { const Q = makeRng((seed ^ 0x51ed2705) >>> 0 || 1), mx = along.reduce((a, p) => a + p[0], 0) / along.length, mz = along.reduce((a, p) => a + p[1], 0) / along.length; for (let n = 3; n--;) { const i = Q.int(1, along.length - 1), k = Q.range(0.2, 0.8), x = along[i - 1][0] + (along[i][0] - along[i - 1][0]) * k, z = along[i - 1][1] + (along[i][1] - along[i - 1][1]) * k, l = Math.hypot(mx - x, mz - z) || 1, d = Math.min(l, Q.range(7, 16)); patches.push({ soil: 'wet', x: x + (mx - x) / l * d, z: z + (mz - z) / l * d, r: Q.range(8, 12), ux: 1, uz: 0, low: true }); } }
+  for (const [x, z, r] of low) patches.unshift({ soil: 'wet', x, z, r, ux: 1, uz: 0, low: true });
   for (const p of patches) {
     const kind = SOILS[p.soil].clue; if (!kind) continue;
     if (kind === 'stones') for (let n = 16; n--;) { const a = R.range(0, 6.28), d = Math.sqrt(R.next()) * p.r * 0.9; clues.push({ kind, x: p.x + Math.cos(a) * d, z: p.z + Math.sin(a) * d, r: R.range(0.1, 0.42), rot: R.range(0, 6.28) }); }
     else if (kind === 'roots') for (let n = 5; n--;) { const a = R.range(0, 6.28), d = R.range(0.2, 0.75) * p.r; clues.push({ kind, x: p.x + Math.cos(a) * d, z: p.z + Math.sin(a) * d, r: R.range(1.6, 3.4), rot: p.tree ? -a : R.range(0, 6.28) }); }
     else for (let n = kind === 'lush' ? 4 : 5; n--;) { const a = R.range(0, 6.28), d = R.next() * p.r * 0.5; clues.push({ kind, x: p.x + Math.cos(a) * d, z: p.z + Math.sin(a) * d, r: p.r * R.range(0.32, 0.6), rot: R.range(0, 6.28) }); }
   }
-  for (const p of patches) if (p.soil === 'wet' && kind) for (let n = p.low ? 3 : 1; n--;) { const a = R.range(0, 6.28), d = R.next() * p.r * 0.55; clues.push({ kind: 'puddle', x: p.x + Math.cos(a) * d, z: p.z + Math.sin(a) * d, r: p.r * R.range(0.16, 0.3), rot: R.range(0, 6.28) }); }
+  for (const p of patches) if (p.soil === 'wet' && (kind || p.low)) for (let n = p.low ? 3 : 1; n--;) { const a = R.range(0, 6.28), d = R.next() * p.r * 0.55; clues.push({ kind: 'puddle', x: p.x + Math.cos(a) * d, z: p.z + Math.sin(a) * d, r: p.r * R.range(0.16, 0.3), rot: R.range(0, 6.28) }); }
   }
   dealAll(kind);
 

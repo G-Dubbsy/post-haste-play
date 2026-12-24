@@ -3,11 +3,14 @@
 //   const V = createFenceView({ scene, renderer, fence, ground, dress });
 //   V.update(dt, camera)   every frame       V.dispose()
 // `dress` is optional: the street's own dress() from view/paint.js, so the fence gets the same haze.
+import { hasRise } from '../shared/rise.js';
 import * as THREE from 'three';
+import { makeSlideView } from './slideview.js';
 import { makeRng } from '../shared/rng.js';
 import { topH, railH, runPoint, lying, lyingAt, odOf, holeOf, depthOf, lowOf, highOf, faceOf } from './model.js';
 import { postPoint, railAt, meshPoint, meshEnd, sideOf } from './shape.js';
 import { ringsIn } from './passes/rings.js';
+import { BEND } from './bend.js';
 import { sideClear } from './old.js';
 import * as K from './steel.js';
 import { kitHere, whenKit, whole, bits, spot } from '../shared/kit.js';
@@ -48,9 +51,10 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
   const rl = S.od.line / 2, rt = S.od.term / 2, rr = S.od.rail / 2;
   const posts = inst(cyl, steel, n), ring = new THREE.TorusGeometry(1, 0.16, 6, 18); ring.rotateX(Math.PI / 2);
   const loops = inst(K.loopCap(rr / rl), zinc, n), domes = inst(K.domeCap(), zinc, n), bands = inst(new THREE.CylinderGeometry(1, 1, 1, 14, 1, false), zinc, n * 14 + f.runs.length * 22);
-  const rails = inst(cyl, steel, Math.ceil(total / SEG) + f.runs.length * 12 + (f.tall ? n * 2 : 0)), sleeves = inst(cyl, zinc, Math.ceil(total / S.stick) + f.runs.length * 4);
+  const rails = inst(cyl, steel, Math.ceil(total / SEG) + f.runs.length * 12 + (f.tall || f.slide !== undefined ? n * 2 : 0)), sleeves = inst(cyl, zinc, Math.ceil(total / S.stick) + f.runs.length * 4);
   const wires = inst(cyl8, zinc, f.bays.length * 3 + 8, false), ties = inst(new THREE.TorusGeometry(1, 0.2, 5, 12), zinc, Math.ceil(total / S.tie) * 2 + n * 8 * (f.tall || 1) + Math.ceil(total / 3), false);
   const collars = inst(new THREE.SphereGeometry(1, 18, 6, 0, Math.PI * 2, 0, Math.PI / 2), concrete, n), heaps = inst(K.heap(R), dirt, n + 40);
+  const ears = inst(new THREE.BoxGeometry(1, 1, 1), zinc, f.posts.filter((p) => p.bend && !p.slight).length * 2 * (Math.ceil(S.height) + 2) * (f.tall || 1));      // the ears of the bent bands
   const held = inst(cyl, steel, 8), stakes = inst(new THREE.BoxGeometry(0.12, 1, 0.06), wood, f.sides.length * 2 + 2);
   // barbed wire: the arm on every post, three strands, and the barbs
   const nb = S.barb ? Math.ceil(total * 3) + 60 : 0, arms = S.barb && inst(new THREE.CylinderGeometry(0.6, 1, 1, 6), zinc, n), strands = S.barb && inst(cyl8, zinc, f.bays.length * 12 + 12, false);
@@ -82,12 +86,13 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
   const decal = (map, color, opacity, count, lift, order) => { const m = new THREE.InstancedMesh(flat, dress(new THREE.MeshLambertMaterial({ map, color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: lift })), Math.max(1, count)); m.count = 0; m.renderOrder = order; m.receiveShadow = true; m.frustumCulled = false; root.add(m); return m; };
   const lay = (m, x, z, sx, sz, rot, y = 0.02) => m.setMatrixAt(m.count++, M4.compose(A.set(x, y, z), Q.setFromAxisAngle(UP, rot), Sc.set(sx, 1, sz)));
   const paint = decal(K.splat(R, { spots: 46, hard: 0.9 }), '#ff5a1c', 0.95, n * 2, -2, ORDER.paint);
-  for (const p of f.posts) { if (p.terminal) { lay(paint, p.x, p.z, 1.9, 0.42, 0.78, 0.025); lay(paint, p.x, p.z, 1.9, 0.42, -0.78, 0.026); } else lay(paint, p.x, p.z, S.farm ? 0.45 : 0.75, S.farm ? 0.45 : 0.75, R.range(0, 6), 0.025); }
+  for (const p of f.posts) { if (p.terminal && !p.slight) { lay(paint, p.x, p.z, 1.9, 0.42, 0.78, 0.025); lay(paint, p.x, p.z, 1.9, 0.42, -0.78, 0.026); } else lay(paint, p.x, p.z, S.farm ? 0.45 : 0.75, S.farm ? 0.45 : 0.75, R.range(0, 6), 0.025); }
   const pink = new THREE.MeshBasicMaterial({ color: '#ff3d8b', side: THREE.DoubleSide }), strings = [], string = { visible: true };
     for (const sd of f.sides) { const P = [], I = []; let k = 0;
       const o = rt + 0.07, e = 2.2, a = [sd.ax - sd.nx * o - sd.ux * e, sd.az - sd.nz * o - sd.uz * e], b = [sd.bx - sd.nx * o + sd.ux * e, sd.bz - sd.nz * o + sd.uz * e];
       for (const q of [a, b]) { stakes.setMatrixAt(stakes.count++, M4.compose(A.set(q[0], 0.5, q[1]), Q.setFromAxisAngle(UP, Math.atan2(sd.ux, sd.uz)), Sc.set(1, 1.15, 1))); }
       for (const [dx, dy] of [[0, 0.011], [0.011, 0]]) { const x = sd.nx * dx, z = sd.nz * dx; P.push(a[0] - x, 0.8 - dy, a[1] - z, a[0] + x, 0.8 + dy, a[1] + z, b[0] - x, 0.8 - dy, b[1] - z, b[0] + x, 0.8 + dy, b[1] + z); I.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); k += 4; }
+      if (hasRise()) { const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 5), Q0 = P.splice(0); I.length = k = 0; for (let h = 0; h < Q0.length; h += 12) for (let i = 0; i < n; i++) { for (const t of [i / n, (i + 1) / n]) for (const c of [0, 3]) for (let j = 0; j < 3; j++) P.push(Q0[h + c + j] + (Q0[h + c + 6 + j] - Q0[h + c + j]) * t); I.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); k += 4; } }      // on a hill the string is pulled over the ground, in short pieces
       const g = new THREE.BufferGeometry(), m = new THREE.Mesh(g, pink); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); m.frustumCulled = false; root.add(m); strings.push(m);
     }
   // ── what the ground is telling you ──
@@ -136,7 +141,8 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
   // ── gate leaves ──
   // A drive gate is two leaves, one on each gate post. At the shop they are welded frames (an upright in the middle, a brace corner to corner) with the barbed wire carried across the top.
   const wireMat = S.barb ? std({ color: '#8d959b', metalness: 0.6, roughness: 0.5 }) : null;
-  const leaves = f.runs.filter((r) => r.gate && !r.leaf.pool && !r.leaf.wood && !r.leaf.temp && !r.leaf.farm).map((run) => {
+  const slider = f.slide === undefined ? null : makeSlideView({ root, fence: f, run: f.runs[f.slide], steel, zinc, meshMat, wire: wireMat });
+  const leaves = f.runs.filter((r) => r.gate && !r.leaf.slide && !r.leaf.pool && !r.leaf.wood && !r.leaf.temp && !r.leaf.farm).map((run) => {
     const two = !!run.leaf.double, full = run.len - rt * 2 - 0.22, W = two ? full / 2 - 0.07 : full, H = S.height - 0.35, g = new THREE.Group(), r = 0.066, welded = !!S.barb || S.height > 6.5;
     const leaf = (latched) => {
       const q = new THREE.Group(), bar = (x0, y0, x1, y1, rad = r, mat = steel) => { const m = new THREE.Mesh(cyl, mat); const a = new V3(x0, y0, 0), b = new V3(x1, y1, 0); C.subVectors(b, a); const L = C.length(); m.position.copy(a).add(b).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(UP, C.normalize()); m.scale.set(rad, L, rad); m.castShadow = true; q.add(m); return m; };
@@ -174,8 +180,8 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
       if (lying(p) && !S.panel && !S.wood && !S.temp && !S.farm) { const [e, g] = lyingAt(f, p, topH(f, p) + depthOf(f, p)); pipe(posts, i, va.set(e[0], r + 0.04, e[1]), vb.set(g[0], r + 0.04, g[1]), r); } else { M4.makeScale(0, 0, 0); posts.setMatrixAt(i, M4); }
       M4.makeScale(0, 0, 0); loops.setMatrixAt(i, M4); domes.setMatrixAt(i, M4); return; }
     const h = topH(f, p), a = postPoint(f, p, -0.4), b = postPoint(f, p, h); va.set(a[0], a[1] + drop, a[2]); vb.set(b[0], b[1] + drop, b[2]); pipe(posts, i, va, vb, r);
-    const q = Q.clone(), sd = f.sides[p.sd], yaw = new THREE.Quaternion().setFromAxisAngle(UP, Math.atan2(sd.ux, sd.uz));
-    if (p.cap && !p.terminal && !(p.tall > 1)) { loops.setMatrixAt(i, M4.compose(A.set(b[0], railH(f, p) - rr * 1.05 - rl * 0.35, b[2]), q.multiply(yaw), Sc.set(r, rl, r))); domes.setMatrixAt(i, M4.makeScale(0, 0, 0)); }
+    const q = Q.clone(), sd = f.sides[p.sd], yaw = new THREE.Quaternion().setFromAxisAngle(UP, p.half ?? Math.atan2(sd.ux, sd.uz));      // at a bend: half way between the two sides
+    if (p.cap && (!p.terminal || p.slight) && !(p.tall > 1)) { loops.setMatrixAt(i, M4.compose(A.set(b[0], railH(f, p) - rr * 1.05 - rl * 0.35, b[2]), q.multiply(yaw), Sc.set(r, rl, r))); domes.setMatrixAt(i, M4.makeScale(0, 0, 0)); }
     else if (p.cap) { domes.setMatrixAt(i, M4.compose(A.copy(vb), q, Sc.set(r, r, r))); loops.setMatrixAt(i, M4.makeScale(0, 0, 0)); }
     else { M4.makeScale(0, 0, 0); loops.setMatrixAt(i, M4); domes.setMatrixAt(i, M4); }
   };
@@ -209,8 +215,8 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
     if (f.strays.length !== strayN) { strayN = f.strays.length; heaps.instanceColor.needsUpdate = hD.needsUpdate = true; }
     for (const m of [posts, loops, domes, collars]) m.count = n; holes.count = heaps.count = n + Math.min(STRAY, f.strays.length); hA.needsUpdate = true; if (collars.instanceColor) collars.instanceColor.needsUpdate = true;
 
-    let ir = 0, is = 0, iw = 0, it = 0, ib = 0, iu = 0;
-    if (f.tall) for (const p of f.posts) if (p.brace === 1 && p.state === 'set') { const sd = f.sides[p.sd], a = postPoint(f, p, 7), s = faceOf(f); for (const [x, z] of [[-sd.nx * s, -sd.nz * s], [sd.ux, sd.uz]]) pipe(rails, ir++, va.set(...a), vb.set(p.x + x * 5.5, 0.05, p.z + z * 5.5), 0.07); }      // braced till the concrete has set (fence/tall.js)
+    let ir = 0, is = 0, iw = 0, it = 0, ib = 0, iu = 0, ie = 0;
+    if (f.tall || f.slide !== undefined) for (const p of f.posts) if (p.brace === 1 && p.state === 'set') { const sd = f.sides[p.sd], a = postPoint(f, p, 7), s = faceOf(f); for (const [x, z] of [[-sd.nx * s, -sd.nz * s], [sd.ux, sd.uz]]) pipe(rails, ir++, va.set(...a), vb.set(p.x + x * 5.5, 0.05, p.z + z * 5.5), 0.07); }      // braced till the concrete has set (fence/tall.js)
     held.count = cable.count = 0; roll.visible = false; puller.visible = false;
     for (const run of f.runs) {
       if (run.gate || !run.rail) continue;
@@ -219,7 +225,7 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
       // top rail
       const rv = T.rev, sA = (s) => (rv ? run.len - s : s), sU = rv ? -1 : 1;       // it may have gone in from the far end
       for (const st of T.sticks) {
-        if (!st.home) continue; const age = f.t - st.hit, shove = age < 0.12 ? (1 - age / 0.12) * 0.7 : 0, ring = age < 0.6 ? Math.sin(age * 60) * 0.05 * Math.exp(-age * 7) : 0, s0 = st.s0 + (st.s0 < 0.1 ? rt : 0), s1 = st.s1 - (st.over > 0 ? 0.9 : st.s1 > run.len - 0.1 ? rt : 0), k = Math.max(1, Math.round((s1 - s0) / SEG));
+        if (!st.home) continue; const age = f.t - st.hit, shove = age < 0.12 ? (1 - age / 0.12) * 0.7 : 0, ring = age < 0.6 ? Math.sin(age * 60) * 0.05 * Math.exp(-age * 7) : 0, s0 = st.s0 + (st.s0 < 0.1 && !(rv ? P1 : P0).slight ? rt : 0), s1 = st.s1 - (st.over > 0 ? 0.9 : st.s1 > run.len - 0.1 && !(rv ? P0 : P1).slight ? rt : 0), k = Math.max(1, Math.round((s1 - s0) / SEG));
         for (let i = 0; i < k; i++) { const a = V(railAt(f, run, sA(s0 + (s1 - s0) * i / k))), b = V(railAt(f, run, sA(s0 + (s1 - s0) * (i + 1) / k))); for (const q of [a, b]) { q.x += sd.ux * shove * sU; q.z += sd.uz * shove * sU; } a.y += ring * Math.sin(Math.PI * i / k); b.y += ring * Math.sin(Math.PI * (i + 1) / k); C.subVectors(b, a).normalize().multiplyScalar(0.02); pipe(rails, ir++, a.sub(C.clone()), b.add(C), rr); }
         if (st.over > 0) { const e = V(railAt(f, run, sA(run.len))), o = rt + rr * 1.2, u = [sd.ux * sU, sd.uz * sU]; pipe(rails, ir++, new V3(e.x - u[0] * 0.9 + sd.nx * o * 0.55, e.y, e.z - u[1] * 0.9 + sd.nz * o * 0.55), new V3(e.x + u[0] * st.over + sd.nx * o * 1.1, e.y - 0.02, e.z + u[1] * st.over + sd.nz * o * 1.1), rr); }      // too long: it lies beside the post until the saw has been through it
         if (st.s0 > 0.1) { const a = V(railAt(f, run, sA(st.s0 - 0.06))), b = V(railAt(f, run, sA(st.s0 + 0.06))); pipe(sleeves, is++, a, b, rr * 1.1); }
@@ -227,8 +233,10 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
       // rail ends and bands on the terminals
       [P0, P1].forEach((p, e) => {
         if (!p.cap) return; const sg = e ? -1 : 1, has = (rv ? !e : e) ? T.to >= run.len - 0.1 : T.to > 0; if (!has) return;
+        if (p.slight) { if (p.sd === sd0.i) { const h = S.height * 0.55, u = postPoint(f, p, h - 0.05), w = postPoint(f, p, h + 0.05); pipe(bands, ib++, va.set(...u), vb.set(...w), rl * 1.14); } return; }      // a slight bend: the rail runs through the loop cap, and one band holds the mesh there
         const rp = odOf(f, p) / 2, a = run.tiers > 1 ? railAt(f, run, e ? run.len : 0) : postPoint(f, p, railH(f, p)), b = railAt(f, run, e ? run.len - 0.42 : 0.42); pipe(bands, ib++, va.set(a[0] + sd.ux * sg * rp * 0.9, a[1], a[2] + sd.uz * sg * rp * 0.9), vb.set(...b), rr * 1.28);
-        const band = (h, tall) => { const u = postPoint(f, p, h - tall / 2), w = postPoint(f, p, h + tall / 2); pipe(bands, ib++, va.set(...u), vb.set(...w), rp * 1.1); };
+        const bent = !!p.bend, up = bent ? (e ? -0.5 : 0.5) * BEND.band * 2 : 0; if (bent) { const o = rp + BEND.cup, x = a[0] + sd.ux * sg * o, z = a[2] + sd.uz * sg * o; pipe(bands, ib++, va.set(x, a[1] - 0.15, z), vb.set(x, a[1] + 0.15, z), rr * 0.75); }      // not square: the cup swivels on a pin, and the bands of the two sides sit one over the other, their ears bent to the angle
+        const band = (h, tall) => { h += up; if (bent) { const m = postPoint(f, p, h), o = rp * 1.1 + 0.1; ears.setMatrixAt(ie++, M4.compose(A.set(m[0] + sd.ux * sg * o - sd.nx * rp * 0.75, m[1], m[2] + sd.uz * sg * o - sd.nz * rp * 0.75), Q.setFromAxisAngle(UP, Math.atan2(-sd.uz, sd.ux)), Sc.set(0.26, tall * 1.1, 0.035))); } const u = postPoint(f, p, h - tall / 2), w = postPoint(f, p, h + tall / 2); pipe(bands, ib++, va.set(...u), vb.set(...w), rp * 1.1); };
         band(railH(f, p, run.up), 0.1); if (M.state !== 'none' && (e === (M.from ? 1 : 0) || M.state === 'snap' || M.state === 'tight')) for (let h = 1; h < S.height - 0.4; h += 1) band(Y0 + h, 0.075);
       });
       // bottom tension wire
@@ -252,7 +260,7 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
           ties.setMatrixAt(it++, M4.compose(A.set(a[0] - sd.nx * 0.03, a[1] - 0.015, a[2] - sd.nz * 0.03), Q.setFromAxisAngle(UP, yaw + (1 - q) * 0.9), Sc.set(r * 1.15, r, 1 * 0.1)));
         });
       });
-      for (const id of run.posts) { const p = f.posts[id]; const nt = run.up ? p.tu?.[run.up - 1] : p.ties, big = p.tall > 1 ? odOf(f, p) / 2 : rl; if (p.terminal || !nt) continue; for (let i = 1; i <= nt; i++) { const a = postPoint(f, p, Y0 + S.height * (1 - i / 5.4)); ties.setMatrixAt(it++, M4.compose(A.set(a[0] - sd.nx * 0.02, a[1], a[2] - sd.nz * 0.02), Q.setFromAxisAngle(C.set(1, 0, 0), Math.PI / 2), Sc.set(big * 1.25, big * 1.25, 0.1))); } }
+      for (const id of run.posts) { const p = f.posts[id]; const nt = run.up ? p.tu?.[run.up - 1] : p.ties, big = p.tall > 1 ? odOf(f, p) / 2 : rl; if ((p.terminal && !p.slight) || !nt) continue; for (let i = 1; i <= nt; i++) { const a = postPoint(f, p, Y0 + S.height * (1 - i / 5.4)); ties.setMatrixAt(it++, M4.compose(A.set(a[0] - sd.nx * 0.02, a[1], a[2] - sd.nz * 0.02), Q.setFromAxisAngle(C.set(1, 0, 0), Math.PI / 2), Sc.set(big * 1.25, big * 1.25, 0.1))); } }
       // hog rings round the bottom wire (fence/passes/rings.js), in the order they went on
       if (run.ringQ?.length) {
         let i = 0; const J = run.bays.map((_, j) => j), yaw = Math.atan2(sd.ux, sd.uz); if (run.ringRev) J.reverse();
@@ -261,7 +269,7 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
       // tension bars at the ends of the mesh, the roll, the come-along
       if (M.state !== 'none') {
         const end = meshEnd(run), edge = (g) => { const a = meshPoint(f, run, g, 0.01, [0, 0, 0]), b = meshPoint(f, run, g, 0.99, [0, 0, 0]); pipe(bars, iu, va.set(...a), vb.set(...b), 1); Q.setFromUnitVectors(UP, C.subVectors(vb, va).normalize()).multiply(new THREE.Quaternion().setFromAxisAngle(UP, Math.atan2(-sd.uz, sd.ux))); bars.setMatrixAt(iu++, M4.compose(A.addVectors(va, vb).multiplyScalar(0.5), Q, Sc.set(1, va.distanceTo(vb), 1))); };
-        edge(0.12 / Math.max(1, end)); if (M.state !== 'rolling') edge(1 - 0.08 / end);
+        const done = M.state === 'tight'; if (!(done && (M.from ? P1 : P0).slight)) edge(0.12 / Math.max(1, end)); if (M.state !== 'rolling' && !(done && (M.from ? P0 : P1).slight)) edge(1 - 0.08 / end);      // at a slight bend no bar stays in: tied round the post like at any line post
         if (M.state === 'rolling') {
           const r = Math.sqrt(0.16 ** 2 + (run.len - M.rolled) * 0.0085), m = Math.max(0, M.rolled), s = M.from ? run.len - m : m, [x, z] = runPoint(f, run, s), o = r + 0.18 + (run.tiers > 1 ? odOf(f, P0) / 2 : 0) + Math.max(0, -(M.rollD || 0)) - Math.max(0, M.rollD || 0) * 0.0, sg = M.from ? -1 : 1;
           roll.visible = true; roll.position.set(x - sd.nx * o + sd.ux * sg * r * 0.4, Y0 + S.height / 2 + 0.06, z - sd.nz * o + sd.uz * sg * r * 0.4); roll.scale.set(r, S.height, r); roll.rotation.set((M.rollD || 0) * 0.05 * sd.ux, -M.rolled / Math.max(0.25, r) * 0.9, (M.rollD || 0) * 0.05);
@@ -281,13 +289,13 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
         }
       }
     }
-    if (S.barb) drawBarb(mine?.kind === 'barb' ? mine : others?.all?.find((o) => o.pass.lane)?.pass || null); rails.count = ir; sleeves.count = is; wires.count = iw; ties.count = it; bands.count = ib; bars.count = iu;
-    flush(posts, loops, domes, holes, heaps, collars, rails, sleeves, wires, ties, bands, bars, held, cable);
+    if (S.barb) drawBarb(mine?.kind === 'barb' ? mine : others?.all?.find((o) => o.pass.lane)?.pass || null); rails.count = ir; sleeves.count = is; wires.count = iw; ties.count = it; bands.count = ib; bars.count = iu; ears.count = ie;
+    flush(ears, posts, loops, domes, holes, heaps, collars, rails, sleeves, wires, ties, bands, bars, held, cable);
     const hold = !worn && !!f.old && f.old.posts.some((p) => p.state !== 'out'); string.visible = !worn && (f.posts.some((p) => p.state !== 'set') || (!S.farm && f.bays.some((b) => !b.gate && !b.rail))); strings.forEach((m, i) => { m.visible = string.visible && !(f.sides[i].down > 0) && (!hold || sideClear(f.old, i)); }); stakes.visible = string.visible && !hold; paint.visible = !worn;      // the paint is there from the start: you dig wherever the old fence is out of the way. hold: a side's string waits until its old posts are out
     for (const o of sheets) drawSheet(o); for (const o of leaves) drawLeaf(o, others?.all?.find((o) => o.pass.run === o.run)?.player || player);
-    panels?.update(player, others, mine);
+    panels?.update(player, others, mine); slider?.update({ pass: [mine, ...(others?.all || []).map((o) => o.pass)].find((P) => P?.kind === 'sroll' || P?.kind === 'scatch') });
   }
   /** The light changed: let the steel reflect the new sky. day 0..1 */
   function relight(r, day = 0) { const w = day ** 1.4, m = (a, b) => '#' + new THREE.Color(a).lerp(new THREE.Color(b), w).getHexString(), old = steel.envMap, e = K.steelSky(r, { top: m('#7fa6cf', '#5f6f9a'), hor: m('#f3ead6', '#ffb878'), low: m('#5c6645', '#4f4a35'), sunDir: K.SUN.uSunDir.value, sun: 1 }); root.traverse((o) => { if (o.material?.envMap) o.material.envMap = e; }); old?.dispose(); }
-  return { root, update, relight, /** The ground was dealt again: draw it again. */ soilView, steel, zinc, envMap, /** Where the come-along's handle is, for a hand. null when nobody pulls. */ grip: (v) => (come.on && puller.visible ? (puller.updateMatrixWorld(), v.copy(come.grip).applyMatrix4(come.handle.matrixWorld)) : null), strung: (i) => !!strings[i]?.visible, dispose() { offKit(); offRust(); panels?.dispose?.(); scene.remove(root); root.traverse((o) => { o.geometry?.dispose?.(); }); } };
+  return { root, update, relight, /** The ground was dealt again: draw it again. */ soilView, steel, zinc, envMap, /** Where the come-along's handle is, for a hand. null when nobody pulls. */ grip: (v) => (come.on && puller.visible ? (puller.updateMatrixWorld(), v.copy(come.grip).applyMatrix4(come.handle.matrixWorld)) : null), strung: (i) => !!strings[i]?.visible, dispose() { offKit(); offRust(); panels?.dispose?.(); slider?.dispose(); scene.remove(root); root.traverse((o) => { o.geometry?.dispose?.(); }); } };
 }

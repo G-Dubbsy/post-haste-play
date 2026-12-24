@@ -14,9 +14,11 @@ import { diff, merge, makeClock } from './tree.js';
 import { makeFenceSync } from './fencesync.js';
 import { makeTearSync } from './tearsync.js';
 import { makeWork } from './work.js';
+import { asks } from './asks.js';
 import { makeBody, makeGuide, sayBody, sayPipe, hearPipe, sayMachine, hearMachine } from './puppet.js';
 import { makeTeller, makeMirror, trackFor, rename, namesFor, PLAYERS } from './wire.js';
 import { awardsFor, resultsCard } from './awards.js';
+import { lift } from '../shared/rise.js';
 
 const { hypot, sin, cos, round } = Math, same = (a, b) => !!a && a.length === b.length && a.every((v, i) => v === b[i]);
 // what the other one should see and hear. One of each a packet is plenty for the streaming ones.
@@ -45,7 +47,7 @@ export function makeDuo(role) {
   /** The one he works with: the only other one, or with more of you whoever helps him, whoever he helps, else the nearest. duo/work.js sees this one as pal and the rest as a list. */
   let mate = one; const partner = new Proxy({}, { get: (_, k) => (k === 'hp' ? (mate.pal.hw === undefined || mate.pal.hw === no ? mate.pal.hp : 0) : mate.pal[k]), set: (_, k, v) => { mate.pal[k] = v; return true; } });
   function pair() {
-    const L = here(); if (L.length < 2) { mate = L[0] || one; return; } if (P.build.help && mate.pal.on) return; const s = P.me.state, d = (S) => hypot(S.pal.x - s.x, S.pal.z - s.z) - (S === mate ? 8 : 0) - (S.pal.hp && S.pal.hw === no ? 1e6 : 0); mate = L.reduce((a, b) => (d(b) < d(a) ? b : a));
+    const L = here(); if (L.length < 2) { mate = L[0] || one; return; } if (P.build.help && mate.pal.on) return; const s = P.me.state, idle = !P.build.pass && !P.me.on, d = (S) => hypot(S.pal.x - s.x, S.pal.z - s.z) - (S === mate ? 8 : 0) - (idle && asks(S.pal) && hypot(S.pal.x - s.x, S.pal.z - s.z) < 40 ? 60 : 0) - (S.pal.hp && S.pal.hw === no ? 1e6 : 0); mate = L.reduce((a, b) => (d(b) < d(a) ? b : a));
   }
   const D = { /** Who of them has come in, for the card before the start. */ get hereWords() { const L = linked.filter((S) => S.link.open), a = L.filter((S) => S.ready).map((S) => S.pal.name), b = (L.length ? L : [one]).filter((S) => !S.ready).map((S) => S.pal.name), is = (q) => `${q.length > 1 ? `${q.slice(0, -1).join(', ')} and ${q.at(-1)} are` : `${q[0]} is`}`; return [a.length ? `${is(a)} here and ready.` : '', b.length ? `${is(b)} still loading. You can start now, they will drop in.` : ''].filter(Boolean).join(' '); }, ask: (w, v) => send({ t: 'do', w, v }), boss, guest: !boss, pal, link, no, get now() { return now; }, get playing() { return playing; }, get mateReady() { return linked.some((S) => S.ready); }, get delay() { return clock.delay; }, onGo: null, /** Career: what play/careerplay.js gives and takes (null in Quick Build), and what to do when the host took a call. */ career: null, onCall: null, onDay: null, had: false, get ended() { return ended; }, /** Dollars the friends have earned on this Project. */ get earned() { return D.works.reduce((a, o) => a + (o.d || 0), 0); }, /** What every friend did here so far, also one who has left. */ get works() { return seats.map((S) => S.me() || S.last).filter(Boolean); }, get lastMe() { return one.last; }, /** Somebody by the letter he has on the line, his own body too. */ stateOf: (id) => (id === me0 ? P.me.state : seats.find((S) => S.id === id && S.pal.on)?.body?.state) || null, nameOf: (id) => seats.find((S) => S.id === id)?.pal.name || 'Your friend', id: me0, colour: (n) => (here().length > 1 ? COLOURS[n] : COLOURS[1]) || COLOURS[1], get name() { return up.name || 'You'; }, next: (at, seed, from) => up.next(at, seed, from), look: LOOKS[no] };
 
@@ -231,7 +233,7 @@ export function makeDuo(role) {
     for (const S of seats) if (S.body) nameTag(S, cam);
   };
   function nameTag(S, cam) {
-    const { pal, body } = S, tag = S.tag || tagOf(S), s = body.person.obj, show = playing && pal.on && !P.build.done; const col = here().length > 1 ? COLOURS[S.n] : ''; if (S.col !== col) { S.col = col; tag.style.borderBottom = col && `4px solid ${col}`; } tag.classList.toggle('off', !show); if (!show) return; const v = (D.v ||= cam.position.clone()).set(s.position.x, s.position.y + (body.machine ? 7 : 7.1), s.position.z).applyMatrix4(cam.matrixWorldInverse); if (v.z > -1) { tag.classList.add('off'); return; }
+    const { pal, body } = S, tag = S.tag || tagOf(S), s = body.person.obj, show = playing && pal.on && !P.build.done; const col = here().length > 1 ? COLOURS[S.n] : ''; if (S.col !== col) { S.col = col; tag.style.borderBottom = col && `4px solid ${col}`; } tag.classList.toggle('off', !show); if (!show) return; const v = lift((D.v ||= cam.position.clone()).set(s.position.x, s.position.y + (body.machine ? 7 : 7.1), s.position.z)).applyMatrix4(cam.matrixWorldInverse); if (v.z > -1) { tag.classList.add('off'); return; }
     const f = 1 / Math.tan(cam.fov * Math.PI / 360), x = v.x * f / cam.aspect / -v.z, y = v.y * f / -v.z; if (Math.abs(x) > 1 || Math.abs(y) > 1) { tag.classList.add('off'); return; } if (tag.textContent !== pal.name) tag.textContent = pal.name; tag.style.transform = `translate(${((x + 1) / 2 * innerWidth).toFixed(1)}px,${((1 - y) / 2 * innerHeight).toFixed(1)}px) translate(-50%,-100%)`;
   }
 

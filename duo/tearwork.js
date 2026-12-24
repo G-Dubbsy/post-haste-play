@@ -2,7 +2,7 @@
 // Each task carries its own answers (q.tear): done, ready, spot, moved, make. One snips while the other rolls up behind;
 // one rocks or chains the posts while the other takes the rails down on the next side; both load the scrap, and a post
 // with its concrete goes at a walk when the friend is on the other end (within reach of you).
-//   tearTasks(fence, tasks, { pal, st })   adds them, before the new fence's own
+//   tearTasks(fence, tasks, { pal, others, st })   adds them, before the new fence's own
 import { tiesOn, makeSnip, makeRoll, makeUnrail } from '../fence/passes/strip.js';
 import { makePull } from '../fence/passes/pull.js';
 import { makeScrap } from '../fence/passes/scrap.js';
@@ -10,9 +10,9 @@ import { sideClear } from '../fence/old.js';
 
 const { hypot } = Math;
 
-export function tearTasks(fence, tasks, { pal, st }) {
+export function tearTasks(fence, tasks, { pal, others = () => [], st }) {
   const O = fence.old; if (!O) return;
-  const work = (q) => pal.on && pal.c === q && !!pal.w, posts = (sd) => sd.posts.map((i) => O.posts[i]), mid = (sd, r) => { const s = r.s0 + r.len / 2; return [sd.ax + sd.ux * s, sd.az + sd.uz * s]; };
+  const work = (q) => [pal, ...others()].some((m) => m.on && m.c === q && !!m.w), posts = (sd) => sd.posts.map((i) => O.posts[i]), mid = (sd, r) => { const s = r.s0 + r.len / 2; return [sd.ax + sd.ux * s, sd.az + sd.uz * s]; };
   const lying = () => O.scrap.filter((p) => p.st === 'lie' || p.st === 'fall');
   const add = (kind, sd, run, tear) => tasks.push({ id: `${kind}${run ? run.id : sd.i}`, kind, side: sd, run, n: tasks.length, tear });
   for (const sd of O.sides) {
@@ -33,6 +33,6 @@ export function tearTasks(fence, tasks, { pal, st }) {
     spot: () => { let b = null, bd = 1e9; for (const p of lying()) { const d = hypot(p.x - st.x, p.z - st.z); if (d < bd) { bd = d; b = p; } } return b ? [b.x, b.z] : [sd0.ax, sd0.az]; },
     moved: () => O.scrap.filter((p) => p.st === 'on' || p.st === 'held').length,
     // carrying a post with its concrete: the friend near you, not busy on something else, has the other end
-    make: (ctx) => makeScrap(Object.assign(Object.create(ctx), { help: () => pal.on && (!pal.w || pal.c?.startsWith('scrap')) && hypot(pal.x - st.x, pal.z - st.z) < 5.5 }), O, -1),
+    make: (ctx) => makeScrap(Object.assign(Object.create(ctx), { help: () => [pal, ...others()].some((m) => m.on && (!m.w || m.c?.startsWith('scrap')) && hypot(m.x - st.x, m.z - st.z) < 5.5) }), O, -1),
   } });
 }

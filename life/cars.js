@@ -263,7 +263,9 @@ export function makeCars(T, seed, { emit = () => {}, hidden = null } = {}) {
     },
     through, box, get t() { return t; },
     /** Somebody parks at the curb and stays (play/rivaltown.js): the middle of the car and which way it points. Set gone to take it away. */
-    park({ kind, x, z, h, col }) { const c = add(kind, { mode: 'parked', until: Infinity, col, h }), d = c.L / 2 - c.K.fo; c.fx = x - Math.sin(h) * d; c.fz = z - Math.cos(h) * d; c.rx = c.fx + Math.sin(h) * c.K.wb; c.rz = c.fz + Math.cos(h) * c.K.wb; settle(c); return c; },
+    park({ kind, x, z, h, col }) { const c = add(kind, { mode: 'parked', until: Infinity, col, h }); return A.put(c, x, z, h); },
+    /** The same car somewhere else: play/rayman.js drives his own. */
+    put(c, x, z, h) { const d = c.L / 2 - c.K.fo; c.h = h; c.fx = x - Math.sin(h) * d; c.fz = z - Math.cos(h) * d; c.rx = c.fx + Math.sin(h) * c.K.wb; c.rz = c.fz + Math.cos(h) * c.K.wb; settle(c); return c; },
     /** Parked car number i (as in street.cars) has been shoved: traffic has to know. */
     moved(i, x, z, rot) { const o = still[i]; if (!o) return; o.x = x; o.z = z; o.rot = rot; for (const Q of roads) Q.own = Q.sig = null; },
   };

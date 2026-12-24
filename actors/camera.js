@@ -13,6 +13,7 @@
 //   see: SEE from view/leaves.js. While you are in a machine the leaves between it and the camera go thin.
 import * as THREE from 'three';
 import { makeMachineView, VIEW } from './machineview.js';
+import { riseAt, hasRise } from '../shared/rise.js';
 
 const { sin, cos, abs, min, max, hypot, PI, exp, sqrt } = Math;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => Math.atan2(sin(a), cos(a)), ease = (dt, k) => 1 - exp(-dt * k);
@@ -37,7 +38,8 @@ export function makeCamera(cam, { world = null, yaw = 0, crowns = [], poles = []
   const room = (yaw, d, hgt, x, z, skip) => { if (!world) return 1; const pt = -Math.atan2(hgt - 3.2, d), c = cos(pt); const g = high(x, z); return world.ray(x, g + 3.4, z, x + sin(yaw) * c * d, g + 3.4 - sin(pt) * d, z + cos(yaw) * c * d, 0.55, skip); };
   const last = {}, hs = { on: false, x: 0, y: 3.4, z: 0, d: 12, h: 7 };          // the shot a pass asks for, eased: one shot to the next is a glide too
   /** How far a point in the leaves has to drop to be under them. */
-  const high = (x, z) => (world?.hill ? world.hill(x, z) : 0);      // the ground under a spot: 0 in town, more on a hill
+  if (hasRise()) crowns = crowns.map((c) => ({ ...c, y: c.y + riseAt(c.x, c.z), g: (c.g || 0) + riseAt(c.x, c.z) }));
+  const high = (x, z) => (world?.hill ? world.hill(x, z) : 0) + riseAt(x, z);      // the ground under a spot: 0 in town, more on a hill
   function leaves(x, y, z) { let low = 0; for (const c of crowns) { const dx = x - c.x, dz = z - c.z, d2 = (dx * dx + dz * dz) / (c.r * c.r); if (d2 < 1 && y < c.y + c.h) low = max(low, y - max(3.2 + (c.g || 0), c.y - c.h * sqrt(1 - d2) - 1)); } return low; }
   api.leaves = leaves;
 
@@ -61,7 +63,7 @@ export function makeCamera(cam, { world = null, yaw = 0, crowns = [], poles = []
     if (M) {                                                                   // on a machine: its working end in sight, or the way ahead (actors/machineview.js)
       const m = M.state, sx = O.x - (m.x ?? O.x), sz = O.z - (m.z ?? O.z), e = M.tip?.() || (M.forks ? M.forks.tip() : { x: M.bit.x, y: 1, z: M.bit.z }), J = api.task?.() || {}; if (mOn !== M) { mOn = M; mv.enter(); }
       const s = mv.update(dt, { kind: M.view || M.kind, x: O.x, z: O.z, face: head0 + (m.swing || 0), v, tip: { x: e.x + sx, y: e.y, z: e.z + sz }, work: J.work ?? null, busy: !!J.busy }, { x: turn.hand === false ? 0 : turn.x, y: turn.hand === false ? 0 : turn.y }, api.yaw,
-        world && ((a, b, d, x, y, z) => { const c = cos(b); return world.ray(x, y, z, x + sin(a) * c * d, y - sin(b) * d, z + cos(a) * c * d, 0.55, M.solid); }));
+        world && ((a, b, d, x, y, z) => { const c = cos(b); y += riseAt(x, z); return world.ray(x, y, z, x + sin(a) * c * d, y - sin(b) * d, z + cos(a) * c * d, 0.55, M.solid); }));
       api.yaw = wrap(api.yaw + wrap(s.yaw - api.yaw) * (first ? 1 : ease(dt, 5))); ms.x = s.x - O.x; ms.y = s.y; ms.z = s.z - O.z; ms.dist = s.dist; ms.pitch = s.pitch; ms.low = s.low;
     } else if (H) {                                                                   // a pass is framing it: the mouse leans the view and it springs back
       const p = st.path, line = H.line ?? (p ? Math.atan2(-(p.bx - p.ax), -(p.bz - p.az)) : head); offYaw = clamp(offYaw - turn.x, -2.6, 2.6); offPitch = clamp(offPitch + turn.y, -0.7, 0.5); if (idle > 3) { offYaw *= 1 - ease(dt, 1.1); offPitch *= 1 - ease(dt, 1.1); }      // where you turned it, it stays for a while
@@ -96,7 +98,7 @@ export function makeCamera(cam, { world = null, yaw = 0, crowns = [], poles = []
     // on foot and in the machines it ducks under the leaves (low > 0); raised, it goes over them (low < 0) and tips down to keep looking at the truck
     const low = lerp(leaves(eye.x, eye.y, eye.z), haulW > 0.001 ? eye.y - over(eye.x, eye.y, eye.z) : 0, haulW) * (on?.kind === 'lift' ? 1 - clamp((lift - 3) / 5, 0, 1) : 1);
     duck = first ? low : lerp(duck, low, ease(dt, low < 0 || duck < 0 ? low < duck ? 8 : 1.5 : low > duck ? 9 : 2.5)); eye.y -= duck; look.y -= max(0, duck) * 0.35; if (H && H.look) look.set(px, py, pz); if (mW > 0.002) look.lerp(focus.set(px, py - ms.low, pz), mW);
-    const T = api.tip && !on && !H ? api.tip() : null; let nd = 0; if (T) { const sq = clamp((dist * 0.75 - reach) / (dist * 0.35), 0, 1), down = Math.atan2(eye.y - T[1], max(0.5, hypot(T[0] - eye.x, T[2] - eye.z))), have = Math.atan2(eye.y - look.y, hypot(look.x - eye.x, look.z - eye.z)); nd = max(0, down - now.fov * PI / 180 * 0.2 - have) * sq; }
+    const T = api.tip && !on && !H ? api.tip() : null; let nd = 0; if (T) { const sq = clamp((dist * 0.75 - reach) / (dist * 0.35), 0, 1), down = Math.atan2(eye.y - T[1] - riseAt(T[0], T[2]), max(0.5, hypot(T[0] - eye.x, T[2] - eye.z))), have = Math.atan2(eye.y - look.y, hypot(look.x - eye.x, look.z - eye.z)); nd = max(0, down - now.fov * PI / 180 * 0.2 - have) * sq; }
     nod = first ? nd : lerp(nod, nd, ease(dt, 7)); if (nod > 0.002) { const have = Math.atan2(eye.y - look.y, hypot(look.x - eye.x, look.z - eye.z)); look.y = eye.y - Math.tan(min(1.3, have + nod)) * hypot(look.x - eye.x, look.z - eye.z); }
     // ── The leaves in front of what you drive go thin, and come back when you climb out ──
     if (see) { const a = see.uSeeAt.value, b = see.uSeeTail.value, k = first ? +!!on : clamp(a.w + (on ? dt : -dt) * 1.6, 0, 1); if (on) { const back = SEE_BACK * haulW; a.set(O.x, 4.5 + p.y, O.z, k); b.set(O.x + sin(head0) * back, 4.5 + high(O.x + sin(head0) * back, O.z + cos(head0) * back), O.z + cos(head0) * back, on.kind === 'truck' ? 9 : 7); } else a.w = k; }

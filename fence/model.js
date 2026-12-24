@@ -12,6 +12,7 @@
 
 import { woodSpec } from './wood.js';
 import { farmSpec, farmCuts, farmBraces } from './farm.js';
+import { bendsOf, inwards } from './bend.js';
 
 export const SPEC = {
   height: 5, colour: 'galv', weight: 'light', wire: 0.075, bay: 10, hole: { line: 0.42, term: 0.5 }, depth: { line: 3, term: 3.5 },
@@ -41,10 +42,14 @@ export function specFor({ height = 5, colour = 'galv', weight = 'light', barb = 
  * Guesses, for him to check. od: the pipe, across. hole: from the middle to the edge. depth: how deep. mix: how many ordinary post holes of concrete it takes. slow: how much slower it digs.
  */
 export const TALL = { 2: { od: 4.5 / 12, hole: 0.75, depth: 5, mix: 4, slow: 2.4 }, 3: { od: 6.625 / 12, hole: 1, depth: 6, mix: 8, slow: 3.6 } };
+/** The posts a cantilever slide gate hangs on (fence/slide.js): the two with the rollers, and the one it shuts against. Guesses too, the same measures. */
+export const GATEPOST = { roller: { od: 6.625 / 12, hole: 1, depth: 5, mix: 6, slow: 3 }, catch: { od: 4.5 / 12, hole: 0.75, depth: 5, mix: 4, slow: 2.4 } };
 /** Is this one of the big posts, that no man digs a hole for by hand or stands up alone? */
-export const isTall = (p) => p?.tall > 1;
-const big = (p) => (p?.tall > 1 ? TALL[Math.min(3, p.tall)] : null);
-export const odOf = (f, p) => big(p)?.od ?? (p.terminal ? f.spec.od.term : f.spec.od.line), holeOf = (f, p) => big(p)?.hole ?? (p.terminal ? f.spec.hole.term : f.spec.hole.line), depthOf = (f, p) => big(p)?.depth ?? f.spec.depth[p?.terminal ? 'term' : 'line'], mixOf = (p) => big(p)?.mix ?? 1, slowOf = (p) => big(p)?.slow ?? 1;
+export const isTall = (p) => p?.tall > 1 || !!p?.big;
+const big = (p) => (p?.big ? GATEPOST[p.big] : p?.tall > 1 ? TALL[Math.min(3, p.tall)] : null);
+/** Does an end post stand there, or a line post? At a slight bend (fence/bend.js) the stretches meet on a line post. */
+const term = (p) => !!p?.terminal && !p.slight;
+export const odOf = (f, p) => big(p)?.od ?? (term(p) ? f.spec.od.term : f.spec.od.line), holeOf = (f, p) => big(p)?.hole ?? (term(p) ? f.spec.hole.term : f.spec.hole.line), depthOf = (f, p) => big(p)?.depth ?? f.spec.depth[term(p) ? 'term' : 'line'], mixOf = (p) => big(p)?.mix ?? 1, slowOf = (p) => big(p)?.slow ?? 1;
 /** Where a stretch starts and ends, feet over the grass. */
 export const lowOf = (f, run) => (run?.up || 0) * f.spec.height, highOf = (f, run) => ((run?.up || 0) + 1) * f.spec.height;
 /** The way the mesh faces: on most fences the outside (-1), on a backstop the field (spec.meshIn: 1), so a ball never pushes it off its rails. */
@@ -78,12 +83,15 @@ export function makeFence({ points, closed = false, gates = [], spec = {}, groun
     const i = sides.length;
     let nx = -uz, nz = ux;                                           // toward the inside
     if ((mid[0] - (ax + bx) / 2) * nx + (mid[1] - (az + bz) / 2) * nz < 0) { nx = -nx; nz = -nz; }
+    { const w = inwards(points, mid, ax, az, bx, bz, nx, nz); if (w === false) { nx = -nx; nz = -nz; } }      // the line steps in and out: what the outline itself says
     const side = { i, seg: k, ax, az, bx, bz, ux, uz, nx, nz, len, posts: [], bays: [], runs: [] };
     const A = prev || post(ax, az, closed ? 'corner' : 'end'); first ||= A;
     const stops = [{ s: 0, p: A }];
     for (const g of gates.filter((g) => g.side === k).sort((a, b) => a.at - b.at)) {      // a gate's side is the line between points k and k + 1
       const s0 = g.at - g.width / 2, s1 = g.at + g.width / 2;
+      if (g.slide < 0) stops.push({ s: s0 - g.tail, kind: 'roller' });      // a slide gate: the rear roller post stands in the line, a tail's length from the opening
       stops.push({ s: s0, kind: 'gate' }, { s: s1, kind: 'gate', gate: g });
+      if (g.slide > 0) stops.push({ s: s1 + g.tail, kind: 'roller' });
     }
     const last = k === count - 1, tall = (S.tall || []).filter((t) => t.side === k), tiersAt = (s) => tall.reduce((a, t) => (s > t.from && s < t.to ? Math.max(a, t.tiers) : a), 1);
     stops.push({ s: len, p: last && closed ? first : null, kind: last && !closed ? 'end' : 'corner' });
@@ -99,7 +107,7 @@ export function makeFence({ points, closed = false, gates = [], spec = {}, groun
         const b = { i: bays.length, a: run.posts[j - 1], b: p.id, run: run.id, gate, len: cut(j) - cut(j - 1), rail: 0, sag: 0, mesh: 0, tension: 0, ties: [], q: 0 };
         bays.push(b); run.bays.push(b.i); side.bays.push(b.i); run.posts.push(p.id); run.at.push(cut(j)); side.posts.push(p.id);
       }
-      if (gate) { run.leaf = { state: 'none', lift: 0, drop: 0, swing: 0, q: 0, width: v.gate.width, double: v.gate.width > 7 }; if (S.panel) run.leaf.pool = true; if (S.wood) run.leaf.wood = true; if (S.temp) Object.assign(run.leaf, { temp: true, double: false, tg: 0 }); if (S.farm) Object.assign(run.leaf, { farm: true, double: false }); }
+      if (gate) { run.leaf = { state: 'none', lift: 0, drop: 0, swing: 0, q: 0, width: v.gate.width, double: v.gate.width > 7 }; if (S.panel) run.leaf.pool = true; if (S.wood) run.leaf.wood = true; if (S.temp) Object.assign(run.leaf, { temp: true, double: false, tg: 0 }); if (S.farm) Object.assign(run.leaf, { farm: true, double: false }); if (v.gate.slide) run.leaf.slide = v.gate.slide; }
       else if (S.wood) { run.panel = { fin: false }; run.wood = { st: false, bd: false }; for (const id of run.bays) Object.assign(bays[id], { pan: 0, ws: [], wb: [] }); }      // wood: fence/wood.js. run.panel makes it a wall bay by bay (fence/route.js) once boards are on
       else if (S.temp) { run.temp = true; run.panel = { fin: false, any: false }; for (const id of run.bays) Object.assign(bays[id], { pan: 0, fell: 0, fdir: 0, sq: 0 }); }      // temp: a rented panel in every bay, on bases (fence/temp.js)
       else if (S.farm) { run.farm = true; run.mesh = { state: 'none', from: 0, rolled: 0, slack: 1.5, drift: [], T: 0, front: 0, snapT: 0, q: 0, up: 0, tied: 0, off: 0, over: 0 }; }      // page wire: the same record as mesh, no rail
@@ -115,6 +123,7 @@ export function makeFence({ points, closed = false, gates = [], spec = {}, groun
     prev = posts[side.posts[side.posts.length - 1]];
     sides.push(side);
   }
+  bendsOf(posts, sides, S);      // corners that are not square: fence/bend.js
   // the heights over the first: the same posts, a stretch of their own
   for (const r of runs.filter((o) => o.tiers > 1)) {
     for (const i of r.posts) posts[i].tall = Math.max(posts[i].tall || 0, r.tiers);
@@ -124,8 +133,13 @@ export function makeFence({ points, closed = false, gates = [], spec = {}, groun
     }
   }
   // strays: holes nobody asked for. under(x, z): the ground there. hard: 0 Calm, about a half Some, 1 Full.
+  const slid = runs.find((r) => r.leaf?.slide); if (slid) {      // its three posts are big ones, dug and set whatever the rest of the posts are
+    const d = slid.leaf.slide, rear = posts.find((p) => p.kind === 'roller' && sides[slid.side].posts.includes(p.id)), front = posts[slid.posts[d > 0 ? 1 : 0]], back = posts[slid.posts[d > 0 ? 0 : 1]]; slid.leaf.tail = rear.id;
+    for (const [p, big] of [[front, 'roller'], [rear, 'roller'], [back, 'catch']]) Object.assign(p, { big, driven: false, plate: false, state: 'mark' });
+  }
   const F = { spec: S, posts, bays, runs, sides, closed, house, points, gapSegs, done: false, strays: [], hard: 0.45, under: (x, z) => (ground ? ground.at(x, z) : posts[0].ground) };
   { const t = Math.max(1, ...runs.map((r) => r.tiers || 1)); if (t > 1) F.tall = t; }      // how many heights at most: such a fence needs a lift (actors/lift.js)
+  if (slid) F.slide = slid.id;
   if (S.farm) { for (const p of posts) p.ft ||= 'big'; F.braces = farmBraces(F); }
   // the machine with the post pounder on it (fence/passes/drive.js): dropped off inside the fence, near where the first of its posts goes. Which of the two comes out of where the fence is, so both screens have the same one
   if (posts.some((p) => p.driven && (p.make === 'fwood' || S.driven === 'machine'))) { const s = sides[0], k = Math.min(9, s.len / 2); F.rig = { kind: Math.abs(Math.round(points[0][0] * 3 + points[0][1] * 7 + s.len)) % 2 ? 'ex' : 'loader', x: s.ax + s.ux * k + s.nx * 13, z: s.az + s.uz * k + s.nz * 13, h: headingOf(s.ux, s.uz) }; }
@@ -169,7 +183,7 @@ export const lying = (p) => (!!p.laid && p.state === 'hole' && !p.plate) || p.st
 /** How high the rail sits on this post. up: which height of a tall fence. */
 export const railH = (f, p, up = 0) => f.spec.height * ((up || 0) + 1) - 0.07 + p.high / 12;
 /** How high the steel of the post itself goes. */
-export const topH = (f, p) => f.spec.height * (p.tall || 1) + p.high / 12 + (p.terminal || p.tall > 1 ? 0.2 : -0.2);
+export const topH = (f, p) => f.spec.height * (p.tall || 1) + p.high / 12 + (term(p) || p.tall > 1 ? 0.2 : -0.2);
 /** Lean measured to the right of travel (signed degrees). */
 export function leanRight(p, dx, dz) { const [lx, lz] = fwd(p.leanDir), [rx, rz] = rightOf(dx, dz); return p.lean * (lx * rx + lz * rz); }
 export function setLeanRight(p, deg, dx, dz) { const [rx, rz] = rightOf(dx, dz), k = deg < 0 ? -1 : 1; p.lean = Math.abs(deg); p.leanDir = headingOf(rx * k, rz * k); }
@@ -187,5 +201,6 @@ export function overallQ(f) {
   let a = 0, n = 0;
   for (const p of f.posts) if (p.state === 'set') { a += p.q; n++; }
   for (const r of f.runs) if (!r.gate) r.bays.forEach((id, j) => { a += Math.max(f.bays[id].q, f.bays[id].kept || 0) * 1.5 * (0.65 + 0.35 * Math.min(lineQ(f.posts[r.posts[j]]), lineQ(f.posts[r.posts[j + 1]]))); n += 1.5; });
+  for (const r of f.runs) if (r.leaf?.slide && r.leaf.state === 'shut') { a += r.leaf.q * 8; n += 8; }      // a slide gate that binds costs stars
   return n ? a / n : 0;
 }

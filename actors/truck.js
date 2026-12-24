@@ -135,6 +135,8 @@ function flip(g) { for (const k of ['position', 'normal', 'color']) { const a = 
 // ── Driving ────────────────────────────────────────────────────────────────
 const GRIP = { road: 1, concrete: 1, gravel: 0.72, grass: 0.74, dirt: 0.7 };
 const words2 = () => { const t = new THREE.CanvasTexture(words()); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return new THREE.MeshLambertMaterial({ map: t, transparent: true, depthWrite: false }); };
+/** Just the look of one, for a truck that nobody here drives (play/outview.js): { obj, wheels, spec }. No sound, no dents, nothing to bump into. */
+export function truckShell(id) { const P = truckOf(id), g = truckModel(P.decal === 'words' ? (words2.m ||= words2()) : ((logo.by ||= {})[P.id] ||= logo(P.decal)), P) || buildTruck(); g.show?.(makeWear('truck'), 0.016); return { obj: g.obj, wheels: g.wheels, spec: P }; }
 /** id: which truck it is (actors/trucks.js). truck.id says which one is in use, on both players' screens; truck.become(id) makes it another one where it stands. */
 import { SLOPE, climb, coast } from './slope.js';      // hills
 export function makeTruck({ x = 0, z = 0, heading = 0, world = null, surface = () => 'road', id = 'crew' } = {}) {

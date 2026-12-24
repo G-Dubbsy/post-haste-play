@@ -2,6 +2,7 @@
 // "skin" number the paint shader turns into siding, brick, shingles and so on, so a whole
 // block of houses is a single draw.
 import * as THREE from 'three';
+import { riseAt, onRise } from '../shared/rise.js';
 
 export const SKIN = { plain: 0, siding: 1, brick: 2, shingle: 3, batten: 4, glass: 5, concrete: 6, asphalt: 7, boards: 8, leafy: 9, gdoor: 10, shake: 11, water: 12, paver: 13, dirt: 14, stone: 15, lawn: 16, car: 17, planks: 18, stripes: 19, field: 20, stucco: 21, flag: 22, river: 23 };
 
@@ -105,14 +106,14 @@ export class Builder {
     for (let k = 0; k < pts.length; k++) this.out([c, pts[k], pts[(k + 1) % pts.length]], dir, col, skin);
   }
   /** Lay what was drawn from corner v0 and triangle number i0 on over the hills H (gen/hills.js): long pieces are cut so they follow the ground. An edge two pieces share is cut in the same spots, so no gaps open. */
-  settle(H, v0 = 0, i0 = 0, far = 30) {
+  settle(H, v0 = 0, i0 = 0, far = 30, fine = 6) {      // fine: the same on the hill of a Project (shared/rise.js), which is rounder
     if (!H) return this; const { p, n, c, u, m } = this, mids = new Map(), todo = this.i.splice(i0), done = this.i;
     const mid = (a, b) => { const k = a < b ? a * 67108864 + b : b * 67108864 + a; let q = mids.get(k); if (q === undefined) { q = p.length / 3; for (const [l, w] of [[p, 3], [n, 3], [c, 3], [u, 2]]) for (let j = 0; j < w; j++) l.push((l[a * w + j] + l[b * w + j]) / 2); m.push(m[a]); mids.set(k, q); } return q; }, gap = (a, b) => Math.hypot(p[a * 3] - p[b * 3], p[a * 3 + 2] - p[b * 3 + 2]);
     while (todo.length) {
       const e = todo.pop(), b = todo.pop(), a = todo.pop(), xs = [p[a * 3], p[b * 3], p[e * 3]], zs = [p[a * 3 + 2], p[b * 3 + 2], p[e * 3 + 2]]; if (Math.min(...xs) >= H.x1 || Math.max(...xs) <= H.x0 || Math.min(...zs) >= H.v || Math.max(...zs) <= -H.v) { done.push(a, b, e); continue; }
-      const ab = gap(a, b), be = gap(b, e), ea = gap(e, a), L = Math.max(ab, be, ea); if (L <= far) done.push(a, b, e); else if (L === ab) { const q = mid(a, b); todo.push(a, q, e, q, b, e); } else if (L === be) { const q = mid(b, e); todo.push(a, b, q, a, q, e); } else { const q = mid(e, a); todo.push(a, b, q, q, b, e); }
+      const g = (a, b) => gap(a, b) / (onRise(p[a * 3], p[a * 3 + 2], p[b * 3], p[b * 3 + 2]) ? fine : far), ab = g(a, b), be = g(b, e), ea = g(e, a), L = Math.max(ab, be, ea); if (L <= 1) done.push(a, b, e); else if (L === ab) { const q = mid(a, b); todo.push(a, q, e, q, b, e); } else if (L === be) { const q = mid(b, e); todo.push(a, b, q, a, q, e); } else { const q = mid(e, a); todo.push(a, b, q, q, b, e); }
     }
-    for (let k = v0; k < m.length; k++) { const x = p[k * 3], z = p[k * 3 + 2]; if (x <= H.x0 || x >= H.x1) continue; const y = H.y(x, z); p[k * 3 + 1] += y; if (n[k * 3 + 1] > 0.98) { const sx = (H.y(x + 1, z) - H.y(x - 1, z)) / 2, sz = (H.y(x, z + 1) - H.y(x, z - 1)) / 2; if (sx || sz) { const l = Math.hypot(sx, 1, sz); n[k * 3] = -sx / l; n[k * 3 + 1] = 1 / l; n[k * 3 + 2] = -sz / l; } } }
+    for (let k = v0; k < m.length; k++) { const x = p[k * 3], z = p[k * 3 + 2]; if (x <= H.x0 || x >= H.x1) continue; const y = H.y(x, z); p[k * 3 + 1] += y; if (n[k * 3 + 1] > 0.98) { const sx = (H.y(x + 1, z) - H.y(x - 1, z) + riseAt(x + 1, z) - riseAt(x - 1, z)) / 2, sz = (H.y(x, z + 1) - H.y(x, z - 1) + riseAt(x, z + 1) - riseAt(x, z - 1)) / 2; if (sx || sz) { const l = Math.hypot(sx, 1, sz); n[k * 3] = -sx / l; n[k * 3 + 1] = 1 / l; n[k * 3 + 2] = -sz / l; } } }
     return this;
   }
   get tris() { return this.i.length / 3; }

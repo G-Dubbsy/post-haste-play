@@ -9,6 +9,7 @@
 // Its own random stream, so nothing else in the town changes. Both players work it out from the same seed.
 // Lot feet: x across the lot (0 in the middle), z = 0 at the front lot line and negative going back (gen/house.js).
 // Gates: side = the line from point k to point k + 1, at = feet along it.
+import { SLIDE } from '../fence/slide.js';
 import { stream } from './rand.js';
 import { lotToWorld } from './lot.js';
 import { fenceTall, solidsAt, gapTo, sortSolids } from './solids.js';
@@ -20,10 +21,12 @@ import { tempLayout } from './temp.js';
 import { tempWords } from '../fence/temp.js';
 import { farmProject } from './farm.js';
 import { placeProject } from './places.js';
+import { BEND, bendLayout } from '../fence/bend.js';
 
 const { abs, min, max, hypot } = Math;
-export const SHAPES = ['temp', 'pool', 'compound', 'back', 'neighbour', 'both', 'jog', 'drive', 'front', 'dogrun'];
-const NAME = { compound: 'storage yard beside the shop', back: 'full back yard', neighbour: "back yard, the neighbour's fence on one side", both: 'back and two returns, the neighbours have the sides', jog: 'back yard, jogging round the shed', drive: 'back yard', front: 'front yard', dogrun: 'dog run off the back of the house', pool: 'pool enclosure round the pool deck' };
+export const SHAPES = ['temp', 'pool', 'compound', 'slidegate', 'back', 'neighbour', 'both', 'jog', 'drive', 'front', 'dogrun', 'slant', 'curve', 'jogtree'];
+const BENT = ['slant', 'curve', 'jogtree'];      // lines that are not square: laid out in fence/bend.js
+const NAME = { compound: 'storage yard beside the shop', slidegate: 'works yard', back: 'full back yard', neighbour: "back yard, the neighbour's fence on one side", both: 'back and two returns, the neighbours have the sides', jog: 'back yard, jogging round the shed', drive: 'back yard', front: 'front yard', dogrun: 'dog run off the back of the house', pool: 'pool enclosure round the pool deck', slant: 'back yard, one line at an angle', curve: 'back yard, one line in a curve', jogtree: 'back yard, the line steps in' };
 // How often each comes up. Corner lots: not done, the street has none to give.
 const WOOD = ['back', 'neighbour', 'both', 'jog', 'drive'];      // the back-yard shapes that roll wood about 1 time in 4
 const ODDS = [['back', 5], ['neighbour', 3], ['both', 2], ['jog', 2], ['drive', 5], ['front', 2], ['dogrun', 3], ['pool', 4], ['temp', 5]];      // temp: about 1 in 6
@@ -32,7 +35,7 @@ export const DRIVEN = { chain: 0.45, industrial: 0.67, wood: 0.2, panel: 0.25, e
 /** For the words on the board and the cards. */
 export const drivenWords = (spec) => (!spec.driven || spec.farm ? '' : spec.driven === 'machine' ? ', every post driven by machine' : spec.driven === 'all' ? ', every post driven' : ', driven line posts');
 // Things that can be in the yard: half sizes to keep clear, and what is solid.
-const THINGS = { shed: { h: [6.5, 5.5], solid: [5, 4] }, garden: { h: [11, 8] }, trampoline: { h: [8, 8], solid: [6.6] }, swings: { h: [9, 6], solid: [7.5, 1.2] }, kidpool: { h: [4, 4] }, pool: { h: [16.5, 10.5], solid: [12, 6] }, apron: { h: [1, 1] } };
+const THINGS = { shed: { h: [6.5, 5.5], solid: [5, 4] }, garden: { h: [11, 8] }, trampoline: { h: [8, 8], solid: [6.6] }, swings: { h: [9, 6], solid: [7.5, 1.2] }, kidpool: { h: [4, 4] }, pool: { h: [16.5, 10.5], solid: [12, 6] }, apron: { h: [1, 1] }, lane: { h: [0, 0] }, linetree: { h: [2, 2], solid: [0.9] }, powerbox: { h: [3, 3], solid: [1.8, 1.5], top: 3.4 } };
 
 /** How far the house reaches out to side s (+1 / -1) at depth z, or null when nothing of it is there. */
 export function wallAt(H, s, z) {
@@ -76,6 +79,7 @@ function layout(S, shape, R, try_ = 0) {
     case 'drive': { if (retA < 14) return null; const gw = Math.floor(min(12, retA - 4)), side = (H.drive.x0 + H.drive.x1) / 2 * o > 0;
       const g = [{ side: 0, at: retA - 2 - gw / 2, width: gw }]; if (retB >= 9) g.push(walk(4, retB, retB - 5.4));
       return { pts: ring, gates: g, gate: `${gw} ft double drive gate on the ${side ? 'driveway' : 'wide'} side${g.length > 1 ? ', walk gate on the other' : ''}`, house: true, drive: true, mid: deep(ring) }; }
+    case 'slant': case 'curve': case 'jogtree': return bendLayout(shape, { ring, gate: byHouse(), cw, back, hw, o, mid: deep(ring), R, try_, leaf: S.season?.leaf ? R.pick(S.season.leaf) : undefined });
     case 'front': {
       const d = H.drive, dm = (d.x0 + d.x1) / 2, s = dm > 0 ? -1 : 1, t = tieIn(H, s, R, false); if (!t) return null;
       let e = dm > 0 ? d.x0 - [2.4, 4, 5.5][try_ % 3] : d.x1 + [2.4, 4, 5.5][try_ % 3]; const zl = -3.5; if (abs(e - s * cw) < 16) return null;
@@ -93,6 +97,11 @@ function layout(S, shape, R, try_ = 0) {
     case 'compound': {                                  // the shop's storage yard: 8 ft, three strands, a gate a truck fits through
       if (H.layout !== 'shop') return null; const x = H.x1 + 0.45, zf = H.dock.front, zb = H.dock.back, g = H.dock.x - x;
       return { pts: [[x, zf], [cw, zf], [cw, zb], [x, zb]], gates: [{ side: 0, at: g, width: 20 }], gate: '20 ft double drive gate', house: true, drive: true, barb: 3, mid: [H.dock.x + 26, (zf + zb) / 2 - 2], start: [H.dock.x + 26, zf - 12] };
+    }
+    case 'slidegate': {                                 // the same yard, shut by a gate that rolls sideways on two big posts (fence/slide.js): the opening at the end by the building, the tail behind the fence beside it
+      if (H.layout !== 'shop') return null; const x = H.x1 + 0.45, zf = H.dock.front, zb = H.dock.back, g = H.dock.x - x, side = cw - x; for (const w of R.chance(0.5) ? [24, 20] : [20, 24]) { const tail = Math.ceil(w * SLIDE.tail), at = max(g, w / 2 + 2.5); if (at + w / 2 + tail > side - 2 || at + w * 1.5 + tail > side + 8) continue;
+        return { pts: [[x, zf], [cw, zf], [cw, zb], [x, zb]], gates: [{ side: 0, at, width: w, slide: 1, tail }], gate: `${w} ft cantilever slide gate`, slide: w, house: true, drive: true, barb: 3, mid: [H.dock.x + 26, (zf + zb) / 2 - 2], start: [H.dock.x + 26, zf - 12] }; }
+      return null;
     }
     case 'dogrun': {
       const M = H.main, zw = M.z0, D = R.pick([14, 16]), w = R.pick([10, 12]), dk = H.deck, door = H.patio?.x;
@@ -139,7 +148,7 @@ function sound(S, j) {
   const f = makeFence({ points: j.pts.map(([x, z]) => at(x, z)), gates: j.gates, gaps: j.gaps || [], house: j.house, inside: at(...j.mid), closed: !!j.closed, pads: j.pad ? [j.pad.map(([x, z]) => at(x, z))] : [], spec: j.temp ? specFor({ kind: 'temp' }) : {} });
   if (f.runs.some((r) => !r.gate && r.len < 1.5) || f.runs.filter((r) => r.gate).length !== j.gates.length) return false;
   if (j.temp) j.panels = f.bays.filter((b) => !b.gate).length; if (!j.temp && !f.posts.every((p) => p.plate || reach(S, p.x, p.z))) return false;      // a post bolted to the deck needs no machine, temp panels stand on bases
-  return f.runs.filter((r) => r.gate).every((r) => { const sd = f.sides[r.side]; return swings(S, sd.ax + sd.ux * r.s0, sd.az + sd.uz * r.s0, sd.ux, sd.uz, sd.nx, sd.nz, r.leaf.double ? r.len / 2 : r.len); });
+  return f.runs.filter((r) => r.gate && !r.leaf.slide).every((r) => { const sd = f.sides[r.side]; return swings(S, sd.ax + sd.ux * r.s0, sd.az + sd.uz * r.s0, sd.ux, sd.uz, sd.nx, sd.nz, r.leaf.double ? r.len / 2 : r.len); });
 }
 /** Is a lot point inside the shape, and this far from every line of it? */
 function within(pts, x, z, off) {
@@ -155,6 +164,9 @@ export function makeProject(S, seed, want = {}, k = 0) {
   // what the link asks for narrows the dice: kind=temp is the temp shape, kind=wood or kind=chain never rolls a pool or temp panels, an old fence to tear out (old=chain) rolls a back yard
   const oldAsked = want.old === 'chain' || want.old === 'wood' || want.old === '1', odds = ODDS.filter(([s]) => (!want.kind || (s !== 'pool' && s !== 'temp')) && (!oldAsked || WOOD.includes(s)));
   let shape = SHAPES.includes(want.shape) ? want.shape : want.kind === 'temp' ? 'temp' : weigh(R, odds.length ? odds : ODDS), J = null;
+  // a line that is not square (fence/bend.js): asked for, or now and then where a plain back yard was rolled. Its own dice, so every other yard stays as it was
+  const AR = stream(seed, k ? `angle/${k}` : 'angle'), bent = BENT.includes(want.shape) ? want.shape : !want.shape && !want.square && !oldAsked && (!want.kind || want.kind === 'chain') && BEND.from.includes(shape) && AR.next() < BEND.odds ? weigh(AR, BEND.kinds) : null;
+  for (let t = 0; bent && t < 6 && !J; t++) { const j = layout(S, bent, AR, t); if (j && sound(S, j)) { J = j; shape = bent; } } if (!J && BENT.includes(shape)) shape = 'back';
   for (let t = 0; t < 6 && !J; t++) { const j = layout(S, shape, R, t); if (j && (sound(S, j) || (shape === 'back' && t === 5))) J = j; else if (t >= 2 && !want.shape) shape = 'back'; }
   if (!J) { shape = 'back'; J = layout(S, 'back', R); }
   // wood (fence/wood.js): asked for with kind=wood, or about 1 in 4 back yards. Its own random stream, so the other Projects of a seed stay as they were
@@ -165,7 +177,7 @@ export function makeProject(S, seed, want = {}, k = 0) {
     const n = makeFence({ points: J.pts, gates: J.gates, gaps: J.gaps || [], closed: !!J.closed, pads: J.pad ? [J.pad] : [], spec: { ...spec, driven: true } }).posts.filter((p) => p.driven).length; const D2 = stream(seed, k ? `drivenhow/${k}` : 'drivenhow'), all = D2.next() < DRIVEN.every, mach = D2.next() < DRIVEN.machine;
     if (n >= (asked ? 1 : DRIVEN.least)) spec.driven = asked ? (want.posts === 'driven' ? true : want.posts) : J.barb && mach ? 'machine' : all ? 'all' : true; }
   // One or two of the customer's own things in the yard, well clear of the line and of where the machine waits
-  const things = [...(J.things || [])], big = shape === 'back' || shape === 'neighbour' || shape === 'both' || shape === 'jog' || shape === 'drive';
+  const things = [...(J.things || [])], big = shape === 'back' || shape === 'neighbour' || shape === 'both' || shape === 'jog' || shape === 'drive' || BENT.includes(shape);
   if (big) { const taken = [...(C.items || []).filter((i) => i.solid || i.t === 'birdbath').map((i) => [i.x, i.z, 3]), ...(C.house.deck ? [[(C.house.deck.x0 + C.house.deck.x1) / 2, (C.house.deck.z0 + C.house.deck.z1) / 2, 10]] : [])];
     for (const t of R.shuffle(['garden', 'trampoline', 'swings', 'kidpool', 'shed'].filter((t) => !things.some((q) => q.t === t))).slice(0, R.int(1, 2))) { const h = THINGS[t].h;
       for (let i = 0; i < 40; i++) { const x = R.range(-S.line.cw, S.line.cw), z = R.range(S.line.back, C.house.back - 8); if (!within(J.pts, x, z, max(h[0], h[1]) + 7) || taken.some(([tx, tz, r]) => hypot(tx - x, tz - z) < r + max(...h) + 2)) continue;
@@ -178,9 +190,9 @@ export function makeProject(S, seed, want = {}, k = 0) {
   const corners = J.closed ? J.pts.length : J.pts.length - 2 - gaps.length * 2 + 1, gates = J.gates.length;
   // Gold time: about 2 s a foot, more for every end, corner and gate. Guesses, to be played in.
   const par = Math.round(1.9 * feet + 14 * corners + 22 * gates + 25 * (1 + gaps.length) + (J.barb ? 0.5 * feet : 0) + (wood ? 0.8 * feet : J.temp || J.panel ? 0 : 0.25 * feet) + (J.temp ? 0 : 0.2 * feet));      // each post levelled after its pour. wood: stringers, every board, every post top
-  const pads = J.pad ? [J.pad.map(([x, z]) => at(x, z))] : [], words = wood ? `${Math.round(feet)} ft of ${woodWords(spec)}${drivenWords(spec)}, ${NAME[shape]}, ${J.gate.replace('walk gate', 'wood gate')}` : J.temp ? tempWords({ ...J, spec, feet }) : J.panel ? `${Math.round(feet)} ft of ${spec.height} ft black ornamental panels${drivenWords(spec)}, ${NAME[shape]}, ${J.gate}` : `${Math.round(feet)} ft of ${spec.height} ft ${spec.colour === 'black' ? 'black ' : ''}chain link${J.barb ? ' and barbed wire' : ''}${drivenWords(spec)}, ${NAME[shape]}, ${J.gate}`;
-  const gateKey = J.drive ? 'drive' : J.gate.split(' ').slice(-2).join(' ');
-  return withOld({ shape, ...(J.temp ? { what: J.what, where: J.where } : {}), points, lot: J.pts, closed: !!J.closed, pads, gates: J.gates, gaps, spec, house: J.house, inside: at(...J.mid), start: J.start ? at(...J.start) : null, words, feet, par, things, fences: J.fences || [], colour: spec.colour, weight: spec.weight, key: { shape, height: spec.height, colour: spec.colour, gate: gateKey } }, { seed, k, want, big: big && !J.pool });      // tear out and replace: fence/old.js
+  const pads = J.pad ? [J.pad.map(([x, z]) => at(x, z))] : [], words = wood ? `${Math.round(feet)} ft of ${woodWords(spec)}${drivenWords(spec)}, ${J.say || NAME[shape]}, ${J.gate.replace('walk gate', 'wood gate')}` : J.temp ? tempWords({ ...J, spec, feet }) : J.panel ? `${Math.round(feet)} ft of ${spec.height} ft black ornamental panels${drivenWords(spec)}, ${NAME[shape]}, ${J.gate}` : `${Math.round(feet)} ft of ${spec.height} ft ${spec.colour === 'black' ? 'black ' : ''}chain link${J.barb ? ' and barbed wire' : ''}${drivenWords(spec)}, ${J.say || NAME[shape]}, ${J.gate}`;
+  const gateKey = J.slide ? 'slide' : J.drive ? 'drive' : J.gate.split(' ').slice(-2).join(' ');
+  return withOld({ shape, ...(J.slide ? { slide: J.slide } : null), ...(J.temp ? { what: J.what, where: J.where } : {}), points, lot: J.pts, closed: !!J.closed, pads, gates: J.gates, gaps, spec, house: J.house, inside: at(...J.mid), start: J.start ? at(...J.start) : null, words, feet, par, things, fences: J.fences || [], colour: spec.colour, weight: spec.weight, key: { shape, height: spec.height, colour: spec.colour, gate: gateKey } }, { seed, k, want, big: big && !J.pool && !BENT.includes(shape) });      // tear out and replace: fence/old.js
 }
 
 /** A Project not too like the last three: at least two of shape, height, colour and gate differ from each. */
@@ -195,8 +207,10 @@ export function pickProject(S, seed, want = {}, memory = null) {
 export function dressProject(S, J) {
   const C = S.customer; (C.items ||= []); (C.fences ||= []);
   for (const t of J.things) if (t.t === 'pool') clearForPool(S, t);
-  for (const t of J.things) { const T = THINGS[t.t], it = { t: t.t, x: t.x, z: t.z, rot: t.rot, r: 0.5, col: t.col, solid: T.solid, ...(t.hw ? { hw: t.hw, hd: t.hd } : {}), ...(t.wx ? { wx: t.wx, wz: t.wz } : {}) }; C.items.push(it);
-    if (T.solid) { const [x, z] = lotToWorld(C, t.x, t.z); S.solids.push(T.solid.length === 1 ? { x, z, r: T.solid[0], top: 8, tag: t.t } : { x, z, hx: T.solid[0], hz: T.solid[1], rot: C.rot + t.rot, top: 9, tag: t.t }); Object.assign(S.solids.at(-1), { of: it, lot: C }); } }
+  for (const t of J.things) if (t.t === 'lane') for (const q of t.quads) { const xs = q.map((p) => p[0]), zs = q.map((p) => p[1]); (C.house.pads ||= []).push({ x0: min(...xs), x1: max(...xs), z0: min(...zs), z1: max(...zs), pts: q, mat: t.mat }); }      // the footpath a line follows
+    else if (t.t === 'linetree') { const [x, z] = lotToWorld(C, t.x, t.z); S.trees.push({ x, z, kind: t.kind, s: t.s, rot: t.turn, tint: t.col, near: true, yard: true }); S.solids.push({ x, z, r: 0.9 * t.s, top: 30, tag: 'tree' }); C.items.push({ t: 'ring', x: t.x, z: t.z, rot: 0, r: 2.3 }); }
+    else { const T = THINGS[t.t], it = { t: t.t, x: t.x, z: t.z, rot: t.rot, r: 0.5, col: t.col, solid: T.solid, ...(t.hw ? { hw: t.hw, hd: t.hd } : {}), ...(t.wx ? { wx: t.wx, wz: t.wz } : {}) }; C.items.push(it);
+    if (T.solid) { const [x, z] = lotToWorld(C, t.x, t.z); S.solids.push(T.solid.length === 1 ? { x, z, r: T.solid[0], top: 8, tag: t.t } : { x, z, hx: T.solid[0], hz: T.solid[1], rot: C.rot + t.rot, top: T.top || 9, tag: t.t }); Object.assign(S.solids.at(-1), { of: it, lot: C }); } }
   for (const f of J.fences) { C.fences.push(f); const [ax, az] = lotToWorld(C, ...f.a), [bx, bz] = lotToWorld(C, ...f.b), L = hypot(bx - ax, bz - az); S.solids.push({ x: (ax + bx) / 2, z: (az + bz) / 2, hx: L / 2, hz: 0.25, rot: -Math.atan2(bz - az, bx - ax), top: 7, tag: 'fence', tall: fenceTall(f) }); }
   sortSolids(S);
 }

@@ -9,6 +9,7 @@ import { AIM } from '../fence/look.js';
 import { emit } from '../shared/bus.js';
 import { makeGlow } from './glow.js';
 import { makeKeepOff } from './keepoff.js';
+import { lift } from '../shared/rise.js';
 
 const { hypot, min, max, atan2, tan, abs, PI } = Math, FLASH = 0.7, WORDS = 1.6;
 
@@ -20,7 +21,7 @@ export function makeToolGlow({ scene, cam, me, y = () => 0, kit, pick = () => nu
   const name = pin.firstElementChild, svg = pin.lastElementChild; let seen = 0, hit = 99, k = 0, was = '', text = '', w = 60, h = 40, px = 0, py = 0;
   /** Where a spot is in the picture, -1 to 1 both ways, and whether it is in it at all. */
   function screen(x, Y, z) {
-    V.set(x, Y, z).applyMatrix4(cam.matrixWorldInverse); const f = 1 / tan(cam.fov * PI / 360), back = V.z > -0.5, d = max(0.5, -V.z); let u = V.x * f / cam.aspect / d, v = V.y * f / d; if (back) { u = V.x < 0 ? -2 : 2; v = 0; } return [u, v, !back && abs(u) < 0.95 && v < 0.95 && v > -0.95];
+    lift(V.set(x, Y, z)).applyMatrix4(cam.matrixWorldInverse); const f = 1 / tan(cam.fov * PI / 360), back = V.z > -0.5, d = max(0.5, -V.z); let u = V.x * f / cam.aspect / d, v = V.y * f / d; if (back) { u = V.x < 0 ? -2 : 2; v = 0; } return [u, v, !back && abs(u) < 0.95 && v < 0.95 && v > -0.95];
   }
   return {
     /** For the checks. */ get state() { return { id: was, pin: k > 0.5, flash: hit < FLASH }; },

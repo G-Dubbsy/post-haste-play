@@ -25,7 +25,7 @@ export function candidates(co) {
   return out;
 }
 export function hire(co, id) { const m = candidates(co).find((q) => q.id === id); if (!m || co.crew.length >= seats(co)) return false; co.crew.push(m); return true; }
-export function letGo(co, id) { const i = co.crew.findIndex((m) => m.id === id); if (i < 0) return false; co.crew.splice(i, 1); return true; }
-/** A day is paid once a Project is begun that day: his own men by name, and the helpers for the day (co.today.crew) who carry for him. */
-export function wages(co) { const day = co.today.crew, men = day > 0 ? (co.crew || []).map((m) => ({ name: m.name, wage: m.wage })) : []; return { men, day, sum: men.reduce((a, m) => a + m.wage, 0) + day * COST.wage }; }
+export function letGo(co, id) { if ((co.out || []).some((o) => o.men.includes(id))) return false; const i = co.crew.findIndex((m) => m.id === id); if (i < 0) return false; co.crew.splice(i, 1); return true; }
+/** A day is paid once a Project is begun that day, or a crew is sent out (play/out.js): his own men by name, and the helpers for the day (co.today.crew) who carry for him. */
+export function wages(co) { const day = co.today.crew, men = day > 0 || co.today.outs > 0 ? (co.crew || []).map((m) => ({ name: m.name, wage: m.wage })) : []; return { men, day, sum: men.reduce((a, m) => a + m.wage, 0) + day * COST.wage }; }
 export const words = (m) => { const say = (v, a, b, c) => (v >= 0.7 ? a : v >= 0.4 ? b : c); return `${say(m.speed, 'Quick', 'Steady', 'Slow')}, ${say(m.accuracy, 'spot on', 'close enough', 'eyeballs it')}, ${say(m.care, 'tidy', 'mostly tidy', 'rough on things')}`; };

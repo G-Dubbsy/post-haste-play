@@ -198,6 +198,13 @@ const DRAW = {
     const g = C('#2d5a3c'), k = C('#1f2326'); b.extrude([[-3.5, 0.5], [3.5, 0.5], [3.9, 4.3], [-3.9, 4.3]], -2.1, 2.1, g, SKIN.car); b.box(-2.25, 4.3, -3.95, 2.25, 4.5, 3.95, k);
     for (const z of [-2.6, 2.6]) for (const x of [-1.7, 1.7]) b.cyl(x, 0, z, 0.28, 0.28, 0.5, 6, k); for (const s of [-1, 1]) b.box(s * 2.1, 2.6, -2.9, s * 2.32, 3.0, 2.9, k);
   },
+  /** The power company's green box (fence/bend.js): a steel cabinet on a concrete pad, two doors away from the house, a warning label with no words on it. */
+  powerbox(b) {
+    const g = C('#3f6b4a'), d = C('#33593d'), k = C('#1f2a22'); b.box(-2.3, 0, -2, 2.3, 0.32, 2, C('#b3ada2'), SKIN.concrete); b.box(-1.7, 0.32, -1.35, 1.7, 3.1, 1.35, g, SKIN.car, { skip: 'b' });
+    b.extrude([[-1.5, 3.1], [1.5, 3.1], [1.5, 3.22], [-1.5, 3.42]], -1.85, 1.85, d, SKIN.car);
+    for (const s of [-1, 1]) { b.box(s * 0.84 - 0.78, 0.5, -1.42, s * 0.84 + 0.78, 2.95, -1.35, d, SKIN.car); b.box(s * 0.84 - 0.5, 2.2, -1.45, s * 0.84 + 0.5, 2.6, -1.42, k); for (const y of [0.8, 2.6]) b.box(s * 1.7 - 0.05, y, -1.4, s * 1.7 + 0.05, y + 0.2, -1.2, k); }
+    b.box(-0.09, 1.4, -1.5, 0.09, 1.75, -1.42, C('#c9c2a8')); b.box(-0.45, 1.2, 1.35, 0.45, 2.1, 1.38, C('#e6b52a')); b.box(-0.09, 1.5, 1.38, 0.09, 1.95, 1.4, k); b.box(-0.09, 1.3, 1.38, 0.09, 1.42, 1.4, k);
+  },
   ring(b, it) { b.cyl(0, 0, 0, it.r, it.r * 0.9, 0.16, 12, C('#5a4130'), SKIN.dirt); },
 };
 

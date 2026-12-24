@@ -14,6 +14,7 @@ import { fieldLot } from './field.js';
 import { planAreas, growRoads, layAreas } from './areas.js';
 import { layLocals } from './locals.js';
 import { layHills } from './hills.js';
+import { laySlope } from './slopelot.js';
 export { lotToWorld, turn, choices, hidden, solidsAt, gapTo };
 
 export const DIM = { road: 15, walk0: 21, walk1: 26, depth: 110, pitch: 272, zoneV: 136, cross: 216, gap: 260, bar: 42, shut: 54 };   // gap: last street to the next one across; bar, shut: fence line and road closure, from the last street's middle
@@ -256,7 +257,7 @@ export function makeStreet(seed, at = null, { field = true } = {}) {
   }
   S.signs.push({ u: 60, v: -poleSide * 16.6, kind: 'speed', rot: Math.PI / 2 });
 
-  layAreas(S, areas, farm, DIM); layHills(S);      // all of the town is made: now the industry, the country, and the field out in it
+  layAreas(S, areas, farm, DIM); laySlope(S, DIM); layHills(S);      // all of the town is made: now the industry, the country, and the field out in it
   if (at && S.at !== at) { S.customer = S.sites.find((l) => l.key === at) || S.first; S.at = S.customer.key; }      // the yard in the industrial blocks and the places (gen/places.js) are only there now
 
   const C = S.customer, H = C.house; S.line = lineOf(C); const { cw } = S.line; S.num = C.num;

@@ -9,6 +9,7 @@ import { postPoint } from './shape.js';
 import { lying, lyingAt } from './model.js';
 import { ALIAS } from '../actors/props.js';
 import { kitHere } from '../shared/kit.js';
+import { riseAt, hasRise } from '../shared/rise.js';
 import { STYLES, STAINS, IN, POST, STRINGER, BOARD_T, FOOT, rowsAt, boardsIn, cutAt, rawTop, lineTop } from './wood.js';
 
 const V3 = THREE.Vector3, UP = new V3(0, 1, 0), ZA = new V3(0, 0, 1), D2R = Math.PI / 180, EMPTY = 99;
@@ -38,7 +39,7 @@ export function createWoodView({ root, fence: f, std }) {
   const black = std({ color: '#1d1f21', metalness: 0.4, roughness: 0.5 }), pencil = new THREE.MeshBasicMaterial({ color: '#2a2a2a' }), blade = std({ color: '#d8dde0', metalness: 0.8, roughness: 0.3 });
   let cap = 0; for (const r of f.runs) if (!r.gate) for (const id of r.bays) cap += boardsIn(S, f.bays[id].len).length; cap = Math.ceil(cap * 1.25) + 40;
   const bGeo = boardGeo(ST.face * IN, BH, ST.top), boards = inst(bGeo, wood, cap, true), posts = inst(box, postM, n), caps = inst(box, postM, n), tips = inst(cone, postM, n), lines = inst(box, pencil, n), saws = inst(box, blade, 4);
-  const strs = inst(box, rough, f.bays.length * rows.length + 8), cord = inst(box, new THREE.MeshBasicMaterial({ color: '#ff3d8b' }), f.sides.length);
+  const strs = inst(box, rough, f.bays.length * rows.length + 8), cord = inst(box, new THREE.MeshBasicMaterial({ color: '#ff3d8b' }), f.sides.length + (hasRise() ? f.bays.length : 0));
   const sideOf = (p) => f.sides[p.sd ?? f.sides.findIndex((q) => q.posts.includes(p.id))];
   /** +1 when the side's inside is along the local +z of a thing turned to face along the side. */
   const zin = (sd) => ((-sd.uz) * sd.nx + sd.ux * sd.nz > 0 ? 1 : -1);
@@ -46,7 +47,13 @@ export function createWoodView({ root, fence: f, std }) {
   /** A box from a to b (feet, world), `h` tall and `t` thick, its length along a to b. */
   const beam = (m, i, ax, ay, az, bx, by, bz, h, t) => { const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1e-4, l = Math.hypot(L, by - ay); Q.setFromAxisAngle(UP, Math.atan2(-dz, dx)).multiply(Q2.setFromAxisAngle(ZA, Math.atan2(by - ay, L))); m.setMatrixAt(i, M4.compose(A.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2), Q, Sc.set(l, h, t))); };
   const up = (p) => p.state === 'post' || p.state === 'set';
-  const topOf = (p) => (p.wcut ? cutAt(S) + (p.wch || 0) * IN : rawTop(S)) + (p.high || 0) / 12;
+  // Down a hill the panels step (STEP true): each one is level from post to post, at the height of its high end, and the post between two reaches up to the higher one. false: the boards follow the ground
+  const STEP = true, hill = STEP && hasRise(), bayTop = (ax, az, bx, bz) => (hill ? Math.max(riseAt(ax, az), riseAt(bx, bz)) : 0), ground = (x, z) => (hill ? riseAt(x, z) : 0), more = new Map();
+  if (hill) for (const run of f.runs) if (!run.gate) for (let j = 0; j + 1 < run.posts.length; j++) { const p = f.posts[run.posts[j]], q = f.posts[run.posts[j + 1]], t = bayTop(p.x, p.z, q.x, q.z); for (const o of [p, q]) more.set(o, Math.max(more.get(o) || 0, t - ground(o.x, o.z))); }
+  const ext = (p) => more.get(p) || 0;
+  /** How much higher than on level ground a board stands there. */
+  f.stepAt = hill ? (x, z) => { let best = 0, near = 4; for (const run of f.runs) if (!run.gate) for (let j = 0; j + 1 < run.posts.length; j++) { const p = f.posts[run.posts[j]], q = f.posts[run.posts[j + 1]], dx = q.x - p.x, dz = q.z - p.z, k = Math.max(0, Math.min(1, ((x - p.x) * dx + (z - p.z) * dz) / (dx * dx + dz * dz || 1))), d = Math.hypot(x - p.x - dx * k, z - p.z - dz * k); if (d < near) { near = d; best = bayTop(p.x, p.z, q.x, q.z) - ground(x, z); } } return best; } : null;
+  const topOf = (p) => (p.wcut ? cutAt(S) + (p.wch || 0) * IN : rawTop(S)) + (p.high || 0) / 12 + ext(p);
 
   // ── the wood gate: built once, swung every frame ──
   const gates = f.runs.filter((r) => r.gate && r.leaf?.wood).map((run) => {
@@ -81,26 +88,26 @@ export function createWoodView({ root, fence: f, std }) {
       const sd = sideOf(p), drop = p.driven ? 0 : (p.drop || 0) * 3.2, top = topOf(p), a = postPoint(f, p, -0.4), b = postPoint(f, p, top), yaw = Math.atan2(-sd.uz, sd.ux), dx = b[0] - a[0], dz = b[2] - a[2], L = Math.hypot(dx, b[1] - a[1], dz);
       Q.setFromUnitVectors(UP, A.set(dx / L, (b[1] - a[1]) / L, dz / L)).multiply(Q2.setFromAxisAngle(UP, yaw)); posts.setMatrixAt(i, M4.compose(A.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + drop, (a[2] + b[2]) / 2), Q, Sc.set(POST, L, POST)));
       if (p.wcut) { caps.setMatrixAt(i, M4.compose(A.set(b[0], b[1] + 0.04 + drop, b[2]), Q, Sc.set(POST + 0.09, 0.08, POST + 0.09))); tips.setMatrixAt(i, M4.compose(A.set(b[0], b[1] + 0.13 + drop, b[2]), Q, Sc.set(POST + 0.05, 0.1, POST + 0.05))); }
-      else { caps.setMatrixAt(i, Z); tips.setMatrixAt(i, Z); if (p.state === 'set') { const c = postPoint(f, p, cutAt(S)); lines.setMatrixAt(il++, M4.compose(A.set(c[0], c[1], c[2]), Q, Sc.set(POST + 0.012, 0.012, POST + 0.012))); } }
-      if (p.wsaw != null && iw < 4 && !kitHere()) { const c = postPoint(f, p, p.wsaw), [ox, oz] = out(sd); saws.setMatrixAt(iw++, M4.compose(A.set(c[0] + ox * 0.05, c[1], c[2] + oz * 0.05), Q, Sc.set(0.62, 0.015, 0.62))); }
+      else { caps.setMatrixAt(i, Z); tips.setMatrixAt(i, Z); if (p.state === 'set') { const c = postPoint(f, p, cutAt(S) + ext(p)); lines.setMatrixAt(il++, M4.compose(A.set(c[0], c[1], c[2]), Q, Sc.set(POST + 0.012, 0.012, POST + 0.012))); } }
+      if (p.wsaw != null && iw < 4 && !kitHere()) { const c = postPoint(f, p, p.wsaw + ext(p)), [ox, oz] = out(sd); saws.setMatrixAt(iw++, M4.compose(A.set(c[0] + ox * 0.05, c[1], c[2] + oz * 0.05), Q, Sc.set(0.62, 0.015, 0.62))); }
     });
     // stringers and boards, bay by bay, in the line between the two posts as they really stand
     for (const run of f.runs) {
       if (run.gate || !run.wood) continue; const sd = f.sides[run.side], [ox, oz] = out(sd);
       run.bays.forEach((id, j) => {
         const b = f.bays[id], pa = f.posts[run.posts[j]], pb = f.posts[run.posts[j + 1]]; if (!up(pa) || !up(pb)) return;
-        const ax = pa.x, az = pa.z, bx = pb.x, bz = pb.z, d = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / d, uz = (bz - az) / d, list = (b.ws || []).concat(b.wt != null ? [b.wt] : []);
-        list.forEach((tilt, r) => { if (r >= rows.length || is >= strs.instanceMatrix.count) return; const y = rows[r], drop = Math.sin(tilt * D2R) * d, near = b.wf ? 1 : 0, ya = near ? y - drop : y, yb = near ? y : y - drop; beam(strs, is++, ax + ox * stOff, ya, az + oz * stOff, bx + ox * stOff, yb, bz + oz * stOff, STRINGER.h, STRINGER.t); });
+        const ax = pa.x, az = pa.z, bx = pb.x, bz = pb.z, d = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / d, uz = (bz - az) / d, T = bayTop(ax, az, bx, bz), list = (b.ws || []).concat(b.wt != null ? [b.wt] : []);
+        list.forEach((tilt, r) => { if (r >= rows.length || is >= strs.instanceMatrix.count) return; const y = rows[r], drop = Math.sin(tilt * D2R) * d, near = b.wf ? 1 : 0, ya = near ? y - drop : y, yb = near ? y : y - drop; beam(strs, is++, ax + ox * stOff, ya + T - ground(ax, az), az + oz * stOff, bx + ox * stOff, yb + T - ground(bx, bz), bz + oz * stOff, STRINGER.h, STRINGER.t); });
         const wb = b.wb; if (!wb?.length) return; const lay = boardsIn(S, b.len), k = d / Math.max(0.1, b.len), yaw = Math.atan2(-uz, ux);
         lay.forEach((o, q) => {
           const dx = wb[q * 3]; if (dx === EMPTY || dx === undefined || ib >= cap) return; const lean = wb[q * 3 + 1] || 0, dy = wb[q * 3 + 2] || 0, s = o.s * k + dx * IN * 0.5, off = bdOff + o.layer * BOARD_T;
-          Q.setFromAxisAngle(UP, yaw).multiply(Q2.setFromAxisAngle(ZA, -lean * D2R)); boards.setMatrixAt(ib, M4.compose(A.set(ax + ux * s + ox * off, FOOT + dy * IN, az + uz * s + oz * off), Q, Sc.set(1, 1, 1)));
+          Q.setFromAxisAngle(UP, yaw).multiply(Q2.setFromAxisAngle(ZA, -lean * D2R)); boards.setMatrixAt(ib, M4.compose(A.set(ax + ux * s + ox * off, FOOT + dy * IN + T - ground(ax + ux * s, az + uz * s), az + uz * s + oz * off), Q, Sc.set(1, 1, 1)));
           boards.setColorAt(ib++, col.set(C.board).offsetHSL(0, 0, (hash(id * 61 + q) - 0.5) * 0.07));
         });
       });
     }
     // the string line the board tops go to, while a side is being boarded
-    let ic = 0; f.sides.forEach((sd) => { const rs = sd.runs.map((i) => f.runs[i]).filter((r) => !r.gate), on = rs.some((r) => r.wood?.st) && rs.some((r) => !r.wood?.bd); if (!on) return; const [ox, oz] = out(sd), o = bdOff + 0.12, y = lineTop(S) + 0.02; beam(cord, ic++, sd.ax + ox * o, y, sd.az + oz * o, sd.bx + ox * o, y, sd.bz + oz * o, 0.02, 0.02); });
+    let ic = 0; f.sides.forEach((sd) => { const rs = sd.runs.map((i) => f.runs[i]).filter((r) => !r.gate), on = rs.some((r) => r.wood?.st) && rs.some((r) => !r.wood?.bd); if (!on) return; const [ox, oz] = out(sd), o = bdOff + 0.12, y = lineTop(S) + 0.02; if (hill) { for (const r of sd.runs.map((i) => f.runs[i])) if (!r.gate) for (let j = 0; j + 1 < r.posts.length; j++) { const p = f.posts[r.posts[j]], q = f.posts[r.posts[j + 1]], T = bayTop(p.x, p.z, q.x, q.z); beam(cord, ic++, p.x + ox * o, y + T - ground(p.x, p.z), p.z + oz * o, q.x + ox * o, y + T - ground(q.x, q.z), q.z + oz * o, 0.02, 0.02); } return; } beam(cord, ic++, sd.ax + ox * o, y, sd.az + oz * o, sd.bx + ox * o, y, sd.bz + oz * o, 0.02, 0.02); });
     for (const G of gates) drawGate(G, others?.all?.find((o) => o.pass.run === G.run)?.player || player);
     boards.count = ib; strs.count = is; lines.count = il; saws.count = iw; cord.count = ic; for (const m of [posts, caps, tips]) m.count = n;
     for (const m of [posts, caps, tips, lines, saws, boards, strs, cord]) m.instanceMatrix.needsUpdate = true; if (boards.instanceColor) boards.instanceColor.needsUpdate = true;

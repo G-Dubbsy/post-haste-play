@@ -20,11 +20,14 @@ export function makeLeft({ yard, me, duo = null }) {
   const at = (x, z) => [W / 2 + (x - fit.x) * fit.k, H / 2 + (z - fit.z) * fit.k];
   function map(B) {
     if (!fit) plan(); g.setTransform(R, 0, 0, R, 0, 0); g.clearRect(0, 0, W, H); g.lineCap = 'round'; const f = yard.fence;
+    const tags = [], put = [];
     for (const s of f.sides) {
       const v = B.rows[s.i]?.v ?? 0, a = at(s.ax, s.az), e = at(s.ax + s.ux * s.len, s.az + s.uz * s.len), line = (k, c, w) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(...a); g.lineTo(a[0] + (e[0] - a[0]) * k, a[1] + (e[1] - a[1]) * k); g.stroke(); };
       line(1, s.i === near ? 'rgba(255,210,58,.75)' : 'rgba(255,255,255,.38)', 5); if (v > 0.01) line(v, v >= 1 ? '#35c45c' : '#e0a92e', 5);
-      const o = s.len * fit.k < 26 ? 11 : 10, x = (a[0] + e[0]) / 2 - s.nx * o, y = (a[1] + e[1]) / 2 - s.nz * o; g.font = '700 12px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = s.i === near ? '#ffd23a' : '#fff'; g.fillText(String(s.i + 1), x, y);
+      const o = s.len * fit.k < 26 ? 11 : 10; tags[s.i === near ? 'unshift' : 'push']([s.i, (a[0] + e[0]) / 2 - s.nx * o, (a[1] + e[1]) / 2 - s.nz * o]);
     }
+    // the numbers: his own side first, and none on top of another (the little sides of a step in the line)
+    g.font = '700 12px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; for (const [i, x, y] of tags) { if (put.some((q) => Math.hypot(q[0] - x, q[1] - y) < 10)) continue; put.push([x, y]); g.fillStyle = i === near ? '#ffd23a' : '#fff'; g.fillText(String(i + 1), x, y); }
     const dot = (q, c) => { let [x, y] = at(q.x, q.z); const out = x < 5 || y < 5 || x > W - 5 || y > H - 5; x = Math.max(5, Math.min(W - 5, x)); y = Math.max(5, Math.min(H - 5, y)); g.fillStyle = c; g.strokeStyle = '#14181c'; g.lineWidth = 1.5; if (out) { g.globalAlpha = 0.7; g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); g.globalAlpha = 1; return; } g.save(); g.translate(x, y); g.rotate(-q.heading); g.beginPath(); g.moveTo(0, -6.5); g.lineTo(4.5, 4.5); g.lineTo(0, 2.4); g.lineTo(-4.5, 4.5); g.closePath(); g.fill(); g.stroke(); g.restore(); };
     for (const m of duo?.mates || []) dot(m.state, duo.colour(m.n)); dot(me.state, '#fff');
   }

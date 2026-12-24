@@ -21,13 +21,13 @@ export const strong = (kind) => kind === 'loader' || kind === 'ex';
 export const below = (f, r) => (r.up ? f.runs.find((o) => !o.gate && o.side === r.side && o.s0 === r.s0 && (o.up || 0) === r.up - 1) || null : null);
 /** Why nothing goes on this stretch of a tall fence yet, in one line, or ''. */
 export function tallWait(f, r) {
-  if (!f.tall || !r) return ''; const a = r.posts.map((i) => f.posts[i]).filter(isTall);
+  if (!(f.tall || f.slide !== undefined) || !r) return ''; const a = r.posts.map((i) => f.posts[i]).filter(isTall);
   if (a.length && a.every((p) => p.state === 'set') && a.some((p) => p.brace !== 2)) return 'The big posts are braced. Give the concrete a minute to set';
   const b = below(f, r); return b && !(b.mesh.state === 'tight' && b.tied) ? 'Finish the mesh below it first: rolled out, pulled and tied' : '';
 }
 /** One tick, on the host's page: braces come off when the concrete has set, and a post somebody left without them goes over bit by bit. held(p): is somebody at it? */
 export function tallStep(f, dt, held = () => false) {
-  if (!f.tall) return; for (const p of f.posts) { if (!isTall(p)) continue;
+  if (!f.tall && f.slide === undefined) return; for (const p of f.posts) { if (!isTall(p)) continue;
     if (p.state === 'set' && p.brace !== 2) { if (f.cure ? p.cured : (p.brT = (p.brT || 0) + dt) > BIG.secs) p.brace = 2; }
     else if (p.state === 'post' && !p.drop && p.fill > 0.5 && p.lean < BIG.most && !held(p)) { if ((p.brT = (p.brT || 0) + dt) > 5) { p.brT = 0; p.lean = Math.min(BIG.most, (p.lean || 0) + BIG.lean / 12); } } }
 }

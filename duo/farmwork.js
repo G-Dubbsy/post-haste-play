@@ -40,9 +40,11 @@ export function farmMoved(f, q, pal) {
 }
 
 // ── the second pair of hands ──
-const HELP = { fset: /^(tip|fill|tamp)$/, fbrace: /^(lift|spike|wrap|twist)$/, fwire: /^(roll|fetch|up|rig|pull|mend)$/ }, helps = (c, ph) => { const k = Object.keys(HELP).find((n) => (c || '').startsWith(n)); return !!k && HELP[k].test(ph || ''); };
-/** For the one at work (P: your pass): 1 while your friend stands at you with nothing of their own on, and two hands help this. */
-export const farmHelp = (pal, st, P) => (pal.on && !pal.w && P && HELP[P.kind] && HELP[P.kind].test(P.phase || '') && hypot(pal.x - st.x, pal.z - st.z) < (P.kind === 'fwire' ? HANDS + 2 : HANDS) ? 1 : 0);
+const HELP = { fset: /^(tip|fill|tamp)$/, fbrace: /^(lift|spike|wrap|twist)$/, fwire: /^(roll|fetch|up|rig|pull|mend)$/ };
+/** Is what he is at something two do better? */
+export const helps = (c, ph) => { const k = Object.keys(HELP).find((n) => (c || '').startsWith(n)); return !!k && HELP[k].test(ph || ''); };
+/** For the one at work (P: your pass, L: everybody else): 1 while a friend stands at you with nothing of their own on, and two hands help this. */
+export const farmHelp = (L, st, P) => (L.some((pal) => pal.on && !pal.w && P && HELP[P.kind] && HELP[P.kind].test(P.phase || '') && hypot(pal.x - st.x, pal.z - st.z) < (P.kind === 'fwire' ? HANDS + 2 : HANDS)) ? 1 : 0);
 /** The line that says so. close: you are already at it, so it comes before a start prompt at your feet. */
 export function farmTell(pal, st, N) {
   if (!pal.on || !pal.w || !helps(pal.c, pal.ph)) return null; const d = hypot(pal.x - st.x, pal.z - st.z); if (d > CALL) return null; const c = pal.c, at = [pal.x, 6.5, pal.z], wire = c.startsWith('fwire');

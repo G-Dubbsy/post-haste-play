@@ -3,6 +3,7 @@
 //   on the street   now and then one of the three comes out, walks past the fence you are building, stops, says what they think of it and goes home. Agnes has her beagle along
 //   at the door     come by a house where you did a Project: four or five stars and they come out and wave. One or two and they come out, see who it is and turn their back
 //   anybody who walks out of such a house waves or looks away too (life/people.js asks mind)
+//   their own story   the first time you meet them after something happened to them (play/story.js)
 //   as a neighbour on your line, and as the customer: play/folks.js, with their own words from here
 // What they remember is the company's own book of stars (play/stars.js co.stars.last), and what you left half done (co.theirs). Without a company (Quick Build) nobody remembers anything.
 // The host has them, everybody sees them (duo/folksync.js). Any number of players. No three.js. Nobody is ever hurt.
@@ -11,21 +12,25 @@
 //   L.step(dt)     L.words(p, key)     their own words for it, or null     L.mind(p)     'happy' | 'cross' | undefined     L.near(d)     one of the three who lives near and is at home     L.dress(p, h)
 import { stream } from '../gen/rand.js';
 import { CAST, ANY } from './castwords.js';
+import { freshWords } from './story.js';
 
 const { hypot, min, max, abs } = Math;
 /** Seconds and feet, all guesses. first, gap: when one of the three goes for a walk. see: how near you have to come before somebody comes to the door, on foot and at the wheel. rest: before the same door opens for you again. */
 export const LOCALS = { first: [25, 60], gap: [80, 170], reach: 330, see: [95, 210], rest: [150, 280], most: 2, stay: 24, meet: 24, look: 6.5, from: 7, to: 20.5 };
 
+/** When they have news of their own (play/story.js) they tell it instead of one of these, once. */
+const TELL = /^(street|chat)$/;
+
 export function makeLocals(X) {
   const { S, life, send, say, openAt, nearest, quality, quiet } = X, A = life.people, T = life.T, R = stream(X.seed, 'locals/out'), W = life.W, homes = T.homes.filter((h) => h.lot.who);
-  let t = 0, next = R.range(...LOCALS.first), think = 0, lastSaid = -99; const rest = new Map(), door = new Set(); let stars = new Map(), people = {};
+  let t = 0, next = R.range(...LOCALS.first), think = 0, lastSaid = -99; const rest = new Map(), door = new Set(); let stars = new Map(), people = {}; const told = new Map();
   /** What the book says, once a second: this part of town by address, and the three of them wherever they lived when you built it. */
   function read() {
     stars = new Map(); people = {}; const co = X.co; if (!co) return; for (const r of co.stars?.last || []) { const [m, at] = r.at.split('/'); if (+m === (co.moves || 0)) stars.set(at, r.s); if (r.p) people[r.p] = r.s; }
     for (const [at, v] of Object.entries(co.theirs || {})) if (v.k === 'left') stars.set(at, 1);
   }
   const feel = (s) => (s >= 4 ? 'happy' : s <= 2 ? 'cross' : undefined), mind = (p) => feel(p.cast ? people[p.cast] : stars.get(p.home?.lot.key)), out = (id) => A.people.some((p) => p.cast === id && !p.gone && (!p.hidden || p.role !== 'customer'));
-  const words = (p, k) => { const m = mind(p), of = (w) => w && ((m && w[`${k}_${m}`]) || w[k]); return of(CAST[p.cast]?.say) || (p.role === 'customer' && k !== 'street' ? null : of(ANY)) || null; };
+  const words = (p, k) => { const tale = p.cast && (TELL.test(k) || (k === 'hello' && p.cast === 'ray')) && told.get(p.cast) !== X.co?.story?.[p.cast]?.n && freshWords(X.co, p.cast); if (tale) { told.set(p.cast, X.co.story[p.cast].n); return tale; } const m = mind(p), of = (w) => w && ((m && w[`${k}_${m}`]) || w[k]); return of(CAST[p.cast]?.say) || (p.role === 'customer' && k !== 'street' ? null : of(ANY)) || null; };
   const open = (h) => h.ok && !A.kit.busy(h) && h.lot !== S.customer && (h !== T.customer || A.customer.hidden), day = () => life.opt.time > LOCALS.from && life.opt.time < LOCALS.to && !W.wet;
   /** Who it is that comes out of that house: always the same body, and the dog on the lead. */
   function dress(p, h) { p.home = h; p.cast = h.lot.who; p.seed = (X.seed * 31 + h.i * 977 + 13) >>> 0; const c = CAST[p.cast]; if (c) { p.pace = c.pace; if (c.dog) p.dog = { x: h.inside[0], z: h.inside[1], h: 0, v: 0, gait: 0, sniff: 0, kind: c.dog, col: '#8a3f6a' }; } return p; }

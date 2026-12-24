@@ -11,12 +11,14 @@
 import { clamp, lane, brake, EARLY } from './common.js';
 import { beatQ, fallQ, beatBands, fallBands, row, note, LETGO } from '../grade.js';
 import { standOn } from '../route.js';
+import { makeRoll } from './slide.js';
 
 /** How much harder a tube gate is than a 12 ft one, by its length: 8 ft -1, 16 ft +1. The rings are up to WINDOW narrower or wider, and a long one is slower to lift and drops further at the latch end. Every other gate: 0. */
 export const WINDOW = 0.35, heavy = (leaf) => (leaf.farm ? clamp((leaf.width - 12) / 4, -1, 1) : 0);
 const R = 2.3, AT = 1.5, SLIDE = 2.3, PAY = [20, 20, 25, 20], WORD = ['bottom', 'top'], OPEN = 1.35;
 
 export function makeGate(ctx, run, rev = false) {
+  if (run.leaf.slide) return makeRoll(ctx, run);      // one that rolls: fence/passes/slide.js
   const f = ctx.fence, side = f.sides[run.side], L = lane(f, side, false, run.s0, run.s0 + run.len), leaf = run.leaf, [hp, lp] = run.posts.map((i) => f.posts[i]), bay = f.bays[run.bays[0]]; void rev;
   const bad = 1 - ((hp.setQ ?? 1) + (lp.setQ ?? 1)) / 2, H = f.spec.height, HY = [H * 0.16 + 0.22, H * 0.84 + 0.22], inS = side.uz * side.nx - side.ux * side.nz > 0 ? 1 : -1, wide = (leaf.double ? run.len / 2 : run.len) - 0.5;
   const big = heavy(leaf), ez = 1 - WINDOW * big;

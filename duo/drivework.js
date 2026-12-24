@@ -5,6 +5,8 @@ import { undriven, rigName } from '../fence/passes/drive.js';
 import { byMachine, drivenNames } from '../fence/driven.js';
 
 const { hypot, atan2, min } = Math, REACH = 14, FAR = REACH, CLOSE = 6.5, STAND = 1.35, HOLD = new Set(['stand', 'climb', 'hold', 'pound', 'deep']);
+/** Is he at a post somebody can hold plumb for him? */
+export const driveAsks = (pal) => !!pal.c?.startsWith('drive') && HOLD.has(pal.ph);
 export const DRIVE_THE = { drive: 'the driven posts', drivem: 'the driven posts' }, DRIVE_WORDS = { drive: 'Drive the posts', drivem: 'Drive the posts with the machine' }, DRIVE_DOING = { drive: 'driving posts', drivem: 'driving posts with the machine' };
 export const DRIVE_KIND = new Set(['drive', 'drivem']);
 

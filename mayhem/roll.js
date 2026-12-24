@@ -5,6 +5,7 @@
 import { H, ROLL_LEN, ROLL_FT, rollRadius } from './world.js';
 import { clamp } from './people.js';
 import { emit } from '../shared/bus.js';
+import { slopeAt } from '../shared/rise.js';
 
 const { sin, cos, abs, max, hypot, sign, PI, SQRT1_2 } = Math;
 export const STAND_Q = { x: SQRT1_2, y: 0, z: 0, w: SQRT1_2 };                 // on its end
@@ -17,7 +18,7 @@ export function makeRolls(M) {
     const r = rollRadius(left), t = W.add('roll', { x, z, y: W.gy(x, z) + (up ? ROLL_LEN / 2 : r) + 0.04, heading: heading + PI / 2, q: up ? STAND_Q : null, v, data: { left, trail: [], loose: false } }); size(t); t.body.wakeUp(); return t;
   }
   function size(t) { const r = rollRadius(t.data.left); if (t.data.r !== r) { t.data.r = r; t.cols[0].setRadius(r); t.cols[0].setMass(30 + t.data.left * 1.8); } }
-  const slope = (x, z) => [(W.gy(x + e, z) - W.gy(x - e, z)) / (2 * e), (W.gy(x, z + e) - W.gy(x, z - e)) / (2 * e)];
+  const O = {}, slope = (x, z) => { slopeAt(x, z, O); return [(W.gy(x + e, z) - W.gy(x - e, z)) / (2 * e) + O.x, (W.gy(x, z + e) - W.gy(x, z - e)) / (2 * e) + O.z]; };
 
   function step() {
     for (const t of W.things.values()) {

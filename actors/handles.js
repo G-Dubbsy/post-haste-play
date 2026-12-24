@@ -14,6 +14,7 @@
 //                                                somewhere. soft: he did not ask for it (work just let go of him), so it comes to him more than he goes to it
 //   wheelOf(st, kind)                            where the wheel touches the ground
 //   lean(o, now, dt)                             how far it leans over: o.tilt, o.tiltV
+import { BARROW_HILL } from './slope.js';
 const { sin, cos, abs, min, max, hypot, atan2, exp, sign } = Math;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => atan2(sin(a), cos(a)), near = (v, to, s) => (v < to ? min(to, v + s) : max(to, v - s)), smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
@@ -80,8 +81,10 @@ export function push(st, kind, { dx = 0, dz = 0, top = 8, feet = 0 }, dt, world 
   // the handles go round the wheel: forward the nose comes round to where he pushes, backward his feet do
   const turn = mag <= 0.05 ? 0 : b.back ? clamp(side, -1, 1) * most * 0.5 : lerp(clamp(wrap(atan2(-dx, -dz) - h) * 4.5, -1, 1) * mag, clamp(side, -1, 1), feet) * most; b.w = near(b.w, turn, of('swing') * dt);
   // and the wheel rolls. It does not care for a push from the side
-  const want = mag <= 0.05 ? 0 : b.back ? -of('back') * mag : top * mag * smooth(0.25, 0.9, c), lazy = of('coast') + FEEL.drag * abs(b.v);
-  b.v = near(b.v, want, dt * (b.back ? of('stop') : want > b.v ? of('go') : lazy));
+  let want = mag <= 0.05 ? 0 : b.back ? -of('back') * mag : top * mag * smooth(0.25, 0.9, c), lazy = of('coast') + FEEL.drag * abs(b.v);
+  const g = world?.grade ? world.grade(wx, wz, h, 2) : 0, load = min(1.3, b.load), hill = abs(g) > 0.01 && (mag > 0.05 || abs(b.v) > 0.3);      // on a hill it is slow going up and it pulls going down
+  if (hill && g > 0 && want > 0) want *= max(0.35, 1 - g * lerp(BARROW_HILL.slow[0], BARROW_HILL.slow[1], load));
+  b.v = near(b.v, want, dt * (b.back ? of('stop') : want > b.v ? of('go') : lazy)); if (hill && !(g > 0 && b.v <= 0)) b.v = min(b.v - g * lerp(BARROW_HILL.pull[0], BARROW_HILL.pull[1], load) * dt, 15);
 
   if (world) deep(D0, world, wx, wz, h, L0);
   if (b.w) { const h1 = h + b.w * dt; if (!world || deep(D1, world, wx, wz, h1, L, D0)) h = h1; else b.w = 0; }      // something in the way of the handles: they stop there

@@ -6,6 +6,7 @@
 //   const W = makeWorld({ solids, ground, bounds, rng });
 //   const t = W.add('gnome', { x, z, heading }); t.body, t.cur [x, y, z, qx, qy, qz, qw], t.prev
 //   W.step();  W.remove(t);
+import { hasRise, slopeAt } from '../shared/rise.js';
 import { stock } from '../shared/stock.js';
 let R = null;
 let coming = null;                                                          // two askers at once must share one copy: starting the engine twice breaks it
@@ -20,6 +21,8 @@ export const G_DOLL = groups(DOLL, SOLID | MACHINE | LOOSE), G_LOOSE = groups(LO
 const ALONG_Z = { x: SQRT1_2, y: 0, z: 0, w: SQRT1_2 };                       // turns an upright capsule or cylinder to lie along z
 
 // r: how wide it is to a swung pipe or a boot. h: how tall. hold: what a person carries it as. trip: you can catch a boot on it.
+/** What rolls down a hill by itself, from how steep, how hard the hill pulls it, and how fast it goes at most, ft/s. */
+const ROUND = new Set(['pipe', 'post', 'roundpost', 'can', 'bucket']), ROLL_DOWN = { from: 0.05, pull: 30, top: 11 };
 export const KINDS = {
   pipe:    { get long() { return stock.rail; }, rad: 0.09, mass: 42, h: 0.25, hold: 'rail', trip: true, rest: 0.3, fric: 0.5, ring: true, roll: 1.2 },
   post:    { long: 9, rad: 0.11, mass: 22, h: 0.25, hold: 'post', trip: true, rest: 0.3, fric: 0.5, ring: true, roll: 1.2 },
@@ -70,7 +73,7 @@ export function makeWorld({ solids = [], ground = null, bounds = [-200, -200, 20
     const cols = cs.map((c) => W.createCollider(c.setMass(K.mass / cs.length).setFriction(K.fric).setRestitution(K.rest).setCollisionGroups(K.lite ? G_LITE : kind === 'roll' ? G_ROLL : G_LOOSE), body));
     if (v) body.setLinvel({ x: v[0], y: v[1], z: v[2] }, true); if (w) body.setAngvel({ x: w[0], y: w[1], z: w[2] }, true);
     const t = { id: nextId++, kind, K, body, cols, cur: [x, y, z, rot.x, rot.y, rot.z, rot.w], prev: null, vel: [0, 0, 0], age: 0, cool: 0, awake: true, home: [x, z], data }; t.prev = t.cur.slice(); things.set(t.id, t);
-    if (!v && !w) body.sleep(); return t;
+    if (!v && !w && !(hasRise() && ROUND.has(kind) && steep(x, z))) body.sleep(); return t;      // a round thing set down on a hill rolls
   }
   function remove(t) { if (!things.delete(t.id)) return; W.removeRigidBody(t.body); t.gone = true; }
 
@@ -85,9 +88,18 @@ export function makeWorld({ solids = [], ground = null, bounds = [-200, -200, 20
   const machine = (kind, spec) => mover((MACH[kind] || MACH.truck)(spec), MACHINE, LOOSE | DOLL | ROLL | LITE);
   const stander = (tall = 1) => mover([R.ColliderDesc.capsule(2 * tall, 0.7 * tall).setTranslation(0, 2.75 * tall, 0)], STAND, LOOSE);
 
+  // ── On a hill (shared/rise.js) what is round and lies on its side rolls down ──
+  const O = {}, steep = (x, z) => { slopeAt(x, z, O); return hypot(O.x, O.z) > ROLL_DOWN.from; };
+  function downhill() {
+    for (const t of things.values()) {
+      if (!ROUND.has(t.kind) || !t.awake || t.kinematic || t.held || t.body.isSleeping() || !steep(t.cur[0], t.cur[2]) || t.cur[1] - gy(t.cur[0], t.cur[2]) > (t.K.rad || t.K.cyl[0]) + 0.5) continue;
+      const [, , , a, b, g, w] = t.cur, ax = t.K.long ? 2 * (a * g + w * b) : 2 * (a * b - w * g), az = t.K.long ? 1 - 2 * (a * a + b * b) : 2 * (b * g + w * a), l = hypot(ax, az); if (l < 0.8) continue;      // on its end it stands
+      const rx = az / l, rz = -ax / l, v = t.body.linvel(), along = v.x * rx + v.z * rz, more = -(O.x * rx + O.z * rz) * ROLL_DOWN.pull * H; if (abs(along + more) < ROLL_DOWN.top || abs(along + more) < abs(along)) t.body.setLinvel({ x: v.x + rx * more, y: v.y, z: v.z + rz * more }, true);
+    }
+  }
   // ── Step ──
   function step() {
-    W.step();
+    if (hasRise()) downhill(); W.step();
     for (const t of things.values()) {
       const c = t.prev; t.prev = t.cur; t.cur = c; t.age += H; if (t.cool > 0) t.cool -= H; t.awake = t.kinematic || !t.body.isSleeping();
       if (!t.awake) { for (let i = 0; i < 7; i++) t.cur[i] = t.prev[i]; t.bang = 0; t.vel[0] = t.vel[1] = t.vel[2] = 0; continue; }

@@ -4,11 +4,12 @@ import * as THREE from 'three';
 import { on } from '../shared/bus.js';
 import { GRADES, zone, PERFECT } from './grade.js';
 import { TONE, WORD_TONE, GLOW, LOOK, leanTone } from './look.js';
+import { lift, riseAt } from '../shared/rise.js';
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), rnd = (a, b) => a + (b - a) * Math.random();
 
 /** air: what throws the bits (view/fx.js). Without it (dev pages) this throws its own. */
-export function createFx({ scene, air = null }) {
+export function createFx({ scene, air = null, stepAt = null }) {      // stepAt(x, z): how much higher the wood stands there, where its panels step down a hill
   const root = new THREE.Group(); scene.add(root); const off = [];
   // ── bits in the air ──
   const N = 900, P = [], pos = new Float32Array(N * 3), look = new Float32Array(N * 4), size = new Float32Array(N * 2); let head = 0;
@@ -76,10 +77,10 @@ export function createFx({ scene, air = null }) {
     cutU.uCutA.value = 0; cutU.uAsp.value = camera.aspect;
     for (let i = words.length - 1; i >= 0; i--) {
       const o = words[i]; o.t += dt; if (o.t >= WD.hold + WD.fade) { bin(o); words.splice(i, 1); continue; }
-      const up = Math.tan(camera.fov * Math.PI / 360), d = W3.set(o.x, o.y, o.z).distanceTo(camera.position), over = REACH * LOOK.ring.size * clamp(d / 10, 0.8, 2.6) / (Math.max(1, d) * up), em = WD.size * 2, h = em * CH / EM; W3.project(camera); if (W3.z > 1 || !Number.isFinite(W3.x)) W3.set(0, 0.1, 0.98);
+      const up = Math.tan(camera.fov * Math.PI / 360), d = lift(W3.set(o.x, o.y, o.z)).distanceTo(camera.position), over = REACH * LOOK.ring.size * clamp(d / 10, 0.8, 2.6) / (Math.max(1, d) * up), em = WD.size * 2, h = em * CH / EM; W3.project(camera); if (W3.z > 1 || !Number.isFinite(W3.x)) W3.set(0, 0.1, 0.98);
       let x = W3.x, y = clamp(W3.y + over + WD.gap * 2 + em * 0.9, -0.35, 0.86) + WD.rise * 2 * Math.min(1, o.t / (WD.hold + WD.fade)); const half = h * CW / CH / camera.aspect * 0.36, side = Math.max(0, 0.97 - half); x = clamp(x, -side, side); y = Math.min(y, sayLow() - em * 0.75); const B = boardAt(dt); if (y + em * 0.75 > B.low) x = clamp(Math.max(x, B.right + half), -side, side);      // the whole word, on a phone held upright too, and beside the what-is-left board, never behind it
       W3.set(x, y, 0.5).unproject(camera).sub(camera.position).normalize(); const near = 9 / Math.max(0.2, W3.dot(camera.getWorldDirection(VIEW))), H = h * 9 * up; const seen = clamp(o.t / 0.06) * clamp((WD.hold + WD.fade - o.t) / WD.fade);
-      for (const s of [o.s, o.glow]) if (s) { s.position.copy(camera.position).addScaledVector(W3, near); s.scale.set(H * CW / CH, H, 1); s.material.opacity = seen; }
+      for (const s of [o.s, o.glow]) if (s) { s.position.copy(camera.position).addScaledVector(W3, near); s.position.y -= riseAt(s.position.x, s.position.z); s.scale.set(H * CW / CH, H, 1); s.material.opacity = seen; }
       if (o.glow) o.glow.material.opacity = seen * (WD.glow + (1 - WD.glow) * Math.exp(-((o.t / WD.shine) ** 2)));      // a short shine, then it settles
       const top = (CH / 2 - WORD_Y + EM * 0.42) / EM, low = (CH / 2 - (o.two ? WHEN_Y + EM * 0.26 : WORD_Y + EM * 0.42)) / EM; cutU.uCut.value.set(x, y + (top + low) / 2 * em, o.wide / 2 / EM * em / camera.aspect, (top - low) / 2 * em); cutU.uCutA.value = seen;
     }
@@ -104,7 +105,7 @@ export function createFx({ scene, air = null }) {
   function drawTarget(G, camera) {
     const on = !!(G?.ring && G.bands && (G.err != null || G.bull != null)); tgt.visible = needle.visible = on; if (!on) return false;
     const bull = G.bull != null, v = bull ? G.bull : G.err, B = Array.isArray(G.bands[0]) ? G.bands[v < 0 ? 0 : 1] : G.bands, E = B[3], u = v / E, far = Math.max(0, bull ? Math.abs(u) - 1.6 : -u - 1.13); tgtU.uE.value.set(B[0] / E, B[1] / E, B[2] / E, 1); tgtU.uBull.value = bull ? 1 : 0;
-    const d = camera.position.distanceTo(tgt.position.set(G.x, G.y + 0.02, G.z)), k = RL.size * clamp(d / 10, 0.8, 2.6), inIt = zone(v, G.bands) === PERFECT; tgt.quaternion.copy(camera.quaternion); tgt.scale.setScalar(k); tgtU.uHot.value = inIt ? 1 : 0; tgtU.uA.value = bull ? 1 : clamp(1 - far / 9, 0.7, 1);
+    tgt.position.set(G.x, G.y + 0.02 + (stepAt?.(G.x, G.z) || 0), G.z); const d = camera.position.distanceTo(lift(W3.copy(tgt.position))), k = RL.size * clamp(d / 10, 0.8, 2.6), inIt = zone(v, G.bands) === PERFECT; tgt.quaternion.copy(camera.quaternion); tgt.scale.setScalar(k); tgtU.uHot.value = inIt ? 1 : 0; tgtU.uA.value = bull ? 1 : clamp(1 - far / 9, 0.7, 1);
     let r = bull ? Math.min(1.6, Math.abs(u)) * (RING + SPAN) : u < 0 ? RING - u * SPAN : Math.max(0.05, RING - Math.min(1.13, u) * SPAN); if (bull) r = Math.max(0.09, r);
     needle.position.copy(tgt.position); needle.quaternion.copy(camera.quaternion); needle.scale.setScalar(k * r); needle.visible = far < 7; movU.uW.value = RL.mover / r; movU.uA.value = clamp(1.1 - far / 7) * (inIt ? 1 : 0.9); return true;
   }

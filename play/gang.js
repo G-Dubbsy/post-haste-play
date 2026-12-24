@@ -12,6 +12,7 @@ import { stepFor } from '../fence/passes/drive.js';
 import { byMachine } from '../fence/driven.js';
 import { stream } from '../gen/rand.js';
 import { E } from '../shared/press.js';
+import { lookOf } from './outmen.js';
 
 const { hypot, max, min, round } = Math, clamp = (v) => max(0, min(1, Number(v) || 0));
 /** To try it without Career. */
@@ -21,13 +22,15 @@ export const GANG = { near: 9, most: 6, pace: [4.6, 7.6], trip: 3, again: 0.8, s
 const NEEDS = { set: ['posts', 'concrete'], drive: ['posts'], rail: ['pipe'], mesh: ['mesh'], stringer: ['pipe'], board: ['panel'], fset: ['posts'], fbrace: ['panel'], fwire: ['mesh'], base: ['posts'], tpanel: ['panel'], clamp: ['mesh'], bag: ['concrete', 'pipe'] }, NONE = [];
 const CARRY = { dig: 'shovel', set: 'mixbarrow', drive: 'posts', rail: 'sticks', mesh: 'mesh', ties: 'twister', rings: 'hogrings', stringer: 'lumber', board: 'boards', tops: 'saw', fset: 'fposts', fbrace: 'frails', fwire: 'fmesh', fclip: 'hammer', fhot: 'pliers', base: 'tfeet', tpanel: 'gate', clamp: 'tbucket', bag: 'tbag' };
 
+/** Where a man is while he is out with the other truck: far from everything. */
+const OFF = -4000;
 export function makeGang(X, { say, ask }) {
   const boss = !X.duo?.guest, url = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('crew'), test = url === null ? NONE : TRY.slice(0, max(0, min(TRY.length, Number(url) || 1)));
   let men = [], help0 = null, build0 = null, heard = null, R = stream(X.seed, 'gang'); const list = () => { const L = X.hired; return (Array.isArray(L) && L.length ? L : test).slice(0, GANG.most); };
   const ready = () => !!X.mh && !!X.mh.M === X.level > 0, f = () => X.fence, B = () => X.build, wait = (secs = 6) => ({ do: 'idle', secs });
 
   function hire(man) {
-    const i = men.length, c = X.help.hire(i), n = X.help.crew.length; X.scene?.add(c.person.obj); const body = boss ? c : X.duo.crew(X.help.crew)[n - 1]; X.mh.crew(body, `crew${n}`);
+    const i = men.length, c = X.help.hire(i, lookOf(man)), n = X.help.crew.length; X.scene?.add(c.person.obj); const body = boss ? c : X.duo.crew(X.help.crew)[n - 1]; X.mh.crew(body, `crew${n}`);
     const g = { i, body, tag: `H${i}`, name: String(man.name || 'The new one'), man, c, n, order: null, u: null, leg: '', t: 0, have: 0, tool: false, owed: {}, lying: 0, skip: new Map(), pick: 0, open: '', heard: 0, told: '', w: 0 };
     if (boss) { g.H = makeHands({ fence: f(), man, st: c.state, free: X.yard.room?.free || null, seed: X.seed * 13 + i * 7 + 5, shout: X.shout, used: (k, side) => { g.have--; X.haul?.load?.men?.used(k, side); }, pay: (d) => { for (const k in d) g.owed[k] = (g.owed[k] || 0) + d[k]; } }); rest(g); } men.push(g); return g;
   }
@@ -107,7 +110,8 @@ export function makeGang(X, { say, ask }) {
 
   function host(dt) {
     const owed = !B().pass; for (const g of men) {
-      g.t += dt; if (owed) { for (const k in g.owed) B()[k] = (B()[k] || 0) + g.owed[k]; if (Object.keys(g.owed).length) g.owed = {}; }      // a player's own piece of work is paid by what comes in while he is at it, so this waits until he is done
+      g.t += dt; if (X.away?.(g.man.id)) { if (!g.off) { drop(g); hand(g); g.order = null; g.off = true; g.c.give([wait(99)]); } g.c.state.x = OFF; g.c.state.z = OFF; continue; } if (g.off) { g.off = false; [g.c.state.x, g.c.state.z] = X.help.roam(1.6, 9); rest(g); }
+      if (owed) { for (const k in g.owed) B()[k] = (B()[k] || 0) + g.owed[k]; if (Object.keys(g.owed).length) g.owed = {}; }      // a player's own piece of work is paid by what comes in while he is at it, so this waits until he is done
       const p = rec(g); if (p) p.working = g.w === 1 && p.mode === 'free'; if (!g.order) continue; if (B().done) { drop(g); g.order = null; rest(g); continue; }
       if (!up(g) && !(g.u && byPlayer(g.u))) continue;      // he ducks, laughs or lies in the grass: he goes on with it, unless he landed too far from it (work)
       if (g.u) { if (byPlayer(g.u)) { drop(g); g.c.give([wait(1)]); } else if (g.leg === 'walk') slow(g, dt); continue; }
@@ -140,7 +144,9 @@ export function makeGang(X, { say, ask }) {
     step(dt) {
       if (X.help !== help0 || B() !== build0) { help0 = X.help; build0 = B(); men = []; R = stream(X.seed, 'gang'); }      // Career: another Project
       if (!X.help || !ready()) return; f().gang ||= () => men.map((g) => g.body.state);      // who holds a panel (fence/tempview.js)
-      const L = boss ? list() : heard || NONE; while (men.length < L.length) hire(L[men.length]); if (boss) host(dt); else { men.forEach((g, i) => { g.busy = !!L[i]?.o; }); B().hired = L; }
+      const L = boss ? [...men.map((g) => g.man), ...list().filter((m) => !men.some((g) => g.man === m || (m.id !== undefined && g.man.id === m.id)) && !X.away?.(m.id))].slice(0, GANG.most) : heard || NONE;
+      // whoever is here stays in his place in the line. Sent out with the other truck (play/out.js): he comes in when he is back
+      while (men.length < L.length) hire(L[men.length]); if (boss) host(dt); else { men.forEach((g, i) => { g.busy = !!L[i]?.o; }); B().hired = L; }
     },
     /** The circle is on him: he stands still to listen, and Q and R go through the list. */
     pointed(key, input) {

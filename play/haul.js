@@ -79,7 +79,7 @@ export function makeHaul({ S, place: lay = null, truck, auger, loader = null, ex
     /** Host: the friend's ramps, takes and drops. */
     remote(v) { if (!v) return; if (v.at) gear?.remote(); else if (v.wn) H.winch?.pull(); else if (v.rp) trailer.ramps(!trailer.rampsDown); else if (v.u) H.unchain(); else if (v.r) H.shed?.take(v.r); else H.load?.apply(v); },
     /** For the link (host): the count, the chains, the drive. */
-    pack() { return { tk: truck.id, tl: trailer.id, gr: gear?.pack(), ...(career ? { cg: cargo?.kind || '', rd: trailer.state.ramps > 0.5 ? 1 : 0 } : null), hl: H.load?.pack(), hc: chained ? 1 : 0, dv: drive.on ? 1 : 0, th: Math.round(trailer.state.heading * 1000) / 1000, ...H.load?.packGround(), hd: H.shed?.pack(), w1: truck.wearing.pack(), w2: trailer.wearing.pack() }; },
+    pack() { return { tk: truck.id, ti: trailer.id, ga: gear?.pack(), ...(career ? { cg: cargo?.kind || '', rd: trailer.state.ramps > 0.5 ? 1 : 0 } : null), hl: H.load?.pack(), hc: chained ? 1 : 0, dv: drive.on ? 1 : 0, th: Math.round(trailer.state.heading * 1000) / 1000, ...H.load?.packGround(), hd: H.shed?.pack(), w1: truck.wearing.pack(), w2: trailer.wearing.pack() }; },
     /** A friend's piled-high armful, on his body over here. */
     arms(person, carry, n) { pileOn(person, KIND[carry], n); },
     get ride() { return ride; }, /** Career: out at the door, to load the truck (play/shopload.js). */ getOut() { if (ride) { getOff(); put = true; } }, /** Career: left behind, so into the passenger seat from wherever he is. */ hopIn() { if (!duo || ride || me.on || me.hopping || st.busy || st.carry || yard.working) return false; ride = true; place = freeSeat(); outT = 0; put = true; return true; }, /** Which seat he has: 1 beside the driver. */ get place() { return ride ? place : 0; },
@@ -91,9 +91,9 @@ export function makeHaul({ S, place: lay = null, truck, auger, loader = null, ex
     get nearRamps() { const r = trailer.at(0, trailer.spec.end + 3.3); return !me.on && hypot(me.state.x - r.x, me.state.z - r.z) < 2.8; },
     step(input) {
       if (chained && cargo) cargo.taken = true;      // nobody climbs on it while it's tied down
-      if (guest) gear?.heard(duo.now.gr); gear?.step(1 / 60, input);
+      if (guest) gear?.heard(duo.now.ga); gear?.step(1 / 60, input);
       if (guest) {
-        const N = duo.now; if (N.tk) truck.become(N.tk); if (N.tl) trailer.become(N.tl); if (N.hl && N.hl !== H.seen) { H.seen = N.hl; H.load?.unpack(N.hl); } H.load?.unpackGround(N.hb, N.hp); H.load?.lose(N.hx); H.shed?.unpack(N.hd); if (career && N.cg !== undefined) heard(N); else if (N.hc === 0 && chained) { chained = false; auger.taken = false; trailer.ramps(true); } if (N.th != null && me.on !== truck) trailer.aim(N.th); drive.paint(N.dv === 1);
+        const N = duo.now; if (N.tk) truck.become(N.tk); if (N.ti) trailer.become(N.ti); if (N.hl && N.hl !== H.seen) { H.seen = N.hl; H.load?.unpack(N.hl); } H.load?.unpackGround(N.hb, N.hp); H.load?.lose(N.hx); H.shed?.unpack(N.hd); if (career && N.cg !== undefined) heard(N); else if (N.hc === 0 && chained) { chained = false; auger.taken = false; trailer.ramps(true); } if (N.th != null && me.on !== truck) trailer.aim(N.th); drive.paint(N.dv === 1);
         truck.wearing.unpack(N.w1); trailer.wearing.unpack(N.w2);      // the dents and the dirt the host has on them
         // the drive is over: out at the door, once (joined after it: stay where the link put you)
         if (N.dv === 1) { put = false; if (!seen && hypot(truck.state.x - S.truck.x, truck.state.z - S.truck.z) > 60) { seen = true; H.look(truck.state.heading); } } else if (N.dv === 0 && !ride) put = true;

@@ -10,7 +10,7 @@ import { RIVAL } from './prices.js';
 import { lotToWorld } from '../gen/lot.js';
 
 const W = 700, H = 372, MID = 186, FAR = 44, IN = 104, { max, min, round } = Math;
-export const LOOKS = { his: ['#2f7d4f', '#fff', 'Yours'], long: ['#2d6a8e', '#fff', 'Under way'], call: ['#e8641c', '#fff', "Today's calls"], theirs: ['#7a4a8c', '#fff', RIVAL.name], shop: ['#23303a', '#fff', 'The shop'] };
+export const LOOKS = { his: ['#2f7d4f', '#fff', 'Yours'], long: ['#2d6a8e', '#fff', 'Under way'], out: ['#8a5a1e', '#fff', 'Your crew'], call: ['#e8641c', '#fff', "Today's calls"], theirs: ['#7a4a8c', '#fff', RIVAL.name], shop: ['#23303a', '#fff', 'The shop'] };
 const AREA = { park: 'Park', school: 'School', diamond: 'Ball diamond' };
 
 /** Who has which address. calls: today's, whoever's turn it is. */
@@ -22,6 +22,7 @@ export function pinsOf({ S, co, calls }) {
     if (co.theirs?.[l.key]) return { ...p, k: 'theirs', t: RIVAL.name, say: co.theirs[l.key].k === 'left' ? `you left it half done, ${RIVAL.name} finished it` : co.theirs[l.key].k === 'late' ? `you gave no price, ${RIVAL.name} did` : `${RIVAL.name} was cheaper` };
     if (done) return { ...p, k: 'his', s: r?.s || 0, t: r ? '★'.repeat(r.s) : 'Built', say: r ? `your fence, ${r.s} of 5 stars. "${r.w}"` : 'your fence' };
     if (s) return { ...p, k: 'long', t: `${max(1, round(s.p * 100))}%`, say: `you are at it: ${max(1, round(s.p * 100))}% done` };
+    if (co.out?.some((o) => o.at === l.key)) return { ...p, k: 'out', t: 'Crew', say: 'your crew is at work there' };
     if (c && !no) return { ...p, k: 'call', t: '', c, say: `${c.kind}, ${c.feet} ft` };
     return { ...p, say: 'no fence of yours here yet' };
   });

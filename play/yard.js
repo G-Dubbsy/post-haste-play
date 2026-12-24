@@ -13,14 +13,16 @@ import { makeProject } from '../gen/project.js';
 import { FENCE } from '../actors/poses.js';
 import { on, emit } from '../shared/bus.js';
 import { drags } from './gates.js';
+import { SLIDE } from '../fence/slide.js';
 import { oldOn } from '../fence/old.js';
 import { stepFor } from '../fence/passes/drive.js';
 import { plugAt } from '../fence/farm.js';
 import { isUp as runUp, between } from '../fence/passes/down.js';
 import { isLong, cures } from './site.js';
 import { makeFenceSync } from '../duo/fencesync.js';
+import { lowOf } from '../gen/slopelot.js';
 
-const { hypot, atan2 } = Math, NAMES = { house: 'the house', tree: 'a tree', yardfence: 'your own fence', yardgate: 'the gate', truck: 'your truck', pole: 'a pole', deck: 'the deck', shed: 'the shed', pool: 'the pool', hedge: 'the hedge', fence: "the neighbour's fence" };
+const { hypot, atan2 } = Math, NAMES = { house: 'the house', tree: 'a tree', yardfence: 'your own fence', yardgate: 'the gate', truck: 'your truck', pole: 'a pole', deck: 'the deck', shed: 'the shed', pool: 'the pool', hedge: 'the hedge', powerbox: 'the power box', fence: "the neighbour's fence" };
 /** ?shape= ?height= ?colour= ?weight= ?kind= ?style= ?stain= ?old= ?posts= on the link force what the Project rolls. */
 export function ask() { const q = typeof location === 'undefined' ? null : new URLSearchParams(location.search), w = {}; if (!q) return w; for (const k of ['shape', 'colour', 'weight', 'kind', 'style', 'stain', 'old', 'posts', 'gate', 'hot']) if (q.get(k)) w[k] = q.get(k); if (+q.get('height')) w.height = +q.get('height'); return w; }
 /** ?ground=clay on the link: what the ground is like in Quick Build (LOTS in fence/ground.js). */
@@ -35,7 +37,7 @@ function dropOff({ fence, world, lay, auger, keep }) {
 export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, duo = null, project = null, keep = false, digger = null }) {      // Career: keep the machines where they are; digger: the one that digs this Project
   const C = S.customer, at = (x, z) => lotToWorld(C, x, z), J = project || makeProject(S, seed, ask()), { points, inside } = J; void at;
   const trees = S.trees.filter((t) => hypot(t.x - inside[0], t.z - inside[1]) < 55 && t.near).map((t) => ({ x: t.x, z: t.z, r: 10 * t.s }));
-  const ground = makeGround({ seed, along: points, trees, from: S.customer.from, kind: J.soil || askSoil() || 'easy' }), fence = oldOn(makeFence({ points, ground, inside, gates: J.gates, closed: J.closed, pads: J.pads || [], spec: J.spec, house: J.house, gaps: J.gaps, pads: J.pads || [] }), J, { ground, inside, seed }), free = (x, z) => world.free(x, z, 1, (s) => /^yard|traffic/.test(s.tag || '')), st = me.state;
+  const ground = makeGround({ seed, along: points, trees, from: S.customer.from, kind: J.soil || askSoil() || 'easy', low: lowOf(S, J) }), fence = oldOn(makeFence({ points, ground, inside, gates: J.gates, closed: J.closed, pads: J.pads || [], spec: J.spec, house: J.house, gaps: J.gaps, pads: J.pads || [] }), J, { ground, inside, seed }), free = (x, z) => world.free(x, z, 1, (s) => /^yard|traffic/.test(s.tag || '')), st = me.state;
   if (keep && isLong(J)) { fence.cure = cures(J); fence.book = makeFenceSync(fence, { boss: true }); }      // Career: one of several days (play/site.js)
   S.cut = fence.posts.map((p) => [p.x, p.z]);      // where a post goes through the front path the path is sawn out (play/place.js)
   fence.freeAt = (x, z) => world.free(x, z, 0.8, (s) => /^yard|traffic|auger/.test(s.tag || ''));      // nobody pulls mesh from inside the house
@@ -43,7 +45,7 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
   FENCE.top = fence.spec.height;      // hands go to this fence's top rail
   const rigs = [auger, loader, ex].filter(Boolean), rides = () => !!me.on && rigs.includes(me.on), digs = (m) => !!m?.digs && rigs.includes(m), onRig = () => digs(me.on); let lastRig = digger || auger; fence.rigs = () => rigs;
   /** The machine that digs: the one somebody is on, or the last one anybody dug with. */
-  const bigOne = () => (fence.tall && fence.posts.some((p) => isTall(p) && p.state === 'mark') && !duo?.mates.some((m) => m.machine) && rigs.find((m) => m !== auger && digs(m))) || null;      // a tall fence with big holes left: the one that can dig them (fence/tall.js)
+  const bigOne = () => ((fence.tall || fence.slide !== undefined) && fence.posts.some((p) => isTall(p) && p.state === 'mark') && !duo?.mates.some((m) => m.machine) && rigs.find((m) => m !== auger && digs(m))) || null;      // a tall fence with big holes left: the one that can dig them (fence/tall.js)
   const rig = () => (digs(me.on) ? (lastRig = me.on) : duo?.mates.some((m) => digs(m.machine)) ? (lastRig = duo.mates.find((m) => digs(m.machine)).machine) : bigOne() || (digs(lastRig) ? lastRig : auger));      // the skid steer digs while it has the auger on (play/gear.js)
   fence.parked = () => [...rigs.filter((m) => me.on !== m), ...(fence.rig && !fence.rig.on ? [{ state: { x: fence.rig.x, z: fence.rig.z, heading: fence.rig.h }, solid: { hx: 3.1, hz: 4 } }] : [])];      // the machine stays where it was left: the work goes round it. fence.rig: the one with the post pounder on it (fence/passes/drive.js)
   /** One person: the same work list as for two (duo/work.js), with nobody at the other end. */
@@ -149,7 +151,7 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
   const gateRuns = fence.runs.filter((r) => r.gate), gateOn = new Set();
   function gateTick(dt) {
     for (const r of gateRuns) {
-      const L = r.leaf, o = r.wall; if (L.state === 'shut' && L.want !== undefined && L.swing !== L.want) { const v = dt * (drags(L) ? 0.28 : 0.8); L.swing += Math.max(-v, Math.min(v, L.want - L.swing)); if (L.swing === 0) { L.hit = fence.t; emit('gateShut', { x: o?.x ?? st.x, y: 3, z: o?.z ?? st.z }); } }      // one hung badly drags round
+      const L = r.leaf, o = r.wall; if (L.state === 'shut' && L.want !== undefined && L.swing !== L.want) { const v = dt * (L.slide ? SLIDE.run / r.len * (drags(L) ? 0.2 + 0.25 * Math.max(0, Math.sin(L.swing * 40)) : 1) : drags(L) ? 0.28 : 0.8); L.swing += Math.max(-v, Math.min(v, L.want - L.swing)); if (L.swing === 0) { L.hit = fence.t; emit('gateShut', { x: o?.x ?? st.x, y: 3, z: o?.z ?? st.z }); } }      // one hung badly drags round
       const shut = !!o && L.state === 'shut' && L.swing <= 0.12; if (shut !== gateOn.has(r)) { if (shut) { gateOn.add(r); world.add(o); } else { gateOn.delete(r); world.remove(o); } }
     }
   }

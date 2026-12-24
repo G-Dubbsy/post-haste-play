@@ -29,7 +29,7 @@ export function makeHelp({ S, yard, world, truck, auger, seed }) {
     return roam(1.6, 8);
   })();
   const beside = (i, r0, r1) => { if (!room.tight) for (let k = 0; k < 40; k++) { i = Math.min(i, last); const s = fence.sides[i], [x, z] = yard.spot(i, R.range(8, s.len - 8), R.range(r0, r1)); if (inner(x, z, 1.4, 6) && offBox(x, z, 0)) return [x, z]; } return roam(); };
-  const man = (n, p, pace) => { const c = makeCrew({ person: makePerson({ seed: (seed * 7 + n * 13) % 90, role: 'crew' }), x: p[0], z: p[1], heading: R.range(-3, 3), world, pace }); crew.push(c); return c; };
+  const man = (n, p, pace, look = (seed * 7 + n * 13) % 90) => { const c = makeCrew({ person: makePerson({ seed: look, role: 'crew' }), x: p[0], z: p[1], heading: R.range(-3, 3), world, pace }); crew.push(c); return c; };
   const near = (p, dx, dz) => [p[0] + dx, p[1] + dz], apart = (() => { const got = []; return (from = null) => { let best = null, bd = -1; for (let i = 0; i < 40; i++) { const p = roam(1.6, 9), d = Math.min(99, ...got.map((q) => hypot(p[0] - q[0], p[1] - q[1])), hypot(p[0] - pile[0], p[1] - pile[1]) * 1.3); if (d > bd) { bd = d; best = p; } } got.push(best); void from; return best; }; })(),
     hauler = man(1, apart(), 5.4), tidy = man(2, apart(), 4.8); let pipe = null, told = '', due = 12;
   /** Layout: tape from the last mark, then fresh paint on the next, down the sides nobody has dug yet. */
@@ -55,7 +55,7 @@ export function makeHelp({ S, yard, world, truck, auger, seed }) {
     /** Some Projects get a third man, with a length of pipe on his shoulder (play/cast.js). */
     third() { pipe = man(3, apart(), 4.6); return pipe; },
     /** One of the hired crew (play/gang.js): i, the number on the list. */
-    hire(i) { return Object.assign(man(20 + i * 3, roam(1.6, 9), 5.2), { hired: true }); },      // one of the company's own (play/gang.js): he is paid by name, not as a helper for the day
+    hire(i, look) { return Object.assign(man(20 + i * 3, roam(1.6, 9), 5.2, look), { hired: true }); },      // one of the company's own (play/gang.js): he is paid by name, not as a helper for the day
     /** What's lying around. mh.add does nothing on Calm. */
     scatter(mh0, full, clutter = 1) {
       // pointing (?point=1): everything lies where it always did. Only what would lie half over another kind of thing, or over the work on the fence, moves a little (play/grabs.js)

@@ -14,6 +14,7 @@ import { size } from './outline.js';
 import { makeKeepOff } from './keepoff.js';
 import { PAST } from './fallen.js';
 import { dress } from './keys.js';
+import { lift } from '../shared/rise.js';
 
 const { sin, cos, hypot, min, max, PI } = Math, H = 1 / 60, NO = [], HOLD = 0.35, EACH = 0.13, WHY = { full: 'Hands full', none: 'None left', other: 'Put that down first', jump: 'Put that down to jump or climb' };
 
@@ -106,7 +107,7 @@ export function makeAim({ scene, cam, me, y = () => 0, world, free, grabs, load,
   // ── The label, over the thing itself ──
   const css = document.createElement('style'); css.textContent = '.alab{position:fixed;left:0;top:0;pointer-events:none;z-index:4;transition:opacity .1s;white-space:nowrap;padding:5px 12px 6px 7px;border-radius:10px;background:rgba(16,20,24,.74);border-left:4px solid #fff;font-size:17px;font-weight:700;line-height:1.35;box-shadow:0 2px 9px rgba(0,0,0,.28)} .alab b{display:inline-block;min-width:1.15em;padding:0 7px;margin-right:8px;border-radius:5px;background:#eef3f5;color:#1a2024;text-align:center} .alab small{display:block;font-size:13px;font-weight:600;opacity:.8;margin-left:3px} .alab.dim{border-left-color:rgba(255,255,255,.4)} .afull{position:fixed;left:0;top:0;pointer-events:none;z-index:4;font-size:16px;font-weight:700;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.8);white-space:nowrap} @media (max-width:700px){.alab{font-size:15px}}'; document.head.append(css);
   const tag = document.createElement('div'), faint = document.createElement('div'); tag.id = 'pick'; tag.className = 'alab off'; faint.id = 'full'; faint.className = 'afull'; faint.style.opacity = 0; parent.append(tag, faint); const V = new THREE.Vector3(), keepOff = makeKeepOff(); let text = '', px = 0, py = 0, w = 0, h = 0;
-  const screen = (x, up, z) => { V.set(x, y(x, z) + up, z).applyMatrix4(cam.matrixWorldInverse); const back = V.z > -0.5, f = 1 / Math.tan(cam.fov * PI / 360), d = max(0.5, -V.z); return [((back ? (V.x < 0 ? -1 : 1) : V.x * f / cam.aspect / d) + 1) / 2 * innerWidth, (1 - (back ? -0.3 : V.y * f / d)) / 2 * innerHeight]; };
+  const screen = (x, up, z) => { lift(V.set(x, y(x, z) + up, z)).applyMatrix4(cam.matrixWorldInverse); const back = V.z > -0.5, f = 1 / Math.tan(cam.fov * PI / 360), d = max(0.5, -V.z); return [((back ? (V.x < 0 ? -1 : 1) : V.x * f / cam.aspect / d) + 1) / 2 * innerWidth, (1 - (back ? -0.3 : V.y * f / d)) / 2 * innerHeight]; };
   function rows(c, touch) {
     const K = (k, s) => `<div>${touch ? '' : `<b>${k}</b>`}${s}</div>`; let j = '', dim = false; { const o = c.s === 'job' ? c : also, S = o && work(o.id); if (o === c && !S) return null; dim = o === c && !!S.dead; if (S && (o === c || !S.dead)) j = S.dead ? `<div style="margin-left:4px">${S.say}</div>` : K('Space', S.say); }
     const a = load()?.arm, small = c.more ? [c.n > 1 ? `${c.n} here${!c.eSay || c.single || touch ? '' : '. Hold E for more'}` : '', a && a.k === c.k ? `${a.n} in your arms` : c.have ? `${c.have} in your arms` : ''].filter(Boolean).join(', ') : ''; return { html: (c.e && c.eSay ? K('E', c.eSay) : '') + (c.s && c.sSay ? K('Space', c.sSay) : '') + j + (small ? `<small>${small}</small>` : ''), dim };

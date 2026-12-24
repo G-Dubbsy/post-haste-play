@@ -20,6 +20,7 @@ import * as THREE from 'three';
 import { E } from '../shared/press.js';
 import { makeKeepOff } from './keepoff.js';
 import { dress } from './keys.js';
+import { lift } from '../shared/rise.js';
 
 const { sin, cos, hypot, min, max } = Math, TURN = 4, STICKY = 0.9, WITHIN = 13, SEEN = 0.15, NO = [];
 
@@ -65,7 +66,7 @@ export function makePick({ scene, cam, me, sources, free, y = () => 0, parent = 
       if (!n) { if (shown) { shown = false; tag.classList.add('off'); text = ''; } label.box = null; return; }
       const K = (k, w) => `${touch ? '' : `<b>${k}</b>`}${w}`, more = [...(other || []).map(([k, w, m]) => `${K(k, w)}${touch ? ' (Switch)' : ''}${m > 0 ? `, ${m} more` : ''}`), ...[].concat(c?.more || []).map(([k, w]) => K(k, w))].filter(Boolean), head = n.dead ? n.say : K(KEY, n.say), html = head + more.map((m) => `<small>${m}</small>`).join('');
       if (html !== text) { const fresh = !text || !text.startsWith(head); text = html; tag.innerHTML = html; dress(tag); tag.classList.toggle('note', !c && !n.dead); tag.classList.toggle('why', !!n.dead); if (fresh) { tag.classList.remove('new'); void tag.offsetWidth; tag.classList.add('new'); } label.w = tag.offsetWidth; label.h = tag.offsetHeight; }
-      V.set(n.x, y(n.x, n.z) + (n.y ?? 3), n.z).applyMatrix4(cam.matrixWorldInverse); const behind = V.z > -0.5, f = 1 / Math.tan(cam.fov * Math.PI / 360), d = max(0.5, -V.z), nx = behind ? (V.x < 0 ? -1 : 1) : V.x * f / cam.aspect / d, ny = behind ? -0.3 : V.y * f / d, w = label.w || 200, h = label.h || 40;
+      lift(V.set(n.x, y(n.x, n.z) + (n.y ?? 3), n.z)).applyMatrix4(cam.matrixWorldInverse); const behind = V.z > -0.5, f = 1 / Math.tan(cam.fov * Math.PI / 360), d = max(0.5, -V.z), nx = behind ? (V.x < 0 ? -1 : 1) : V.x * f / cam.aspect / d, ny = behind ? -0.3 : V.y * f / d, w = label.w || 200, h = label.h || 40;
       let [X, Y] = keepOff(min(innerWidth - w / 2 - 12, max(w / 2 + 12, (nx + 1) / 2 * innerWidth)), min(innerHeight * 0.74 - h, max(innerHeight * 0.2, (1 - ny) / 2 * innerHeight - h - 14)), w, h); const o = over?.box; if (o && Math.abs(X - o.x) < (w + o.w) / 2 + 8 && Y < o.y + o.h + 8 && Y + h > o.y - 8) { Y = o.y - h - 10 > innerHeight * 0.1 ? o.y - h - 10 : o.y + o.h + 10; [X, Y] = keepOff(X, Y, w, h); }
       const k = shown ? 0.35 : 1; px += (X - px) * k; py += (Y - py) * k; tag.style.translate = `${(px - w / 2).toFixed(1)}px ${py.toFixed(1)}px`; /* not transform: the little pop (scale) would then throw it to the left, over the table */ label.box = { x: px, y: py, w, h }; if (!shown) { shown = true; tag.classList.remove('off'); }
     }; label.tag = tag; label.box = null; return label;

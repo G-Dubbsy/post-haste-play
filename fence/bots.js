@@ -52,10 +52,11 @@ export function makeBot(level = 'good', seed = 7, own = null) {
     if (P.kind === 'dig') {
       if (P.phase === 'drill' && B.fence?.snag) { out.act = Math.floor(t * 9) % 2 === 0; return out; }
       if (P.phase === 'drill') { if ((S.load || 0) > K.shy && ease <= 0) ease = 0.2 + R.range(0, 0.06); ease -= dt; out.act = ease <= 0; out.mx = steer(S.lean, 1); } else lineUp(P, player, out, dt);
+    } else if (P.kind === 'set' && P.phase === 'brace') { out.my = 0; out.act = true;      // a big post: hold it till the braces are nailed
     } else if (P.kind === 'set') {
       if (P.phase === 'walk') { out.act = P.near < 0.5 + K.hand * 3 && P.near > -2; aim = null; } else { aim ??= 1.02 + R.bell() * K.pour * 1.6; out.act = P.phase !== 'plumb' && P.fill < aim; if (P.phase === 'plumb') out.my = 0, out.mx = steer(S.lean, 0.8); }
     } else if (P.kind === 'drive' || P.kind === 'drivem') { driveBot(P, S, out, steer);
-    } else if (P.kind === 'rail' || P.kind === 'ties' || P.kind === 'rings' || P.kind === 'barb' || P.kind === 'down') {
+    } else if (P.kind === 'rail' || P.kind === 'ties' || P.kind === 'rings' || P.kind === 'barb' || P.kind === 'down' || P.kind === 'smesh') {
       const b = P.beat, v = Math.max(1, player.speed); if (P.phase === 'cut') { cutTo ??= 1.02 + R.bell() * K.pour * 1.6; out.act = (P.saw || 0) < cutTo; return out; } cutTo = null;
       if (P.zip) { out.act = level === 'good' || P.zip.k < (level === 'bad' ? 0.45 : 0.85); return out; }
       if (b !== target) { target = b; aim = R.bell() * K.hand * 1.6 + K.late * R.next(); hit = false; if (level === 'bad' && R.chance(0.16)) aim = 9; }
@@ -76,6 +77,11 @@ export function makeBot(level = 'good', seed = 7, own = null) {
       else if (P.phase === 'lift') { target ??= 1 + R.bell() * K.hand; out.act = P.lift < target; }
       else if (P.phase === 'level') { out.my = Math.abs(P.tilt) > 0.5 + K.hand * 8 ? Math.sign(P.tilt) : 0; if (!out.my && tap < -0.2) tap = 0.06; out.act = tap > 0; }
       else if (P.phase === 'spring') { const e = P.err ?? 0, slack = (level === 'bad' ? 0.6 : level === 'sloppy' ? 0.25 : 0.08) / (1 + 2 * (P.tries || 0)); out.my = Math.abs(e) > slack ? -Math.sign(e) : 0; if (!out.my && tap < -0.4) tap = 0.06; out.act = tap > 0; }
+    } else if (P.kind === 'sroll' || P.kind === 'scatch' || P.kind === 'shang' || P.slide) {      // a slide gate: fence/passes/slide.js
+      out.my = 0; tap -= dt; aim ??= R.bell() * K.hand * 1.4 + K.late;
+      if (P.phase === 'level') { out.my = Math.abs(P.tilt) > 0.5 + K.hand * 8 ? Math.sign(P.tilt) : 0; if (!out.my && tap < -0.2) tap = 0.06; out.act = tap > 0; }
+      else if (P.phase === 'open' || P.phase === 'back') out.act = P.err != null && P.err < -0.35 + aim * 4;
+      else if (P.err != null) { if (Math.abs(P.err - aim) < 0.05 + K.hand * 0.5 && tap < -0.25) { tap = 0.06; aim = R.bell() * K.hand * 1.4 + K.late; } out.act = tap > 0; }
     } else if (P.kind === 'gate') {                            // four steps: fence/passes/gate.js
       out.my = 0; tap -= dt; aim ??= R.bell() * K.hand * 1.6 + K.late;
       if (P.phase === 'lift') { target ??= 1 + R.bell() * K.hand; out.act = P.lift < target; }

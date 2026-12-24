@@ -3,6 +3,7 @@
 //   circle { x, z, r, top, tag }
 // Anything lower than 0.6 ft is stepped over. Pushing out the short way means you always slide, never stick.
 
+import { riseAt } from '../shared/rise.js';
 const LOOSE = /^(yard(?!fence|gate|old)|traffic|delivery|truck|trailer|auger|loader|ex$|gear|bin|tree|pole|sign|hydrant)/, CELL = 24, key = (i, j) => i * 73856093 ^ j * 19349663;
 
 /** y(x, z): height of the ground there. Only for drawing; everything moves on the flat. */
@@ -52,7 +53,7 @@ export function makeCollider(solids = [], y = () => 0) {
       if (list) for (const s of list) {
         if (seen.get(s) === stamp || s === skip || s.off || (typeof skip === 'function' && skip(s))) continue; seen.set(s, stamp);
         if ((s.r != null && s.r < 1.6) || (s.r == null && Math.min(s.hx, s.hz) < 0.25 && s.top < 7)) continue;
-        const c = Math.cos(s.rot || 0), q = Math.sin(s.rot || 0), hx = (s.r ?? s.hx) + pad, hz = (s.r ?? s.hz) + pad, top = (s.top ?? 9) + pad + (api.hill ? api.hill(s.x, s.z) : 0);
+        const c = Math.cos(s.rot || 0), q = Math.sin(s.rot || 0), hx = (s.r ?? s.hx) + pad, hz = (s.r ?? s.hz) + pad, top = (s.top ?? 9) + pad + (api.hill ? api.hill(s.x, s.z) : 0) + riseAt(s.x, s.z);
         const ox = (ax - s.x) * c - (az - s.z) * q, oz = (ax - s.x) * q + (az - s.z) * c, dx = (bx - ax) * c - (bz - az) * q, dz = (bx - ax) * q + (bz - az) * c, dy = by - ay;
         let t0 = 0, t1 = 1, ok = true;
         for (const [o, d, lo, hi] of [[ox, dx, -hx, hx], [oz, dz, -hz, hz], [ay, dy, -99, top]]) {

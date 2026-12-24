@@ -70,7 +70,7 @@ export function makeShopLoad({ X, co, shop, homes, curb, inShopBox, site, room, 
     /** Off to somewhere else: what still lies at the finished Project is fetched. Answers what to say, '' when nothing was left. */
     leave() { if (!tidy()) return ''; const A = about(), fee = fetchFee(A); for (const t of A.tools) X.kit.aboard(t); for (const t of A.carts) X.mh.takeOut(X.you, t); for (const q of A.piles) haul.load.fewer(q, q.n); if (!fee) return ''; pay(fee, 'The yard crew, picking up'); return `The yard crew picks up what you left there: ${cash(fee)}${lefts(A.tools.length + A.carts.length + A.piles.length)}`; },
     first(L) {
-      const all = { ...L.onTruck }; for (const k of KINDS) L.onTruck[k] = 0; if (inShopBox()) { L.refresh(); on = true; putOut(all, [...(X.kit?.list.values() || [])].filter((t) => t.s === 'a' && !BIG[t.id].always)); sayT = 0.4; return; }
+      const all = { ...L.onTruck, ...(L.frame ? { gate: 0 } : null) }; for (const k of KINDS) L.onTruck[k] = 0; if (inShopBox()) { L.refresh(); on = true; putOut(all, [...(X.kit?.list.values() || [])].filter((t) => t.s === 'a' && !BIG[t.id].always)); sayT = 0.4; return; }
       // straight on from another Project: the crew brings a load out, and the rest waits at the shop
       const f = more(all), left = {}; let n = 0; for (const k of KINDS) { L.onTruck[k] = f[k] || 0; left[k] = max(0, all[k] - L.onTruck[k]); n += ceil(L.onTruck[k] / ARM[k][0]); } L.refresh(); putOut(left); pay(n * COST.armful); hud.say(`The yard crew brought the load out: ${cash(n * COST.armful)}. At the shop you can load it yourself`, 6);
     },

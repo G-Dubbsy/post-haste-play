@@ -16,6 +16,7 @@ import { boarding, boxUp, go } from './aboard.js';
 import { wheeled, push, lean, barOf } from './handles.js';
 import { makeLeap } from './leap.js';
 import { WX, WEATHER } from '../play/weather.js';
+import { FOOT_HILL } from './slope.js';
 
 const { sin, cos, abs, min, max, hypot, PI, exp } = Math;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, near = (v, to, s) => v < to ? min(to, v + s) : max(to, v - s), lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => Math.atan2(sin(a), cos(a)), smooth = (t) => t * t * (3 - 2 * t);
@@ -36,11 +37,12 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
   /** Is he at the narrow end of it (a post, the end of a fence), not at its face? */
   const tip = (s, x, z) => { if (s.r != null) return s.r < 1.6; if (min(s.hx, s.hz) > 0.5) return false; const c = cos(s.rot || 0), n = sin(s.rot || 0), lx = (x - s.x) * c - (z - s.z) * n, lz = (x - s.x) * n + (z - s.z) * c; return s.hx > s.hz ? abs(lx) > s.hx : abs(lz) > s.hz; };
   function walk(dt, input, yaw) {
-    const load = LOAD[st.carry || st.prop] ?? 1, s = sin(yaw), c = cos(yaw), dx = -s * input.my + c * input.mx, dz = -c * input.my - s * input.mx, mag = min(1, hypot(dx, dz)), topV = min((input.run || st.top ? lerp(WALK, RUN, 1) : WALK) * load * st.slow, st.top || 99);      // st.top: working along a fence, at the pace of the work (fence/passes/common.js stride)
+    const load = LOAD[st.carry || st.prop] ?? 1, s = sin(yaw), c = cos(yaw), dx = -s * input.my + c * input.mx, dz = -c * input.my - s * input.mx, mag = min(1, hypot(dx, dz)); let topV = min((input.run || st.top ? lerp(WALK, RUN, 1) : WALK) * load * st.slow, st.top || 99);      // st.top: working along a fence, at the pace of the work (fence/passes/common.js stride)
     const want = mag > 0.05 ? Math.atan2(-dx, -dz) : null, off = want === null ? 0 : wrap(want - st.heading), v0 = hypot(st.vx, st.vz);
     if (want !== null) {                                                        // turn: snappy at a walk, wider at a run
       const quick = lerp(15, 8.5, clamp((v0 - 6) / 10, 0, 1)); spinV += (clamp(off * 13, -quick, quick) - spinV) * (1 - exp(-dt * 30)); st.heading = wrap(st.heading + spinV * dt);
     } else spinV = near(spinV, 0, 60 * dt);
+    if (want !== null && world?.grade) topV *= min(1.08, max(0.6, 1 - world.grade(st.x, st.z, want, 2) * FOOT_HILL));      // slower up a hill
     if (want !== null && spinV) st.heading = abs(off) < 0.01 ? want : st.heading;
     const face = max(0.12, cos(off * 0.62) ** 2), tv = mag * topV * (abs(off) > 0.5 ? face : 1), tx = mag > 0.05 ? dx / hypot(dx, dz) * tv : 0, tz = mag > 0.05 ? dz / hypot(dx, dz) * tv : 0;
     const ex = tx - st.vx, ez = tz - st.vz, e = hypot(ex, ez), a = (mag > 0.05 ? (st.vx * tx + st.vz * tz < 0 ? 78 : 46) : 52) * dt * (WX.slick && SOFT.has(surface(st.x, st.z)) ? 1 - WEATHER.feet * WX.slick : 1), k = e > a ? a / e : 1; st.vx += ex * k; st.vz += ez * k;

@@ -27,6 +27,7 @@ import { tempPass } from './passes/temp.js';
 import { tempOrder, gateAgain, fallen } from './temphands.js';
 import { farmOrder } from './farmbuild.js';
 import { makeFGate } from './passes/farm.js';
+import { slideOrder } from './passes/slide.js';
 
 /** What a piece of work pays, by its grade (fence/grade.js). REALLY BAD costs money. */
 export const payFor = (base, q) => base * GRADES[stepOf(q)].pay;
@@ -86,7 +87,7 @@ export function makeBuild(fence, { shout = emit, free = null } = {}) {
     if (fence.spec.panel) { order.push((c) => makePlate(c, sd, false)); for (const r of rs) order.push((c) => (r.gate ? makePoolGate(c, r, false) : makePanel(c, r, false))); continue; }      // ornamental: plates on the deck, then a panel in every bay
     for (const r of work) order.push((c) => makeRail(c, r, false));
     for (const r of [...work].reverse()) order.push((c) => makeMesh(c, r, pullRev(fence, r, true)));
-    for (const r of rs) order.push((c) => (r.gate ? makeGate(c, r, false) : makeTies(c, r, farEnd(c, r))));
+    for (const r of rs) if (r.leaf?.slide) order.push(...slideOrder(r)); else order.push((c) => (r.gate ? makeGate(c, r, false) : makeTies(c, r, farEnd(c, r))));
     for (const r of [...work].reverse()) order.push((c) => makeRings(c, r, ringEnd(c, r)));      // back down the side: hog rings on the bottom wire
     if (fence.spec.barb) for (const r of [...work].reverse()) order.push((c) => makeBarb(c, r, barbEnd(c, r)));
   }

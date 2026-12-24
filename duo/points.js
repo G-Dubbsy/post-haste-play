@@ -19,11 +19,11 @@ import { dugOnes, bracesOf, openBrace, plugAt } from '../fence/farm.js';
 import { wrapClips } from '../fence/passes/farm.js';
 import { badOnes } from '../fence/bad.js';
 import { tiesOn } from '../fence/passes/strip.js';
-import { faceOf } from '../fence/model.js';
+import { faceOf } from '../fence/model.js'; import { isSlide, slideSpots, partsOf } from '../fence/slide.js';
 
 const { min, max } = Math;
 /** A piece at a time: more than one of you can be at the same stretch, each at a piece of their own. */
-export const PIECES = new Set(['dig', 'handdig', 'set', 'drive', 'plate', 'panel', 'tops', 'fset', 'fbrace', 'fclip', 'fhot', 'pull', 'fix']);
+export const PIECES = new Set(['dig', 'handdig', 'set', 'drive', 'plate', 'panel', 'tops', 'fset', 'fbrace', 'fclip', 'fhot', 'pull', 'fix', 'sroll', 'shang', 'scatch']);
 /** One at a time, in the words of the label. */
 export const HERE = { handdig: 'Dig this hole', set: 'Set this post', drive: 'Drive this post', plate: 'Bolt this post down', panel: 'Put this panel in', stringer: 'Put the stringers up here', tops: 'Cut this post top', gate: 'Hang the gate', fset: 'Stand this post up and tamp it', fbrace: 'Put this brace in', fclip: 'Fasten the wire to this post', fhot: 'Put the insulator on', fplug: 'Plug in the hot wire', funplug: 'Unplug the hot wire', pull: 'Pull this old post' };
 /** How far from a spot Space still takes hold. */
@@ -72,7 +72,9 @@ export function makePoints({ fence: f, holes, marks, st, rev = () => null, drivi
     panel: (q) => q.run.bays.map((i, j) => (f.bays[i].pan < 3 ? bay(q, 'panel', j) : null)).filter(Boolean),
     stringer: (q) => q.run.bays.map((i, j) => ((f.bays[i].ws?.length || 0) < rows ? bay(q, 'stringer', j) : null)).filter(Boolean),
     tops: (q) => posts(q.side).filter((p) => !p.wcut).map((p) => post(q, 'tops', p)),
-    gate: (q) => [{ ...on1(q, false, 1.5), id: `${q.id}:h`, say: q.run.leaf.redo ? 'Hang the gate again' : HERE.gate }],
+    // a slide gate (fence/slide.js): its own spots, and at the end the front roller post
+    ...Object.fromEntries(['sroll', 'shang', 'scatch', 'smesh'].map((k) => [k, (q) => slideSpots(f, q.run, k).map((o) => ({ id: `${q.id}:${o.key}`, x: o.post ? o.post.x : o.x, z: o.post ? o.post.z : o.z, say: o.say, rev: false, ...(o.post ? { cp: o.post.id, post: o.post } : { r: REACH }) }))])),
+    gate: (q) => (isSlide(q.run) ? [{ id: `${q.id}:h`, x: partsOf(f, q.run).front.x, z: partsOf(f, q.run).front.z, r: REACH, rev: false, say: q.run.leaf.redo ? 'Level the gate again' : 'Level the gate and roll it' }] : null) || [{ ...on1(q, false, 1.5), id: `${q.id}:h`, say: q.run.leaf.redo ? 'Hang the gate again' : HERE.gate }],
     // farm fence
     fset: (q) => dugOnes(f, q.side).filter((p) => p.state === 'hole' || p.state === 'post').map((p) => post(q, 'fset', p)),
     fbrace: (q) => bracesOf(f, q.side).filter((b) => openBrace(b) && f.posts[b.a].state === 'set' && f.posts[b.b].state === 'set').map((b) => { const A = f.posts[b.a], Z = f.posts[b.b], i = f.braces.indexOf(b); return { id: `${q.id}:${i}`, x: (A.x + Z.x) / 2, z: (A.z + Z.z) / 2, say: b.state === 'pop' ? 'Twist this brace tight again' : HERE.fbrace, cp: 2000 + i, brace: b, rev: false }; }),

@@ -19,9 +19,10 @@ import { lotToWorld } from './lot.js';
 import { specFor, makeFence } from '../fence/model.js';
 import { tempWords } from '../fence/temp.js';
 import { DRIVEN, drivenWords } from './project.js';
+import { slopeProject, SLOPE } from './slopelot.js';
 
 const { min, max, abs, round, hypot, cos, sin, sqrt, PI } = Math;
-export const PLACE_SHAPES = ['park', 'playground', 'school', 'outfield', 'backstop', 'tallstop'];      // the school's temp fence is a 'temp', like any other
+export const PLACE_SHAPES = ['park', 'playground', 'school', 'outfield', 'backstop', 'tallstop', 'hill'];      // the school's temp fence is a 'temp', like any other
 /** What each one asks for. lvl: see above. */
 const ASKS = {
   park: { heights: [4, 5, 5, 6], black: 0.6, lvl: 2 },
@@ -29,7 +30,9 @@ const ASKS = {
   school: { heights: [5, 6, 6], black: 0.35, lvl: 3 },
   temp: { kind: 'temp', lvl: 1 },
   outfield: { heights: [4, 5, 5, 6], black: 0.3, lvl: 2 },
+  hill: { lvl: SLOPE.lvl },      // the sledding hill (gen/slopelot.js)
   backstop: { heights: [8], black: 0.3, heavy: 1, lvl: 1 }, tallstop: { heights: [8], black: 0.3, heavy: 1, lvl: 3 },
+  slidegate: { lvl: 3 },      // a yard, not a place: its layout is in gen/project.js
 };
 const BRICK = [['brick', '#a4553c'], ['brick', '#8a4333'], ['brick', '#b98a63'], ['stone', '#a79d8c']], LEAF = ['maple', 'oak', 'oak', 'birch'];
 
@@ -201,6 +204,7 @@ function tempPlace(lot, P) {
   return { shape: P.shape, what: P.where, points, lot: P.pts, closed: P.closed, pads: [], gates: P.gates, gaps: [], spec, house: P.house, inside: at(P.inside), start: null, words: tempWords({ spec, feet, panels, what: P.where, gate: P.gate }), feet, par: round(1.9 * feet + 14 * P.corners + 22 * P.gates.length + 25), things: [], fences: [], colour: spec.colour, weight: spec.weight, key: { shape: P.shape, height: spec.height, colour: spec.colour, gate: P.gate } };
 }
 export function placeProject(S, seed, want = {}, k = 0) {
+  if (S.customer.slope) return slopeProject(S, seed, want, k);
   const lot = S.customer, P = lot.plan, up = !!P.tall && (want.shape === 'tallstop' || (!want.shape && !want.height && !want.posts && stream(seed, `tallstop/${k}`).next() < 0.5)),      /* Quick Build: one or the other. Career says which (play/career.js callOf) */ A = ASKS[up ? 'tallstop' : P.shape]; if (want.old || (want.shape && want.shape !== P.shape && !up) || (want.kind && want.kind !== (A.kind || 'chain'))) return null;
   if (A.kind === 'temp') return tempPlace(lot, P);
   const R = stream(seed, k ? `at place/${k}` : 'at place'), at = ([x, z]) => lotToWorld(lot, x, z), n = P.pts.length, points = P.pts.map(at), h = R.pick(A.heights), black = R.next() < A.black, heavy = R.next() < (A.heavy || 0.4);

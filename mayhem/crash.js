@@ -15,7 +15,7 @@ import { LIGHT, smallThings } from './small.js';
 import { gapOf } from './knock.js';
 
 const { sin, cos, abs, min, max, hypot, atan2, sqrt, exp, round, PI } = Math, clamp = (v, a, b) => v < a ? a : v > b ? b : v, r2 = (v) => round(v * 100) / 100, r3 = (v) => round(v * 1000) / 1000;
-const CAR = { car: 1, traffic: 1 }, METAL = { car: 1, traffic: 1, truck: 1, auger: 1, loader: 1, ex: 1 }, POST = { sign: 1, flag: 1, hoop: 1, ac: 1, bbq: 1, bike: 1, lounger: 1, wheelbarrow: 1 }, PLASTIC = { bin: 1, bins: 1, rainbarrel: 1, composter: 1, chairs: 1, kidpool: 1 }, STONE = { hydrant: 1, birdbath: 1, edge: 1, planter: 1 }, SOFT = { yardfence: 1, yardgate: 1 };
+const CAR = { car: 1, traffic: 1 }, METAL = { car: 1, traffic: 1, truck: 1, auger: 1, loader: 1, ex: 1, powerbox: 1 }, POST = { sign: 1, flag: 1, hoop: 1, ac: 1, bbq: 1, bike: 1, lounger: 1, wheelbarrow: 1 }, PLASTIC = { bin: 1, bins: 1, rainbarrel: 1, composter: 1, chairs: 1, kidpool: 1 }, STONE = { hydrant: 1, birdbath: 1, edge: 1, planter: 1 }, SOFT = { yardfence: 1, yardgate: 1 };
 const BIN = 100000;                                                            // the bins at the curb are numbered from here on the line, after everything in the street
 const GRIP = 30, MOST = 27;                                                  // ft/s² a sliding car loses, and the fastest a hit can send it
 

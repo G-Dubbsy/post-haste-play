@@ -2,10 +2,11 @@
 // shot, with the mouse able to lean it. At the end: the slow glide along the finished fence. Never inside a wall.
 import * as THREE from 'three';
 import { fwd } from '../fence/model.js';
+import { riseAt } from '../shared/rise.js';
 
 const { min, max, hypot, exp, sin, cos } = Math, clamp = (v, a = 0, b = 1) => max(a, min(b, v)), lerp = (a, b, t) => a + (b - a) * t;
 export function makeShots({ cam, view, world, build, me, folk = () => [] }) {
-  const p = new THREE.Vector3(), l = new THREE.Vector3(), wantP = new THREE.Vector3(), wantL = new THREE.Vector3(), eye = new THREE.Vector3(), p0 = new THREE.Vector3(), q0 = new THREE.Quaternion(), dir = new THREE.Vector3();
+  const p = new THREE.Vector3(), l = new THREE.Vector3(), L3 = new THREE.Vector3(), wantP = new THREE.Vector3(), wantL = new THREE.Vector3(), eye = new THREE.Vector3(), p0 = new THREE.Vector3(), q0 = new THREE.Quaternion(), dir = new THREE.Vector3();
   let held = false, back = 0, kick = 0, t = 0, yaw = 0, pitch = 0, idle = 9, reach = 1, fov = 58, glide = -1, duck = 0, over = 0, cut = false;
   const sides = build.fence.sides, long = sides.reduce((a, s) => a + s.len, 0);
   const along = (d, r) => { d = clamp(d, 0, long - 0.01); let i = 0; while (d > sides[i].len) d -= sides[i++].len; const s = sides[i]; return [s.ax + s.ux * d + s.nx * r, s.az + s.uz * d + s.nz * r]; };
@@ -38,20 +39,21 @@ export function makeShots({ cam, view, world, build, me, folk = () => [] }) {
       if (back > 0) { back = max(0, back - dt / 1.0); const k = back * back * (3 - 2 * back); p.copy(cam.position); cam.position.lerpVectors(p, p0, k); cam.quaternion.slerp(q0, k); }
       return;
     }
-    if (!held) { held = true; yaw = pitch = 0; reach = 1; p.copy(cam.position); cam.getWorldDirection(dir); l.copy(p).addScaledVector(dir, 14); if (finish) glide = 0; }
+    if (!held) { held = true; yaw = pitch = 0; reach = 1; p.copy(cam.position); p.y -= riseAt(p.x, p.z); cam.getWorldDirection(dir); l.copy(p).addScaledVector(dir, 14); if (finish) glide = 0; }
     const k = finish ? glideShot(dt) : passShot();
     yaw = clamp(yaw - look.x, -2.4, 2.4); pitch = clamp(pitch + look.y, -0.6, 0.5); if (idle > 1.1) { const e = exp(-dt * 1.8); yaw *= e; pitch *= e; }
     p.lerp(wantP, 1 - exp(-k * dt)); l.lerp(wantL, 1 - exp(-k * 1.35 * dt));
     // the mouse leans the shot round what it looks at
     eye.copy(p).sub(l); const r = hypot(eye.x, eye.z), a = Math.atan2(eye.x, eye.z) + yaw, up = clamp(Math.atan2(eye.y, r) - pitch, -0.12, 1.35), R = eye.length(); eye.set(l.x + sin(a) * cos(up) * R, max(1.2, l.y + sin(up) * R), l.z + cos(a) * cos(up) * R);
     // under the leaves, not in them: him and the machine can be anywhere in the yard
-    let low = 0; for (const f of [0, 0.3, 0.55]) low = max(low, view.leaves(lerp(eye.x, l.x, f), lerp(eye.y, l.y, f), lerp(eye.z, l.z, f)) / (1 - f)); duck = lerp(duck, low, 1 - exp(-dt * (low > duck ? 9 : 2.5))); eye.y = max(min(eye.y, 2.6), eye.y - duck);
+    const up3 = riseAt(l.x, l.z), ly = l.y + up3; let low = 0; for (const f of [0, 0.3, 0.55]) low = max(low, view.leaves(lerp(eye.x, l.x, f), lerp(eye.y, l.y, f) + up3, lerp(eye.z, l.z, f)) / (1 - f)); duck = lerp(duck, low, 1 - exp(-dt * (low > duck ? 9 : 2.5))); eye.y = max(min(eye.y, 2.6), eye.y - duck);
     // over people's heads at the end, not through them
     if (finish) { let up2 = 0; for (const q of folk()) { const d = hypot(q.x - eye.x, q.z - eye.z); if (d < 6) up2 = max(up2, 9.2 - max(0, d - 4) * 2); } over = lerp(over, up2, 1 - exp(-dt * (up2 > over ? 4 : 1.6))); eye.y = max(eye.y, over); }
     // and stops short of anything solid
-    const hit = world.ray(l.x, max(2.5, l.y), l.z, eye.x, eye.y, eye.z, 0.6, (s) => s.tag === 'auger' || s.tag === 'yardfence' || s.tag === 'truck' || s.tag === 'deck'); reach = hit < reach ? lerp(reach, hit, 1 - exp(-dt * 20)) : lerp(reach, hit, 1 - exp(-dt * 3)); if (reach < 0.995) eye.lerpVectors(l, eye, max(0.25, reach));
+    if (up3 || riseAt(eye.x, eye.z)) { eye.y = max(eye.y + up3, riseAt(eye.x, eye.z) + 1.2); L3.set(l.x, ly, l.z); } else L3.copy(l);      // on a hill the whole shot goes up with what it looks at
+    const hit = world.ray(l.x, max(2.5 + up3, ly), l.z, eye.x, eye.y, eye.z, 0.6, (s) => s.tag === 'auger' || s.tag === 'yardfence' || s.tag === 'truck' || s.tag === 'deck'); reach = hit < reach ? lerp(reach, hit, 1 - exp(-dt * 20)) : lerp(reach, hit, 1 - exp(-dt * 3)); if (reach < 0.995) eye.lerpVectors(L3, eye, max(0.25, reach));
     kick = max(kick * exp(-9 * dt), finish ? 0 : build.kickNow); const s = kick * 0.16, w = t * 47;
-    cam.position.copy(eye); cam.position.x += sin(w) * s; cam.position.y += sin(w * 1.37 + 1) * s; cam.up.set(0, 1, 0); cam.lookAt(l.x, l.y + sin(w * 1.1) * s * 0.5, l.z); me.person.mesh.visible = true;
+    cam.position.copy(eye); cam.position.x += sin(w) * s; cam.position.y += sin(w * 1.37 + 1) * s; cam.up.set(0, 1, 0); cam.lookAt(l.x, ly + sin(w * 1.1) * s * 0.5, l.z); me.person.mesh.visible = true;
     fov += ((cam.aspect < 0.9 ? 66 : 53) - fov) * (1 - exp(-dt * 3)); if (Math.abs(cam.fov - fov) > 0.02) { cam.fov = fov; cam.updateProjectionMatrix(); }
   }
   return { update, get glided() { const T = clamp(long / 11, 12, 17); return glide > T + 4; }, get gliding() { return glide >= 0; } };

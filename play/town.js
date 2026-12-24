@@ -6,6 +6,7 @@
 //   fenceUp(S, key, f)             its runs, the customer's shed and the neighbours' fences into the street, before anything reads them
 //   showDone({ list, scene, gl, env, dress, cam })   draws them
 import { siteOf, fits } from '../gen/street.js';
+import { stream } from '../gen/rand.js';
 import { sortSolids } from '../gen/solids.js';
 import { pickProject, makeProject, dressProject } from '../gen/project.js';
 import { agedBy } from '../fence/aged.js';
@@ -19,8 +20,9 @@ export function projectAt(S, seed, lot = S.customer, want = {}, memory = null) {
   if (lot.place) { const J = makeProject(T, js, want); return J && memory?.length ? pickProject(T, js, want, memory) : J; }      // the park and the like: one line each (gen/places.js)
   if (lot.field) { const J = makeProject(T, js, want); return J && memory?.length ? pickProject(T, js, want, memory) : J; } if (want.kind === 'farm' || want.shape === 'farm') return null;      // the field takes farm fence and nothing else, nobody else takes farm fence
   if (lot.shop && (want.shape === 'temp' || (!want.shape && js % 6 === 3))) { const J = makeProject(T, js, { ...want, shape: 'temp' }); if (J.shape === 'temp') return J; if (want.shape) return null; }      // temp panels round the shop's own yard, now and then
-  if (lot.shop) { if (want.shape && want.shape !== 'compound') return null; const J = makeProject(T, js, { shape: 'compound' }); return J.shape === 'compound' ? J : null; } if (lot.works) { if (want.shape && want.shape !== 'compound') return null; const J = makeProject(T, js, { ...want, shape: 'compound' }); return J.shape === 'compound' && J.spec.barb ? J : null; }      // the yard out in the industrial blocks takes a storage yard with barbed wire and nothing else
-  if (want.shape === 'compound') return null;
+  if (lot.shop || lot.works) { const ask = want.shape; if (ask && ask !== 'compound' && ask !== 'slidegate') return null;      // Quick Build: a swing gate or a slide gate, by the seed. Career says which (play/career.js callOf)
+    const make = (shape) => { const J = makeProject(T, js, { ...(lot.works ? want : null), shape }); return J?.shape === shape && (!lot.works || J.spec.barb) ? J : null; }; return (ask || stream(js, 'slidegate').next() < 0.5 ? make(ask || 'slidegate') : null) || (ask === 'slidegate' ? null : make('compound')); }      // the yard out in the industrial blocks takes a storage yard with barbed wire and nothing else
+  if (want.shape === 'compound' || want.shape === 'slidegate') return null;
   if (fits(T)) return pickProject(T, js, want, memory);
   if (want.shape && want.shape !== 'front') return null; const J = makeProject(T, js, { ...want, shape: 'front' }); return J.shape === 'front' ? J : null;
 }

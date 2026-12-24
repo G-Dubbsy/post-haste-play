@@ -13,6 +13,8 @@ export const SLOPE = {
   loose: 0.05, wait: 2, amble: 15,  // left without the hand brake on more than this: it goes after so many seconds, never faster than this (he can run 16.5)
   soft: 0.2, slide: 0.35, side: 0.1 // grass: too steep to climb from here on, and how it slides down sideways, from how steep
 };
+/** On foot: how much slower going up, for the slope. A wheelbarrow [empty, full of wet concrete]: the same, and how hard the hill pulls it, ft/s faster every second for the slope. */
+export const FOOT_HILL = 0.9, BARROW_HILL = { slow: [1.2, 3.2], pull: [9, 24] };
 /** Top speed and pull going up or down g, with load behind it (0 none, 1 a lot). */
 export const climb = (g, load, soft) => { const k = g > 0 ? max(0.35, 1 - g * (SLOPE.slow + SLOPE.loaded * load)) : 1 - g * SLOPE.fast; return soft && g > SLOPE.soft ? k * max(0, 1 - (g - SLOPE.soft) * 9) : k; };
 /** The speed after dt with no foot on anything. */

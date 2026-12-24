@@ -13,8 +13,8 @@
 import { badOnes, isBad } from '../fence/bad.js';
 import { drags } from './gates.js';
 
-/** few: so many small things he lets go, and one more for every so many feet (per) of a long fence. most: he names no more than the worst so many. walk, again: seconds he needs, the first time and to look at what was put right. */
-export const RAY = { few: 3, per: 40, most: 8, walk: 7, again: 3 };
+/** few: so many small things he lets go, and one more for every so many feet (per) of a long fence. most: he names no more than the worst so many. walk, again: seconds he needs, the first time and to look at what was put right. wait: never longer than this, also while he is still on his way (play/rayman.js). */
+export const RAY = { few: 3, per: 40, most: 8, walk: 7, again: 3, wait: 30 };
 const PUBLIC = new Set(['pool', 'park', 'playground', 'school', 'backstop', 'outfield']);
 export const inspects = (J) => !!J && !J.spec?.temp && !J.spec?.farm && (PUBLIC.has(J.shape) || !!J.spec?.barb);
 
@@ -33,11 +33,11 @@ export function makeRay({ fence, build, say = () => {}, boss = true }) {
   const few = () => Math.max(RAY.few, Math.round(fence.sides.reduce((a, s) => a + s.len, 0) / RAY.per));
   const open = () => { const F = faults(fence, build), by = new Map([...F.gates, ...F.bad].map((o) => [o.id, o])); return want.filter((w) => { const o = by.get(w.id); return o && !(o.redo > w.redo); }).map((w) => by.get(w.id)); };
   const R = {
-    st: '', get k() { return Math.min(1, t / (tries ? RAY.again : RAY.walk)); }, get tries() { return tries; }, get posts() { return posts; }, get words() { return R.st ? words() : ''; },
+    st: '', /** Set by play/rayman.js: the man himself is still walking the line. */ busy: null, get k() { return Math.min(1, t / (tries ? RAY.again : RAY.walk)); }, get tries() { return tries; }, get posts() { return posts; }, get words() { return R.st ? words() : ''; },
     may(dt) {
       if (!boss) return false; if (R.st === 'pass') return true; if (R.st === '') { go('look'); return false; }
       if (R.st === 'fail') { if (!open().length) go('look'); return false; }
-      if ((t += dt) < (tries ? RAY.again : RAY.walk)) return false; const F = faults(fence, build); posts = F.posts;
+      if ((t += dt) < (tries ? RAY.again : RAY.walk) || (t < RAY.wait && R.busy?.())) return false; const F = faults(fence, build); posts = F.posts;
       const left = tries ? open() : F.gates.length || F.bad.length > few() ? [...F.gates, ...F.bad].slice(0, RAY.most) : []; tries++; want = left.map((o) => ({ id: o.id, redo: o.redo || 0 })); go(want.length ? 'fail' : 'pass'); return R.st === 'pass';
     },
     list() { if (R.st !== 'fail') return []; const now = fence.t || 0; if (!(Math.abs(now - stale) < 0.25)) { stale = now; live = open(); } return live; },
