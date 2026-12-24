@@ -16,7 +16,7 @@ const bar = (html) => { const b = $('bar'); b.hidden = !html; b.innerHTML = html
 const say = (text, good = false) => { const e = $('msg'); if (e) { e.textContent = text; e.className = good ? 'good' : 'bad'; } };
 /** Any trouble with a code, in plain words. */
 function plain(e, what) {
-  const m = String(e?.message || e); if (/PHI1|PHR1|wrong way/.test(m)) return what === 'invite' ? 'That is not an invite code. It starts with PHI1. Ask for the whole code and paste it again.' : 'That is not a reply code. It starts with PHR1. Ask for the whole code and paste it again.';
+  const m = String(e?.message || e); if (/PHI\d|PHR\d|wrong way/.test(m)) return what === 'invite' ? 'That is not an invite code. It starts with PHI2. Ask for the whole code and paste it again.' : 'That is not a reply code. It starts with PHR2. Ask for the whole code and paste it again.';
   if (/state|stable|fingerprint|ufrag|set remote/i.test(m)) return 'That reply goes with an older invite. Make a new invite and start again.'; return 'That code is cut short or mixed up. Copy all of it and paste it again.';
 }
 // What this computer found out about its own way to the internet: a line under a code only when something is in the way, and one on the card when it did not work
@@ -32,7 +32,7 @@ function first() {
 async function host() {
   if (busy) return; busy = true; const mine = ++tries, back = frame ? '<button id="close">Keep playing</button>' : '';
   card(`<h1>POST HASTE</h1><p>Making your invite…</p>`); let code; try { code = await link.invite(); } catch (e) { busy = false; console.warn(e); return failed(); } busy = false; if (mine !== tries) return; role = 'host';
-  card(`<span class="step">Step 1 of 2</span><h2>Send this invite to ${esc(palName())}</h2><textarea id="code" readonly></textarea><div class="row"><button class="go" id="copy">Copy the invite</button>${back}</div><p>Paste it into a text, an email or a chat. They pick “Join a game”.</p>${under()}<div id="two" hidden><span class="step">Step 2 of 2</span><h2>Paste the reply you get back</h2><textarea id="reply" placeholder="PHR1…"></textarea><div class="row"><button class="go" id="link">Connect</button></div></div><p id="msg"></p>`);
+  card(`<span class="step">Step 1 of 2</span><h2>Send this invite to ${esc(palName())}</h2><textarea id="code" readonly></textarea><div class="row"><button class="go" id="copy">Copy the invite</button>${back}</div><p>Paste it into a text, an email or a chat. They pick “Join a game”.</p>${under()}<div id="two" hidden><span class="step">Step 2 of 2</span><h2>Paste the reply you get back</h2><textarea id="reply" placeholder="PHR2…"></textarea><div class="row"><button class="go" id="link">Connect</button></div></div><p id="msg"></p>`);
   $('code').value = code; $('copy').onclick = async () => { await copy($('code'), $('copy')); $('two').hidden = false; }; if (back) $('close').onclick = hide;
   $('link').onclick = async () => {
     const reply = $('reply').value.trim(); if (!reply) return say('Paste the reply code first.'); $('link').disabled = true; say('Connecting…', true);
@@ -41,7 +41,7 @@ async function host() {
   };
 }
 function join() {
-  card(`<span class="step">Step 1 of 2</span><h2>Paste the invite ${esc(palName())} sent you</h2><textarea id="inv" placeholder="PHI1…"></textarea><div class="row"><button class="go" id="next">Next</button></div><p id="msg"></p>`); $('inv').focus();
+  card(`<span class="step">Step 1 of 2</span><h2>Paste the invite ${esc(palName())} sent you</h2><textarea id="inv" placeholder="PHI2…"></textarea><div class="row"><button class="go" id="next">Next</button></div><p id="msg"></p>`); $('inv').focus();
   $('next').onclick = async () => {
     const inv = $('inv').value.trim(); if (!inv) return say('Paste the invite code first.'); const mine = ++tries; $('next').disabled = true; say('Making your reply…', true); let code; try { code = await link.join(inv); } catch (e) { console.warn(e); $('next').disabled = false; return say(plain(e, 'invite')); } if (mine !== tries) return; role = 'guest';
     card(`<span class="step">Step 2 of 2</span><h2>Send this reply back</h2><textarea id="code" readonly></textarea><div class="row"><button class="go" id="copy">Copy the reply</button><button id="again">Start again</button></div><p id="msg">Keep this page open. The game opens by itself once they paste it.</p>${under()}`); $('again').onclick = () => { tries++; link.close(); if (frame) join(); else first(); }; $('code').value = code; $('copy').onclick = () => copy($('code'), $('copy'));

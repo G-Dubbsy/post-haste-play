@@ -14,7 +14,18 @@ import { RELAY } from './relay.js';
 
 const STUN = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
 const CHUNK = 15000;
-const TAG = { offer: 'PHI1.', answer: 'PHR1.' };
+// Codes are letters and numbers only (2026-12-23). Chat apps read __ _ - * ~ as formatting and
+// take them out, so a code sent through one arrived damaged ("cut short or mixed up").
+// PHI2 / PHR2, then z (deflated) or r (raw), then the bytes in base 62. Whatever is not a letter
+// or a number in a pasted code is dropped. The old PHI1. / PHR1. codes can still be read.
+const TAG = { offer: 'PHI2', answer: 'PHR2' }, OLD = { offer: 'PHI1.', answer: 'PHR1.' };
+const B62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+function to62(bytes) { let v = 1n; for (const b of bytes) v = (v << 8n) | BigInt(b); let t = ''; while (v > 0n) { t = B62[Number(v % 62n)] + t; v /= 62n; } return t; }
+function from62(t) {
+  let v = 0n; for (const c of t) { const i = B62.indexOf(c); if (i < 0) throw new Error('cut short'); v = v * 62n + BigInt(i); }
+  let h = v.toString(16); if (h.length % 2) h = '0' + h; if (h.slice(0, 2) !== '01') throw new Error('cut short');
+  const out = new Uint8Array(h.length / 2 - 1); for (let i = 0; i < out.length; i++) out[i] = parseInt(h.substr(i * 2 + 2, 2), 16); return out;
+}
 
 let pc = null, dc = null, role = null, onMsg = () => {}, onState = () => {};
 const parts = new Map();
@@ -77,15 +88,20 @@ async function pack(tag, desc) {
     bytes = new Uint8Array(await new Response(s).arrayBuffer());
     tag += 'z';
   } else tag += 'r';
-  let bin = ''; for (const b of bytes) bin += String.fromCharCode(b);
-  return tag + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return tag + to62(bytes);
 }
 async function unpack(want, code) {
   code = String(code || '').replace(/\s+/g, '');
-  const tag = TAG[want];
-  if (!code.startsWith(tag)) throw new Error(want === 'offer' ? 'That isn’t an invite code — it should start with PHI1.' : 'That isn’t a reply code — it should start with PHR1.');
-  const kind = code[tag.length], b64 = code.slice(tag.length + 1).replace(/-/g, '+').replace(/_/g, '/');
-  const bin = atob(b64 + '==='.slice((b64.length + 3) % 4)), bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+  let kind, bytes;
+  if (code.startsWith(OLD[want])) {                    // a code from before 2026-12-23
+    const tag = OLD[want], b64 = code.slice(tag.length + 1).replace(/-/g, '+').replace(/_/g, '/'); kind = code[tag.length];
+    const bin = atob(b64 + '==='.slice((b64.length + 3) % 4)); bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+  } else {
+    code = code.replace(/[^A-Za-z0-9]/g, '');           // stars, underscores, quote marks: whatever a chat app put round it
+    const tag = TAG[want];
+    if (!code.startsWith(tag)) throw new Error(want === 'offer' ? 'That isn’t an invite code — it should start with PHI2' : 'That isn’t a reply code — it should start with PHR2');
+    kind = code[tag.length]; bytes = from62(code.slice(tag.length + 1));
+  }
   let text;
   if (kind === 'z') { const s = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')); text = await new Response(s).text(); }
   else text = new TextDecoder().decode(bytes);
