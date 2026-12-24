@@ -3,8 +3,8 @@
 import * as THREE from 'three';
 import { AIM } from '../fence/look.js';
 
-/** Mesh by mesh, everything in a thing that can have an edge. A pile you see through has a box round it for that (cage, play/load.js). put(mesh, edge?, glow?) */
-const solids = (all, most, put) => { let n = 0; for (const o of all) o.traverse((m) => { const box = !!o.userData.cage, it = !!m.userData.cage; if (m.isMesh && n < most && !m.material?.transparent && m.geometry?.attributes.normal) { n++; put(m, box === it, !it); } }); };
+/** Mesh by mesh, everything in a thing that can have an edge. A pile you see through has a box round it for that (cage, play/load.js); 'only': that box and no soft glow, for a deep stack. put(mesh, edge?, glow?) */
+const solids = (all, most, put) => { let n = 0; for (const o of all) o.traverse((m) => { const box = !!o.userData.cage, it = m !== o && !!m.userData.cage; if (m.isMesh && n < most && !m.material?.transparent && m.geometry?.attributes.normal) { n++; put(m, box === it, !it && o.userData.cage !== 'only'); } }); };
 const RIM = (near, far) => (s) => { s.vertexShader = s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
     vec3 nE = normal;
     #ifdef USE_INSTANCING

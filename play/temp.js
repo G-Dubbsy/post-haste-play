@@ -44,10 +44,12 @@ export function makeTemp({ fence: f, yard, haul, trailer, mh, level, me, duo = n
       if (p.kind === 'you') emit('digNote', { text: 'Flattened by a panel!', who: 'you' });
     }
   }
+  /** What is drawn of a stack, for the light on it when somebody points at it (play/load.js decks). */
+  const drawn = (k) => (K[k] ? [K[k]] : { panel: panels, posts: feet, mesh: [bucket], concrete: bags }[k]);
   return {
     wind: W,
     step() {
-      showTruck(); if (!host) return;
+      if (L() && !L().deckObj) L().deckObj = drawn; showTruck(); if (!host) return;
       const k = level?.() ?? 0; if (k !== lastLevel) { lastLevel = k; W.level = k; }
       const out = W.step(1 / 60, { held }); told -= 1 / 60; toldFall -= 1 / 60;
       for (const e of out) {

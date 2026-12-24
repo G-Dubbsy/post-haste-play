@@ -22,7 +22,7 @@ import { whenKit } from '../shared/kit.js';
 import { makeOnHand, PILE, BED } from './onhand.js';
 import { AIM } from '../fence/look.js';
 import { nameAs, nameOf, outside } from './grabs.js';
-import { middle, real, TIER } from './outline.js';
+import { middle, real, sizeAs, spot as zoneAt, TIER } from './outline.js';
 
 const { hypot, sin, cos, abs, min, max, ceil, sign, PI } = Math;
 export { KINDS };
@@ -57,7 +57,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
   // wood puts its skin on first (and takes any earlier one off: it puts back ARM STEP CARRY WORD FORKN); temp dresses after it. Only temp touches BACK and FLUNG, so a temp Project before this one is undone there
   USES.drive = USES.drivem = yard.fence.spec.farm ? ['pipe'] : ['posts'];      // farm fence: the driven posts ride where the pipe rides
   skin(yard.fence.spec.wood); const T = yard.fence.spec.farm ? (dressLoad({ BACK, FLUNG }, false), dressFarm({ ARM, STEP, CARRY, WORD, FORKN, BACK, FLUNG })) : yard.fence.spec.temp ? dressLoad({ ARM, STEP, CARRY, WORD, FORKN, BACK, FLUNG }, true) : dressLoad({ BACK, FLUNG }, false);      // temp fence: the same kinds mean bases, sandbags, braces, clamps (play/tempload.js)
-  theme(yard.fence.spec);      // play/cargo.js: the kit's own steel, wood or temp pieces, once they are in
+  sizeAs(TH && 'temp'); theme(yard.fence.spec);      // play/cargo.js: the kit's own steel, wood or temp pieces, once they are in
   const job = () => yard.build.pass || yard.build.what?.at?.q || yard.build.plan || null,      // what he is at, else what he stands at, else what is suggested
      keyOf = (P) => `${P.kind}:${P.side.i}:${P.run?.id ?? -1}`, host = !duo || duo.boss, offs = new Set(), tell = (d) => { if (!host) duo.ask('haul', d); }, did = new Set();
   const { fence } = yard, st = me.state, { need, runNeed, padN, drvN = null, total } = needs(fence), drv = (i) => drvN?.[i].posts || 0, driving = (P) => { const k = fence.spec.farm ? 'pipe' : 'posts', had = new Set(); let n = 0; for (const s of fence.sides) for (const id of s.posts) { if (had.has(id)) continue; had.add(id); const p = fence.posts[id]; if (s.i === P.side.i && p.driven && byMachine(fence, p) === (P.kind === 'drivem')) n++; } return { [k]: n }; }, want = (P) => (P.run ? runNeed[P.run.id] : P.kind === 'plate' ? padN[P.side.i] : P.kind === 'drive' || P.kind === 'drivem' ? driving(P) : P.kind === 'set' ? { ...need[P.side.i], posts: need[P.side.i].posts - padN[P.side.i].posts - drv(P.side.i) } : need[P.side.i]), onTruck = { ...total };
@@ -136,30 +136,46 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
   function drop(sp, k, n, who = 'you') { const wanted = left(sp, k) > 0; sp.have[k] += n; show(sp); tell({ s: spots.indexOf(sp), k, n }); emit('stack', { x: sp.x, y: 1, z: sp.z, kind: k, n, who }); if (who === 'you') { trips.me++; const back = sp.out > 0; if (back) sp.out = max(0, sp.out - n); if (wanted && !back) { /* out: taken from this box a moment ago, no money for putting it back */ yard.build.money += 5; emit('money', { amount: 5, x: sp.x, y: 2, z: sp.z }); } } else trips.helper++; }
   /** A pile on the grass that E picks up again. Both players see the same ones: the host keeps the list. */
   function heapOf(k, n) {
-    const g = new THREE.Group(), list = min(n, 9), km = kitMesh(heap(k)), per = TIER.per(k); if (km) { showN(km, list); g.add(km); for (let i = 1; i < TIER.of(k, n); i++) { const m = kitMesh(heap(k)); showN(m, min(per, n - per * i)); m.position.y = i * TIER.up(k); g.add(m); } /* the shop's piles (play/shopload.js) */ } else for (let i = 0; i < (k === 'concrete' ? ceil(list / 2) : list); i++) { const m = new THREE.Mesh(pile[k], look[k]), row = k === 'posts' ? 4 : k === 'pipe' ? 3 : 2; m.castShadow = true; if (k === 'posts') m.position.set(0, 0.13 + Math.floor(i / row) * 0.22, (i % row) * 0.26 - 0.4); else if (k === 'pipe') m.position.set(0, 0.1 + Math.floor(i / row) * 0.16, (i % row) * 0.18 - 0.2); else if (k === 'concrete') { m.position.set((i % 2) * 1.1 - 0.5, 0.2 + Math.floor(i / 2) * 0.37, (i % 2) * 0.3); m.rotation.y = i * 1.3; } else if (k === 'mesh') { m.position.set(0, 0.63, i * 1.3); m.rotation.z = PI / 2; } else { m.position.y = 0.12; m.rotation.x = -PI / 2; } g.add(m); }
+    const g = new THREE.Group(), list = min(n, 9), km = kitMesh(heap(k)), per = TIER.per(k); if (km) { showN(km, list); g.add(km); for (let i = 1; i < TIER.of(k, n); i++) { const m = kitMesh(heap(k)); showN(m, min(per, n - per * i)); m.position.y = i * TIER.up(k); g.add(m); } /* the shop's piles (play/shopload.js) */ } else for (let i = 0; i < (k === 'concrete' && !TH ? ceil(list / 2) : list); i++) { const m = new THREE.Mesh(pile[k], look[k]), row = k === 'posts' ? 4 : k === 'pipe' ? 3 : 2; m.castShadow = true; if (k === 'posts') m.position.set(0, 0.13 + Math.floor(i / row) * 0.22, (i % row) * 0.26 - 0.4); else if (k === 'pipe') m.position.set(0, 0.1 + Math.floor(i / row) * 0.16, (i % row) * 0.18 - 0.2); else if (k === 'concrete') { m.position.set((i % 2) * 1.1 - 0.5, 0.2 + Math.floor(i / 2) * 0.37, (i % 2) * 0.3); m.rotation.y = i * 1.3; } else if (k === 'mesh') { m.position.set(0, 0.63, i * 1.3); m.rotation.z = PI / 2; } else { m.position.y = 0.12; m.rotation.x = -PI / 2; } g.add(m); }
     return g;
   }
   /** Pointing: how much ground a pile takes, measured off the pile itself (play/outline.js knows the ones of a chain link fence). */
   const sizes = new Map(), box3 = new THREE.Box3(), at3 = new THREE.Vector3();
+  const back = new THREE.Matrix4(), to0 = new THREE.Matrix4();
+  function bounds(g) {
+    g.updateWorldMatrix(true, true); back.copy(g.matrixWorld).invert(); box3.makeEmpty();
+    g.traverse((m) => { const P = m.geometry?.attributes.position, I = m.geometry?.index, R = m.geometry?.drawRange; if (!P || (m !== g && m.userData.cage)) return; to0.multiplyMatrices(back, m.matrixWorld); const all = I ? I.count : P.count, to = min(all, R.start + R.count); for (let i = R.start; i < to; i++) box3.expandByPoint(at3.fromBufferAttribute(P, I ? I.getX(i) : i).applyMatrix4(to0)); });
+    return box3.isEmpty() ? null : [box3.min.x, box3.max.x, box3.min.z, box3.max.z, max(0.12, box3.max.y)];
+  }
   function measure(k, n) {
-    n = min(n, 4 * TIER.per(k)); const id = `${k}${n}${kitMesh(heap(k)) ? 'k' : ''}`; if (sizes.has(id)) return sizes.get(id); const g = heapOf(k, n); g.updateMatrixWorld(true); box3.makeEmpty();
-    g.traverse((m) => { const P = m.geometry?.attributes.position, I = m.geometry?.index, R = m.geometry?.drawRange; if (!P) return; const all = I ? I.count : P.count, to = min(all, R.start + R.count); for (let i = R.start; i < to; i++) box3.expandByPoint(at3.fromBufferAttribute(P, I ? I.getX(i) : i).applyMatrix4(m.matrixWorld)); });
-    const o = box3.isEmpty() ? null : [box3.min.x, box3.max.x, box3.min.z, box3.max.z, max(0.12, box3.max.y)]; sizes.set(id, o); return o;
+    n = min(n, 4 * TIER.per(k)); const id = `${k}${n}${kitMesh(heap(k)) ? 'k' : ''}`; if (sizes.has(id)) return sizes.get(id); const o = bounds(heapOf(k, n)); sizes.set(id, o); return o;
   }
   /** A pile you see through, all thin wires or bars (page wire, iron panels), gets one thin box round it to light, not every wire: play/glow.js takes the edges of this when there is one. */
   const stick = new THREE.BoxGeometry(1, 1, 1), unseen = new THREE.MeshBasicMaterial({ visible: false });
   function cage(k, n) {
-    const o = EP.point && ((fence.spec.farm && k === 'mesh') || (real.by && !fence.spec.farm && !fence.spec.wood && k === 'panel')) ? measure(k, n) : null; if (!o) return null; const m = new THREE.InstancedMesh(stick, unseen, 12), M = new THREE.Matrix4(), [x0, x1, z0, z1, top] = o, y0 = 0.05, X = (x0 + x1) / 2, Z = (z0 + z1) / 2, w = 0.03; let i = 0;
-    const bar = (x, y, z, a, b, c) => m.setMatrixAt(i++, M.makeScale(a, b, c).setPosition(x, y, z)); for (const y of [y0, top]) { for (const z of [z0, z1]) bar(X, y, z, x1 - x0, w, w); for (const x of [x0, x1]) bar(x, y, Z, w, w, z1 - z0); } for (const x of [x0, x1]) for (const z of [z0, z1]) bar(x, (y0 + top) / 2, z, w, top - y0, w);
-    m.userData.cage = true; m.castShadow = false; return m;
+    const o = EP.point && ((fence.spec.farm && k === 'mesh') || ((TH || (real.by && !fence.spec.farm && !fence.spec.wood)) && k === 'panel')) ? measure(k, n) : null; return o && boxRound(o);
   }
-  { const s = fence.spec, kind = s.wood ? 'wood' : s.farm ? 'farm' : ''; nameAs(kind); real.by = kind || s.panel || s.kind === 'panel' ? measure : null; }
+  /** o: the five numbers of measure. m: a box to use again. */
+  function boxRound(o, m = new THREE.InstancedMesh(stick, unseen, 12)) {
+    const M = new THREE.Matrix4(), [x0, x1, z0, z1, top] = o, y0 = 0.05, X = (x0 + x1) / 2, Z = (z0 + z1) / 2, w = 0.03; let i = 0;
+    const bar = (x, y, z, a, b, c) => m.setMatrixAt(i++, M.makeScale(a, b, c).setPosition(x, y, z)); for (const y of [y0, top]) { for (const z of [z0, z1]) bar(X, y, z, x1 - x0, w, w); for (const x of [x0, x1]) bar(x, y, Z, w, w, z1 - z0); } for (const x of [x0, x1]) for (const z of [z0, z1]) bar(x, (y0 + top) / 2, z, w, top - y0, w);
+    m.instanceMatrix.needsUpdate = true; m.userData.cage = true; m.castShadow = false; return m;
+  }
+  { const s = fence.spec, kind = s.wood ? 'wood' : s.farm ? 'farm' : ''; nameAs(TH ? 'temp' : kind); real.by = kind || s.panel || s.kind === 'panel' ? measure : null; }
+  /** Temp fence: the panels on the trailer get that box too, as big as what is left of the stack. */
+  let deckBox = null, deckN = -1;
+  function onDeck(k) {
+    const g = L.deckObj?.(k) || null, m = k === 'panel' && EP.point && g?.length === 1 ? g[0] : null, n = m?.geometry?.drawRange.count; if (!m || (n === deckN && deckBox?.parent === m)) return g;
+    const o = bounds(m); if (o) { deckN = n; deckBox = boxRound(o, deckBox || undefined); m.userData.cage = 'only'; if (deckBox.parent !== m) m.add(deckBox); } return g;
+  }
   function lay(k, n, x, z, h, id = ++gid) {
     const g = heapOf(k, n), c = cage(k, n); if (c) { g.userData.cage = true; g.add(c); }
     g.position.set(x, EP.point ? world.y?.(x, z) || 0 : 0, z); g.rotation.y = h; scene.add(g); const q = { id, k, n, g, x, z, h }; loose.push(q); return q;
   }
   // ── Point at it (?point=1, play/aim.js and play/grabs.js) ── one piece at a time off the grass, and a menu at the storage places: the orange boxes, and one orange pad beside the trailer
-  let menu = null, padAt = null, padG = null, padKey = ''; const PT = EP.point ? foot : null;
+  let menu = null, padAt = null, padG = null, padKey = ''; const PT = EP.point ? (TH ? () => true : foot) : null;
+  /** Temp fence: what lies on the trailer is pointed at from either side of it, where it lies (play/temp.js): the middle and half the size of its place, seen from above. */
+  const DECK = { panel: [0, -2.4, 4.2, 5.2], posts: [-2.1, 4.75, 2.1, 1.1], mesh: [-2.1, 6.75, 2.1, 0.7], concrete: [2.1, 5.3, 2.1, 1.4] };
   /** The pad: on the grass or the road beside the trailer, on the side toward the house when there is room, clear of the truck's door and the machines' steps. */
   function pad() {
     const o = trailer.state, key = `${Math.round(o.x)},${Math.round(o.z)},${Math.round(o.heading * 20)}`; if (key === padKey) return padAt; padKey = key; const steps = me.machines.filter((m) => hypot(m.state.x - o.x, m.state.z - o.z) < 45).flatMap((m) => m.doorsAt()), mid = (L.shop && L.shopMid) || yard.room?.mid || [spots[0].x, spots[0].z]; let best = null, bs = 1e9;
@@ -225,8 +241,10 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
     fell(k, x, z, h) { return lay(k, 1, ...middle({ k, n: 1 }, x, z, h), h); },
     takeOne(q) { less(q); tell({ g1: q.id, k1: q.k }); gain(q.k); return true; },
     /** The storage places: each orange box as big as it is painted, and the pad beside the trailer. */
-    places() { if (!L.ready || !foot()) return []; const T0 = pad(); return [...spots.map((sp, i) => ({ key: `store:${i}`, sp, x: sp.x, z: sp.z, h: sp.h, w: BOX.w, d: BOX.d, any: KINDS.some((k) => sp.have[k] > 0) })), { ...T0, any: KINDS.some((k) => onTruck[k] > 0) }]; },
+    places() { if (!L.ready || !(foot() || PT?.())) return []; const T0 = pad(); return [...spots.map((sp, i) => ({ key: `store:${i}`, sp, x: sp.x, z: sp.z, h: sp.h, w: BOX.w, d: BOX.d, any: KINDS.some((k) => sp.have[k] > 0) })), { ...T0, any: KINDS.some((k) => onTruck[k] > 0) }]; },
     canStore: (c) => !!BACK[c], /** Swinging a post or a pipe round: let go now and one of them flies. */ get flying() { return !!arm && (arm.k === 'posts' || arm.k === 'pipe') && !!L.swing && abs(you()?.pipe?.om || 0) > 2.4; }, /** Is Space held down? (play/aim.js) */ swing: false,
+    /** Temp fence: the stacks on the trailer. deckObj: what is drawn of each (play/temp.js). */
+    decks() { if (!TH || !L.ready) return []; const s = trailer.state; return Object.entries(DECK).filter(([k]) => onTruck[k] > 0).map(([k, [x, z, a, b]]) => { const p = trailer.at(x, z); return { k, n: onTruck[k], obj: onDeck(k), zone: { ...zoneAt(p.x, p.z, AIM.round), h: s.heading, c: cos(s.heading), s: sin(s.heading), a, b, top: 3, spot: false } }; }); }, fromDeck(k) { const why = L.room(k); if (why !== true) return why; if (onTruck[k] <= 0) return 'none'; takeOff(k, 1); gain(k); return true; },
     /** What he carries goes in the box, or back on the truck. */
     storeIn(p) {
       const k = arm ? arm.k : BACK[st.carry], n = arm ? arm.n : 1; if (!k) return 'other'; const fit = p.sp ? min(n, roomFor(p.sp, k)) : L.shop && L.space ? L.space(k, n) : n;
@@ -269,7 +287,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
     /** Is there a wheelbarrow with wet concrete near enough to him to set posts from? */
     get mixNear() { return foot() && wet().some((q) => hypot(q.x - st.x, q.z - st.z) < PILE); },
     /** An armful goes down on the grass beside him when he starts work: from there it counts. */
-    get armful() { return foot() && !!arm; }, putDown() { if (!foot() || !arm) return; const a = arm; arm = null; st.carry = null; st.pose = 'idle'; holdT = -1; spill(a.k, a.n); },
+    get armful() { return (foot() || !!PT?.()) && !!arm; }, putDown() { if (!(foot() || PT?.()) || !arm) return; const a = arm; arm = null; st.carry = null; st.pose = 'idle'; holdT = -1; spill(a.k, a.n); },
     /** He came to the next bay of a stretch, or the machine to its next post: what is it short of there? null: it is taken off the pile, carry on. */
     feed(P, at) { if (!foot() || !(P.kind === 'board' || P.kind === 'stringer' || P.kind === 'drivem')) return null; const k = shortOf(P, at); if (!k) L.begin(P, at); return k; },
     /** A stretch came back down (fence/passes/down.js): what hung on it goes back to its box, so it can always be put up again. Everybody forgets it was begun, the host moves the count. */
@@ -349,7 +367,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
       const ly = lack && !onTruck[lack] && loose.find((q) => q.k === lack && by(q)); if (ly) return { h: `Go and pick up the ${WORD[lack].replace('the ', '')}`, mark: [ly.x, 3, ly.z, 'On the grass'], loud: true };
       if (lack && P) { const r = trailer.rear(); return { h: me.on ? `${K('E', 'Get off')} and bring ${WORD[lack]} to the orange box` : `Bring ${WORD[lack]} to the orange box`, mark: [r.x, 5, r.z, 'Truck'], loud: true }; }
       // two players, nothing ready for you: you're the one who hauls (never what the other one is already carrying)
-      if (duo && !P && !me.on) { const k = nextNeed(), pk = L.pal?.(); if (k && (!pk || pk.k !== k)) { const r = trailer.rear(); return { h: foot() ? `Bring ${WORD[k]} from the truck` : `Bring ${WORD[k]} to the orange box`, mark: [r.x, 5, r.z, 'Truck'], loud: false }; } }
+      if (duo && !P && !me.on) { const k = nextNeed(), pk = L.pal?.(); if (k && (!pk || pk.k !== k)) { const r = trailer.rear(); return { h: foot() || TH ? `Bring ${WORD[k]} from the truck` : `Bring ${WORD[k]} to the orange box`, mark: [r.x, 5, r.z, 'Truck'], loud: false }; } }
       return null;
     },
     /** On the skid steer: what the forks can do here. */

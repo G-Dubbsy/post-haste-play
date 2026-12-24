@@ -17,6 +17,10 @@ export const PUT = { posts: ['Base here', 'to the paint'], panel: ['Panel here',
 /** What has to be up before there is anywhere to put it. */
 export const WAITS = { panel: 'Two bases first, side by side', mesh: 'Two panels first, side by side', concrete: 'Stand a panel up first', pipe: 'Stand a panel at the corner first', gate: 'Stand the panels on both sides of the opening first' };
 
+/** Pointing (?point=1): what Space does there, and with empty hands what goes there. */
+export const DO = { base: 'Drop the base on the line', tpanel: 'Hold to stand the panel up here', fell: 'Hold to stand it up again', clamp: 'Clamp this joint', bag: 'Hold to put a sandbag on', brace: 'Brace this corner', hang: 'Hang the gate here', hinge: 'Bolt the hinges', wheel: 'Hold to lift this end onto its wheel', chain: 'Chain it and lock it' };
+export const NEEDS = { posts: 'A base goes here', panel: 'A panel goes here', mesh: 'A clamp goes here', concrete: 'A sandbag goes here', pipe: 'A brace goes here', gate: 'The gate goes here' };
+
 const inside = (sd, x, z, d) => [x + sd.nx * d, z + sd.nz * d];
 /** Where you stand to work on a joint: a little inside the line. want(side): the side that still has this to do goes first (a corner is on two). */
 const sideOf = (f, p, want) => { const a = f.sides.filter((s) => s.posts.includes(p.id)); return a.find(want) || a[0]; };

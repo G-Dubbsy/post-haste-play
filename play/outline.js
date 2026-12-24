@@ -15,6 +15,12 @@ const PILE = {
   concrete: (n) => (n < 2 ? [-1.54, -0.26, -0.99, 0.99, 0.4] : n < 4 ? [-1.54, 1.86, -1.06, 1.31, 0.6] : n < 7 ? [-1.88, 1.86, -2.82, n < 5 ? 1.31 : 2.89, 0.78] : [-3.03, 2.93, -2.82, 2.89, 1]),
   mesh: (n) => [-2.5, 2.5, -1.25, -1.23 + 1.5 * min(n, 4), 1.47], gate: () => [-2.07, 2.23, -2.61, 2.24, 0.33], panel: () => [-3, 3, -1, 1, 0.4],
 };
+/** Temp fence: bases, sandbags, braces, buckets of clamps, the panels and the gate lying flat (play/tempload.js). */
+const FLAT = {
+  posts: (n) => [-1.25, 1.25, -0.57, -0.23 + 0.26 * (min(n, 4) - 1), 0.22 * ceil(min(n, 9) / 4)], concrete: (n) => [n < 2 ? -1.2 : -1.33, n < 2 ? 0.2 : 1.22, n < 2 ? -0.45 : -0.75, n < 2 ? 0.45 : 1.09, 0.17 + 0.37 * ceil(min(n, 9) / 2)], pipe: (n) => [-3.5, 3.5, -0.27, -0.13 + 0.18 * (min(n, 3) - 1), 0.17 * ceil(min(n, 9) / 3)],
+  mesh: (n) => [-0.56, n < 2 ? 0.56 : 1.76, -0.56, n < 3 ? 0.56 : 1.76, 1.3], gate: () => [-6.1, 6.1, -3.2, 3.2, 0.3], panel: (n) => [-6.1, 6.1, -3.2, 3.2, 0.12 + 0.15 * min(n, 9)],
+};
+let KIND = PILE; export const sizeAs = (kind) => { KIND = kind === 'temp' ? FLAT : PILE; };
 const THING = {
   post: () => [-0.11, 0.11, -4.5, 4.5, 0.22], pipe: () => [-0.09, 0.09, -L(), L(), 0.18], shovel: () => [-0.33, 0.33, -2.75, 2.7, 0.2], stick: () => [-0.1, 0.3, -1.2, 1.2, 0.16], sack: () => [-0.83, 0.83, -0.53, 0.53, 0.38], roll: (w) => (w.up ? [-0.76, 0.76, -0.76, 0.76, 5] : [-0.76, 0.76, -2.5, 2.5, 1.5]),
   bucket: () => [-0.42, 0.42, -0.42, 0.42, 1], gate: () => [-1.95, 1.95, -2.35, 2.35, 0.33], barrow: () => [-1.13, 1.13, -2.8, 3.15, 2.2],
@@ -27,7 +33,7 @@ const OLD = ({ k, len, r = 0.1, ball, br = 0.4 }) => (k === 'rail' || k === 'rol
 export const real = { by: null };
 /** Big piles stand in layers, four at the most (the shop's, play/shopload.js): per: how many in one, up: how far the next one is above it, of: how many layers. */
 export const TIER = { per: (k) => (k === 'mesh' ? 4 : 9), up: (k) => ({ mesh: 1.4, concrete: 1.1, posts: 0.6 })[k] || 0.32, of: (k, n) => max(1, min(4, ceil(n / TIER.per(k)))) };
-const heap = (k, n) => { const b = PILE[k]?.(n); if (b && TIER.of(k, n) > 1) b[4] += (TIER.of(k, n) - 1) * TIER.up(k); return b; };
+const heap = (k, n) => { const b = KIND[k]?.(n); if (b && TIER.of(k, n) > 1) b[4] += (TIER.of(k, n) - 1) * TIER.up(k); return b; };
 const boxOf = (w) => (w.scrap ? OLD(w.scrap) : w.k ? real.by?.(w.k, w.n || 1) || heap(w.k, w.n || 1) : w.tool ? TOOL[w.tool] : THING[w.t || HELD[w.c] || w.c]?.(w)) || ODD;
 /** The same kind may lie on top of itself: any post is as good as the next one. */
 const SAME = { post: 'posts', pipe: 'pipe', sack: 'concrete', roll: 'mesh', bag: 'concrete', rail: 'pipe', sticks: 'pipe' };

@@ -15,10 +15,11 @@ import { route } from './round.js';
 
 const { hypot, sin, cos, min, max, abs, sign, PI } = Math, PILED = { post: 'posts', pipe: 'pipe', sack: 'concrete', roll: 'mesh' };
 const NONE = [], NAME = { posts: ['post', 'posts'], concrete: ['bag of concrete', 'bags of concrete'], pipe: ['pipe', 'pipes'], mesh: ['roll of mesh', 'rolls of mesh'], gate: ['gate', 'gates'], panel: ['panel', 'panels'] };
-/** What a wood or a farm fence calls them. nameAs says which, once a Project (play/load.js). */
+/** What a wood, a farm or a temp fence calls them. nameAs says which, once a Project (play/load.js). */
 const NAMES = {
   wood: { posts: ['4x4 post', '4x4 posts'], pipe: ['2x4', '2x4s'], panel: ['bundle of boards', 'bundles of boards'] },
   farm: { posts: ['wood post', 'wood posts'], pipe: ['line post', 'line posts'], mesh: ['roll of page wire', 'rolls of page wire'], panel: ['brace rail', 'brace rails'] },
+  temp: { posts: ['base', 'bases'], concrete: ['sandbag', 'sandbags'], pipe: ['brace', 'braces'], mesh: ['bucket of clamps', 'buckets of clamps'] },
 }; let named = null;
 export const nameAs = (kind) => { named = NAMES[kind] || null; };
 export const nameOf = (k, n) => (named?.[k] || NAME[k])[n === 1 ? 0 : 1];
@@ -52,12 +53,13 @@ export function makeGrabs({ me, world, truck, trailer, rigs, yard, kit, load, ha
 
   /** The work on the fence. Two pieces of work in one place: the first one shows, the next when it is done. */
   function work(L) {
-    const B = yard().build, f = yard().fence, at = []; if (!B.foot || B.done || (st.carry && !B.armful?.())) return;
+    const B = yard().build, f = yard().fence, at = []; for (const o of B.tempSpots || NONE) { const Z = spot(o.x, o.z, AIM.r.work); if (o.long) Object.assign(Z, { h: o.h, c: cos(o.h), s: sin(o.h), b: o.long }); L.push({ key: `job:${o.id}`, id: o.id, q: o.q, pt: o, sort: 'work', x: o.x, z: o.z, kind: 'work', zone: Z, y: 4.2, s: 'job', sSay: '', soft: o.dead }); }      /* temp fence (duo/tempwork.js) */ if (!B.foot || B.done || (st.carry && !B.armful?.())) return;
     for (const o of B.spotsNow) { const [x, z] = markOf(f, o.q, o); if (at.some((p) => hypot(p[0] - x, p[1] - z) < 3)) continue; at.push([x, z]); L.push({ key: `job:${o.id}`, id: o.id, q: o.q, pt: o, sort: 'work', x, z, kind: 'work', zone: spot(x, z, AIM.r.work), y: 4.2, s: 'job', sSay: '' }); }
   }
   /** Material on the ground. Every one is there by itself, however they lie across each other: any post is as good as the next. With the key held down the nearest others of its kind come along too (G.next). */
   function piles(L, ld, M) {
     const put = (k, id, n, zone, obj, take) => { const why = ld.room(k); L.push({ key: `pile:${k}:${id}`, sort: 'material', kind: k, k, x: zone.x, z: zone.z, zone, y: 2.6, n, obj, more: true, single: ld.most?.(k) < 2, eSay: why === 'full' ? '' : ld.arm ? 'Take one more' : `Pick up a ${nameOf(k, 1)}`, e: why === 'other' || wheels() ? null : () => { const w = ld.room(k); return w === true ? take() : w; } }); };
+    for (const d of ld?.decks?.() || NONE) put(d.k, 'deck', d.n, d.zone, d.obj, () => ld.fromDeck(d.k));      // temp fence: right off the stack on the trailer
     if (ld) for (const q of ld.loose) put(q.k, `g${q.id}`, q.n, lay({ k: q.k, n: q.n }, q.x, q.z, q.h), q.g, () => ld.takeOne(q));
     if (M && ld) for (const t of M.things.values()) { const k = PILED[t.kind]; if (!k || t.gone || t.held || t.data.loose || abs(t.cur[1] - M.ground(t.cur[0], t.cur[2])) > 3) continue; put(k, `m${t.id}`, 1, lying(t, t.cur, M.ground(t.cur[0], t.cur[2])), M.objOf(t.id), () => { M.takeOut(you(), t); ld.gain(k, 1); return true; }); }
   }

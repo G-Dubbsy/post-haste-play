@@ -75,6 +75,7 @@ export function heap(k) {
   if (k === 'mesh' && T.kind === 'steel') return out([repeat('mesh-roll-lying', Array.from({ length: 4 }, (_, i) => M(0, 0, i * 1.5 - 0.5, H)), { wash: T.wash, key: `heap${T.key}` }), 'cloth']);
   if (k === 'gate' && T.kind === 'steel') return out([repeat('gate-frame', [M(0, 0.16, 2.4, 0, -H)], { wash: T.wash, key: `heap${T.key}` }), 'wire']);
   if (k === 'concrete' && T.kind !== 'temp') return out([pile('concrete-pallet', LONGBAG, [[-0.9, 0.2, 0], [0.7, 0.2, 0.3, 1.1], [-0.2, 0.58, 0.1, 0.5], [0.9, 0.2, -1.7, 0.3], [-0.8, 0.2, 2.1, 1.4], [0.3, 0.58, -0.6, 1.7], [-1.9, 0.2, -1.2, 0.8], [2.1, 0.2, 0.9, 0.2], [0, 0.95, 0, 1]], { key: 'heap' }), 'cloth']);
+  if (k === 'gate' && T.kind === 'temp') return out(stack('panel', 1, 1, { key: 'heapgate' }));      // flat on the grass, like a panel
   return out(stack(k, 9, k === 'posts' ? 4 : 5, { key: 'heap', jag: 0.5 }));
 }
 /** On the skid steer's forks: they run from z -0.25 to -4.3, their top at 0.17. */
