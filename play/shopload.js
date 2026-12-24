@@ -32,12 +32,12 @@ export function makeShopLoad({ X, co, shop, homes, curb, inShopBox, room, weight
   /** How many more of a kind the truck takes. */
   const space = (k, n) => (on ? fits(haul.load.onTruck, k, n, room(), weights(haul.load)) : n), more = (want) => topOff(haul.load.onTruck, want, room(), weights(haul.load));
 
-  // ── Where things lie: on open ground in front of the shop, 18 ft or more from the truck, clear of the machines and of each other ──
+  // ── Where things lie: on open ground in front of the shop, 18 ft or more from the truck, and from the trailer, clear of the machines and of each other ──
   function places(items) {
-    const T = inShopBox() ? trailer.state : curb, L = [], hw = shop.w / 2 - 6, turn = shop.rot, open = (x, z, a, b) => [[0, 0], [a, 0], [-a, 0], [0, b], [0, -b], [a, b], [-a, -b], [a, -b], [-a, b]].every(([u, v]) => { const [p, q] = lotToWorld(shop, x + u, z + v); return world.free(p, q, 0.7); });
+    const T = inShopBox() ? truck.state : curb, hc = cos(T.heading), hs = sin(T.heading), bed = { x: T.x + hs * 7, z: T.z + hc * 7 }, back = { x: T.x + hs * 24, z: T.z + hc * 24 }, L = [], hw = shop.w / 2 - 6, turn = shop.rot, open = (x, z, a, b) => [[0, 0], [a, 0], [-a, 0], [0, b], [0, -b], [a, b], [-a, -b], [a, -b], [-a, b]].every(([u, v]) => { const [p, q] = lotToWorld(shop, x + u, z + v); return world.free(p, q, 0.7); });
     for (const it of items) {
       const [a, b] = it.size; let best = null, bs = 1e9; for (let z = -5; z >= -72; z -= 2) for (let x = -hw + a; x <= hw - a; x += 2) {
-        const [wx, wz] = lotToWorld(shop, x, z), d = hypot(wx - T.x, wz - T.z), s = abs(d - 26) + (d < 18 ? 60 : 0); if (s >= bs) continue;
+        const [wx, wz] = lotToWorld(shop, x, z), d = min(hypot(wx - bed.x, wz - bed.z), hypot(wx - back.x, wz - back.z)), s = abs(d - 26) + (d < 18 ? 60 : 0); if (s >= bs) continue;
         if (homes().some(([p, q]) => abs(p - x) < a + 6 && abs(q - z) < b + 6.5) || L.some((o) => abs(o.x - x) < o.a + a + 2.5 && abs(o.z - z) < o.b + b + 2.5) || !open(x, z, a, b)) continue; best = { x, z, a, b, wx, wz }; bs = s;
       }
       if (best) { L.push(best); it.at = [best.wx, best.wz, turn]; } else { const p = trailer.at(12, L.length * 4 - 8); it.at = [p.x, p.z, turn]; }
@@ -81,14 +81,14 @@ export function makeShopLoad({ X, co, shop, homes, curb, inShopBox, room, weight
     },
     hint(K) {
       const L = haul.load; if (!on || !L || st.busy) return null; if (haul.ride) return { h: K('E', 'Get out and load'), mark: null }; if (me.on === truck) return SL.left ? { h: `${K('E', 'get out')}`, mark: undefined } : null; if (me.on) return L.forkHint(K) || { h: K('E', 'Get off'), mark: null };
-      const p = trailer.at(0, 0), to = [p.x, 5, p.z, 'Truck'], close = atTruck(); if (L.arm) { const it = L.arm.n === 1 ? 'it' : 'them'; return space(L.arm.k, 1) ? { h: close ? K('E', `Put ${it} on the truck`) : `${up(name(L.arm.k))}: to the truck`, mark: close ? null : to, loud: close } : { h: `The truck is full. ${K('E', `put ${it} down`)}`, mark: null, loud: true }; }
+      const to = L.spotFor(L.arm?.k), close = atTruck(); if (L.arm) { const it = L.arm.n === 1 ? 'it' : 'them'; return space(L.arm.k, 1) ? { h: close ? K('E', `Put ${it} on the truck`) : `${up(name(L.arm.k))}: to the ${to[3].toLowerCase()}`, mark: close ? null : to, loud: close } : { h: `The truck is full. ${K('E', `put ${it} down`)}`, mark: null, loud: true }; }
       if (st.tool) return { h: K('E', close ? `Put ${BIG[st.tool].the} on the truck` : `Put down ${BIG[st.tool].the}`), mark: close ? null : to, loud: close };
       // the nearest pile the truck has room for, not the kind a friend is carrying when there is another
       const pal = L.pal?.()?.k, d = (q) => hypot(q.x - st.x, q.z - st.z), Q = [...lying().filter((q) => space(q.k, 1)).map((q) => ({ x: q.x, z: q.z, w: d(q) + (q.k === pal ? 40 : 0), t: up(name(q.k)) })), ...tools().map((t) => ({ x: t.x, z: t.z, w: d(t) + 6, t: up(BIG[t.id].the.replace('the ', '')) }))].sort((a, b) => a.w - b.w)[0];
       return Q ? { h: K('B', 'The shop and the yard crew'), mark: [Q.x, 3, Q.z, Q.t] } : { h: '', mark: to };
     },
     /** Where the day begins: on foot between the truck and the piles. */
-    stand() { const [cx, cz] = lotToWorld(shop, 0, -14), T = trailer.state, a = atan2(cx - T.x, cz - T.z); for (const r of [13, 15, 17, 11]) for (const k of [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9]) { const x = T.x + sin(a + k) * r, z = T.z + cos(a + k) * r; if (world.free(x, z, 1.2) && !(duo?.mates || []).some((m) => m.state && hypot(m.state.x - x, m.state.z - z) < 3)) return [x, z, atan2(-(cx - x), -(cz - z))]; } return null; },
+    stand() { const [cx, cz] = lotToWorld(shop, 0, -14), T = truck.at(0, 7), a = atan2(cx - T.x, cz - T.z); for (const r of [13, 15, 17, 11]) for (const k of [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9]) { const x = T.x + sin(a + k) * r, z = T.z + cos(a + k) * r; if (world.free(x, z, 1.2) && !(duo?.mates || []).some((m) => m.state && hypot(m.state.x - x, m.state.z - z) < 3)) return [x, z, atan2(-(cx - x), -(cz - z))]; } return null; },
   };
   function greet() { hud.say('Load the truck. What you leave behind, the yard crew charges for', 6); }
   return SL;

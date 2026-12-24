@@ -16,10 +16,10 @@
 //
 // Everything about a post is on the post, so anybody can carry on with it: state 'stake' (paint only), 'post' (standing, p.high is how far it
 // still has to go), 'set'.
-import { clamp, lerp, ramp, lane, brake, wob, pullTo } from './common.js';
+import { clamp, lerp, ramp, lane, brake, wob, pullTo, handOn, jumps } from './common.js';
 import { makeOf, tallOf, byMachine, driveDepth } from '../driven.js';
 import { leanRight, setLeanRight, lineQ, refit } from '../model.js';
-import { beatBands, beatQ, fallBands, note, row } from '../grade.js';
+import { beatBands, beatQ, fallBands, note, row, tighten, capped } from '../grade.js';
 
 export { driveDepth };
 /** Every number to tune, for pipe. Another kind of post changes the ones it names (tune, in fence/driven.js). How deep is DEPTH in fence/driven.js. */
@@ -60,6 +60,8 @@ const FEEL = {
   fill: { fast: 0.86, drift: 1.1, note: 'Old bricks down there. They kick it over' },
 };
 /** The live scale (fence/grade.js): degrees off plumb, inches off the ring. */
+/** A bad gas pounder rattles the post about: a knock this hard every so many seconds, as hard as its jump says. */
+const RATTLE = 15, RATTLES = 0.42;
 const PLUMB = fallBands(0.6, 5.4), DEEP = fallBands(0.8, 6.2), LEVEL = beatBands(LADDER.ring);
 const BEHIND = 1.45, HOUSE = 13, SLOW = new Set(['brick', 'root', 'stiff', 'rock']), { abs, ceil, hypot, min, max, sin, cos, atan2, sign } = Math, wrap = (a) => atan2(sin(a), cos(a));
 
@@ -95,7 +97,7 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
   let Y, D, T, tall; const pick = (p) => { Y = makeOf(f, p); D = tuneOf(Y, mach); T = driveDepth(f, p); tall = tallOf(f, p); };
   const P = { kind: mach ? 'drivem' : 'drive', mach, side, lane: L, progress: 0, done: !left().length, phase: 'walk', post: left()[0] || null, count: mine.length, lean: 0, leanV: 0, bias: 0, grip: 0, near: 9, t: 0, deep: 0, target: 0, gas: mach || (ctx.has?.('pounder') ?? true), swing: 0, step: 0, climb: 0, lad: false, on: false, rock: false };
   if (P.post || mine[0]) { pick(P.post || mine[0]); P.target = T; }
-  let first = P.post, F = FEEL.loam, up = 0, away = 0, want = 0, band = null, loose = 0, hit = 0, bang = 0, wobble = 0, beat = 0, went = null, me = null, h = 0, stall = 0, loosely = 1, rise = 0, pace1 = 0, climbs = 0;
+  const STILL = { spot: 1, jump: 0 }; let HD = STILL, rattle = 0, first = P.post, F = FEEL.loam, up = 0, away = 0, want = 0, band = null, loose = 0, hit = 0, bang = 0, wobble = 0, beat = 0, went = null, me = null, h = 0, stall = 0, loosely = 1, rise = 0, pace1 = 0, climbs = 0;
   const across = pusher(-L.uz, L.ux, 'mx'), along = (p) => (p.mx - L.ox) * L.ux + (p.mz - L.oz) * L.uz, rig = () => rigOf(f, side), K = () => MACH[rig().kind] || MACH.loader;
   /** Which side of the line the machine works from: the yard side, unless there is no room for it there. */
   let lat = mach ? (() => { const r = K().reach, ok = (k) => !f.freeAt || mine.every((p) => { const [x, z] = L.at(along(p), k * r); return f.freeAt(x, z); }); return r * (ok(L.inR) || !ok(-L.inR) ? L.inR : -L.inR); })() : 0;
@@ -136,7 +138,7 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
     p.state = 'post'; P.deep = want = 0; P.lean = P.bias = p.ground.tilt * 1.6; p.drop = 1; up = 0; sees(p); P.phase = 'stand'; ctx.emit('carryGrab', { x: p.x, y: 2, z: p.z, q: 0.5 });
   };
   /** What it is worth. The live word and the pay both come from here. Too deep costs more than too high: the fence comes out low there. */
-  const worth = (high) => clamp(0.68 * (1 - ramp(abs(P.lean), 0.6, 6)) + 0.32 * (1 - ramp(abs(high), 0.8, 7)) - 0.3 * ramp(-high, 1.4, 6) - loose);
+  const small = (b) => tighten(b, HD.spot), worth = (high) => { const q = clamp(0.68 * (1 - ramp(abs(P.lean), 0.6, 6)) + 0.32 * (1 - ramp(abs(high), 0.8, 7)) - 0.3 * ramp(-high, 1.4, 6) - loose); return HD.spot < 1 ? capped(capped(q, P.lean, small(PLUMB)), high, small(DEEP)) : q; };
   const finish = () => {
     const p = P.post; if (abs(P.lean) < 0.25) P.lean = 0; if (abs(p.high) <= D.ok) p.high = Math.round(p.high * 40) / 100;      // on the mark, near enough
     setLeanRight(p, P.lean, L.ux, L.uz); refits(p); p.state = 'set'; p.drop = 0; p.off = 0;
@@ -162,6 +164,8 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
       band = b; if (rock) { knock(b.dir * ROCK.first * (1 - 0.4 * help)); clash(p, 1); ctx.kick(0.5); bang = ROCK.every; P.note = 'A rock! It goes in slowly and kicks over. Push it back'; if (!P.said) { P.said = true; ctx.emit('digNote', { text: 'A rock! Keep going, and push it back plumb' }); } }
       else { knock(b.dir * (b.kind === 'stiff' ? 6 : 15) * (1 - 0.7 * P.grip)); ctx.emit(b.kind === 'brick' ? 'rock' : 'root', { x: p.x, y: 0.2, z: p.z, q: 0.4 }); ctx.kick(0.25); }
     }
+    HD = gas && !mach ? handOn(ctx, 'drive') : STILL;      // the hand driver is slow, not shaky
+    if (HD.jump && act && !rock && (rattle -= dt) <= 0) { rattle = RATTLES; knock(jumps(p.id + 21, P.t) * RATTLE * HD.jump * (1 - 0.7 * P.grip) * (1 - 0.5 * help)); }
     if (rock && act && (bang -= dt) <= 0) { bang = ROCK.every * (gas ? 1 : 1.3); p.jolt = f.t; clash(p, 0.45); knock(b.dir * (wob(p.id + 11, P.t * 1.7) > -0.25 ? 1 : -0.8) * ROCK.knock * (0.6 + 0.6 * abs(wob(p.id, P.t * 5))) * (1 - 0.4 * help)); ctx.kick(0.3); }
     const v = D.feet * (F.fast || 1) * (rock ? (mach ? ROCK.mach : gas ? ROCK.gas : ROCK.hand) : b ? 0.5 : 1) * lerp(D.slowest, 1, near) * lerp(1, D.speed, help) * (1 + 0.15 * ctx.flow());
     if (act) {
@@ -239,7 +243,7 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
     if (P.phase === 'climb') return { ...at, on: true, label: '', key: P.step > 0.05 ? ['W S', 'up and down the ladder'] : ['W', 'hold to climb the ladder'] };
     if (P.phase === 'walk') return { ...at, x: p.mx, z: p.mz, label: P.near > 0.3 ? (P.lad ? 'Ladder to the post' : P.post === first ? 'To the post' : 'To the next post') : '', key: P.near > 0.3 ? null : ['Space', p.state === 'post' ? 'carry on with this post' : 'stand the post up'] };
     if (P.phase === 'stand') return { ...at, on: true, label: 'Up it goes' };
-    const high = (T - P.deep) * 12; Object.assign(at, { live: [row('Plumb', P.lean * (stand(p)[1] < 0 ? -1 : 1), PLUMB), row('Depth', -high, DEEP, { fill: true })], sofar: worth(min(0, high)) });
+    const high = (T - P.deep) * 12; Object.assign(at, { live: [row('Plumb', P.lean * (stand(p)[1] < 0 ? -1 : 1), small(PLUMB)), row('Depth', -high, small(DEEP), { fill: true })], sofar: worth(min(0, high)) });
     if (P.phase === 'deep') return { ...at, on: true, label: '', key: ['Q', `hold to pull it back up, ${-togo} in. too deep`], or: ['Space', 'leave it'] };
     if (P.close || togo <= 0) return { ...at, on: true, label: 'Let go!' };
     if (abs(P.lean) > 1 && P.grip < 0.9) return { ...at, on: true, label: '', key: [across.key(-P.lean), P.rock ? 'a rock! Push it back plumb' : 'push it plumb'], or: ['Space', n] };

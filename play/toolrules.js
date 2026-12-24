@@ -21,14 +21,14 @@ export const NEAR = 3.4;               // feet: this close and E picks it up
 /** Digging a hole by hand, Career, when no machine came along: feet a second in easy ground, and in the hard bits with the bar. */
 export const HAND = { feet: 0.24, hard: 0.14, q: 0.86 };
 /** THE TABLE of tool levels: the word in the shop, how fast it works (1 = a good tool, as in Quick Build), and what getting there costs, times the
- *  tool's own price. One step at a time. What they look and sound like: shared/skins.js. Keep every tool's bare under the lowest speed it can have. */
+ *  tool's own price. spot: how wide PERFECT is with it (1 = a good tool). jump: how much the marker jumps about, 0 to 1. One step at a time. What they look and sound like: shared/skins.js. Keep every tool's bare under the lowest speed it can have. */
 export const LEVELS = [
-  { name: 'Rusty', speed: 0.25, cost: STEPS[0] },
-  { name: 'Basic', speed: 0.4, cost: STEPS[1] },
-  { name: 'Blue', speed: 0.55, cost: STEPS[2] },
-  { name: 'Red', speed: 0.7, cost: STEPS[3] },
-  { name: 'Black', speed: 0.85, cost: STEPS[4] },
-  { name: 'Gold', speed: 1, cost: STEPS[5] },
+  { name: 'Rusty', speed: 0.25, spot: 0.4, jump: 1, cost: STEPS[0] },
+  { name: 'Basic', speed: 0.4, spot: 0.55, jump: 0.72, cost: STEPS[1] },
+  { name: 'Blue', speed: 0.55, spot: 0.7, jump: 0.5, cost: STEPS[2] },
+  { name: 'Red', speed: 0.7, spot: 0.82, jump: 0.3, cost: STEPS[3] },
+  { name: 'Black', speed: 0.85, spot: 0.92, jump: 0.14, cost: STEPS[4] },
+  { name: 'Gold', speed: 1, spot: 1, jump: 0, cost: STEPS[5] },
 ];
 export const TOP = LEVELS.length - 1, WORN = LEVELS[0].speed;
 export const BIG = {
@@ -53,6 +53,9 @@ export function paceOf(kind, has, lv = null, theirs = false) {
   const b = BIG[BY.get(kind)]; if (!b) return 1; const plain = lv === null || !b.price, full = plain ? 1 : LEVELS[Math.max(0, lv)].speed; if (has || !b.slow) return full;
   const bare = plain ? b.slow : b.bare; return theirs && b.shared ? Math.max(bare, full * b.shared) : bare;
 }
+/** How it lies in his hands: { spot, jump } of its level. A good tool in Quick Build and for work that takes none. A company that goes without it, or whose
+ *  one is in nobody's hands here, works as unsteady as with a rusty one, so having it is never worse. */
+export function handOf(kind, has, lv = null, theirs = false) { const b = BIG[BY.get(kind)]; return !b || lv === null || !b.price ? LEVELS[TOP] : LEVELS[(has || !b.slow || theirs) && lv > 0 ? lv : 0]; }
 /** "1.6 times as fast": what a step is worth. */
 export const timesOf = (from, to) => `${Math.round(to / from * 10) / 10} times as fast`;
 /** Tools that were called something else in an old save. */

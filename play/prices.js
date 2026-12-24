@@ -3,6 +3,7 @@
 //
 // does   one plain line for the shop: what it changes in the game today        later   what it will do once the game has it: said on the card as "Later"
 // load   feet of fence the crew gets on it for one trip                          seats   for the crew that is hired in a later round
+// lock   not for sale until the company owns that one, or has finished that many Projects, whichever comes first
 
 /** Trucks. load: in the truck's own box and on its rack. */
 export const TRUCKS = [
@@ -10,6 +11,7 @@ export const TRUCKS = [
   { id: 'half', name: 'Half-ton', price: 9500, load: 130, seats: 5, does: 'A bit more on every trip.', later: '5 seats for a bigger crew' },
   { id: 'dually', name: 'Dually', price: 24000, load: 200, seats: 5, does: 'Twice what Old Faithful carries: fewer trips back.', later: '5 seats for a bigger crew' },
   { id: 'rack', name: 'Rack truck', price: 38000, load: 200, seats: 6, does: 'Twice what Old Faithful carries: fewer trips back.', later: '6 seats, and a liftgate that unloads faster' },
+  { id: 'rigpig', name: 'The Rig Pig', price: 65000, load: 240, seats: 5, does: 'Lifted, loud and far too clean for fence work. Carries more than any other truck in town.', later: '5 seats for a bigger crew', lock: { own: 'rack', built: 15 } },
 ];
 /** Trailers. load: material on it with no machine there. both: material that still fits beside a machine. */
 export const TRAILERS = [

@@ -90,7 +90,7 @@ export function makeBuild(fence, { shout = emit, free = null } = {}) {
   function ringEnd(c, r) { if (!st) return true; const [a, b] = [false, true].map((v) => walk.dist(st, makeRings(c, r, v).enter(st))); r.ringQ = []; return b < a - 1; }
   function farmEnd(make) { if (!st) return false; const [a, b] = [false, true].map((v) => walk.dist(st, make(v).enter(st))); return b < a - 1; }
   function barbEnd(c, r) { if (!st) return false; const [a, b] = [false, true].map((v) => walk.dist(st, makeBarb(c, r, v).enter(st))); r.barb.q = []; return b < a - 1; }
-  const ctx = makeCtx(B, fence, shout); ctx.walk = walk; ctx.auto = () => !!B.auto; ctx.has = (id) => (B.kit ? B.kit.has(id) : true); ctx.mixed = () => !!B.kit?.mixed; ctx.pace = (k) => (B.kit ? B.kit.pace(k) : 1); ctx.rough = (k) => B.kit?.rough?.(k) || 0;      // the big tools (play/tools.js)
+  const ctx = makeCtx(B, fence, shout); ctx.walk = walk; ctx.auto = () => !!B.auto; ctx.has = (id) => (B.kit ? B.kit.has(id) : true); ctx.mixed = () => !!B.kit?.mixed; ctx.pace = (k) => (B.kit ? B.kit.pace(k) : 1); ctx.rough = (k) => B.kit?.rough?.(k) || 0; ctx.hand = (k) => B.kit?.hand?.(k) || null;      // the big tools (play/tools.js)
   const next = () => {
     B.index++;
     while (B.index < order.length) { B.pass = order[B.index](ctx); if (!B.pass.done) break; B.index++; }

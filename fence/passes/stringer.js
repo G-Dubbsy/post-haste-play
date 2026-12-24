@@ -8,8 +8,8 @@
 // On the bay: ws = [tilt in degrees of each stringer nailed, bottom up], wt = the one in your hands (null: none), wf = which post
 // is the near end (1: the run's far post of the bay), wq = the bay's stringer quality. On the run: wood.st once all are up,
 // wood.at = the bay being worked (for the friend who holds it).
-import { clamp, lane, brake, wob, mine } from './common.js';
-import { beatQ, fallQ, beatBands, fallBands, row } from '../grade.js';
+import { clamp, lane, brake, wob, mine, handOn, shaky } from './common.js';
+import { beatQ, fallQ, beatBands, fallBands, row, tighten } from '../grade.js';
 import { standOn } from '../route.js';
 import { rowsAt } from '../wood.js';
 
@@ -20,7 +20,7 @@ export function makeStringer(ctx, run, rev = false) {
   const bays = run.bays.map((id, j) => ({ b: f.bays[id], j })); if (rev) bays.reverse();
   const todo = bays.filter((o) => (o.b.ws?.length || 0) < R && mine(ctx, o.b)), total = bays.length * R;
   const P = { kind: 'stringer', wood: true, run, side, progress: 0, done: !todo.length, phase: 'walk', bay: todo[0] || null, t: 0, err: null, tilt: 0, help: 0, row: 0 };
-  let n = 0, wait = 0, travel = 0, tries = 0, vel = 0, seed = run.id * 31 + 7, nq = 0;
+  let spot = 1, n = 0, wait = 0, travel = 0, tries = 0, vel = 0, seed = run.id * 31 + 7, nq = 0;
   const gun = () => (ctx.has?.('nailer') === false ? 'hammer' : 'nailer');
   const knock = () => (gun() === 'hammer' ? 'knockNail' : 'nail');
   const count = () => bays.reduce((a, o) => a + (o.b.ws?.length || 0), 0);
@@ -46,9 +46,9 @@ export function makeStringer(ctx, run, rev = false) {
     if (wait > 0) { wait -= dt; player.pose = 'idle'; return; }
     P.help = ctx.help?.() || 0;
     if (P.phase === 'nail') {                                    // 1: the near end onto the post
-      player.pose = 'tie'; player.carry = gun(); b.wt = 0; travel += dt * (1.25 + 0.5 * ctx.flow()) * (ctx.pace?.('stringer') ?? 1); P.err = travel - GUN;
+      player.pose = 'tie'; player.carry = gun(); b.wt = 0; travel += dt * (1.25 + 0.5 * ctx.flow()) * (ctx.pace?.('stringer') ?? 1); const HD = handOn(ctx, 'stringer'); spot = HD.spot; P.err = travel - GUN + shaky(HD, seed + b.i * 3 + P.row, P.t, 0.3);
       if (act.pressed && P.err > -0.5) {
-        const tap = beatQ(P.err, 0.3), less = 1 - 0.15 * Math.min(2, tries), w = near(o); nq = tap * less; ctx.hit(tap, PAY[0], { x: w.x, y: w.y + 1, z: w.z }, false, less); ctx.emit(knock(), { ...w, q: nq }); ctx.kick(0.08);
+        const tap = beatQ(P.err, 0.3, spot), less = 1 - 0.15 * Math.min(2, tries), w = near(o); nq = tap * less; ctx.hit(tap, PAY[0], { x: w.x, y: w.y + 1, z: w.z }, false, less); ctx.emit(knock(), { ...w, q: nq }); ctx.kick(0.08);
         const s = wob(seed + P.row * 13 + b.i * 7, P.t) > 0 ? 1 : -1; P.tilt = b.wt = s * (2.2 + 3.5 * (1 - nq) + 1.5 * f.hard); vel = 0; P.phase = 'level'; wait = 0.12;
       } else if (act.pressed || P.err > 0.55) { tries++; travel = 0; ctx.miss(0.7); wait = 0.15; }
       return;
@@ -69,7 +69,7 @@ export function makeStringer(ctx, run, rev = false) {
     const o = P.bay; if (!o) return { x: 0, z: 0, label: '' }; const [a, c] = ends(o), m = { x: (a.x + c.x) / 2, z: (a.z + c.z) / 2, y: rows[P.row] ?? 2 };
     if (P.phase === 'walk') return { ...m, label: 'Carry the 2x4 to its bay' }; if (P.err == null) return { ...m, label: '' };
     const which = R === 3 ? ['bottom', 'middle', 'top'][P.row] : ['bottom', 'top'][P.row];
-    if (P.phase === 'nail') return { ...near(o), ring: true, err: P.err, bands: beatBands(0.3), key: ['Space', step(1, `tap as the nailer comes onto the ${which} stringer`)] };
+    if (P.phase === 'nail') return { ...near(o), ring: true, err: P.err, bands: tighten(beatBands(0.3), spot), key: ['Space', step(1, `tap as the nailer comes onto the ${which} stringer`)] };
     return { ...far(o), ring: true, err: P.err, bull: P.tilt * 0.15, bands: fallBands(0.35, 3.2, 0.15), live: [row('Level', P.tilt, fallBands(0.35, 3.2))], hold: Math.abs(P.tilt) < 0.6, key: ['W S', P.help ? 'your friend is holding it. Nudge it level' : 'hold the far end level'], or: ['Space', step(2, 'nail it when the ring lights up')] };
   };
   P.cam = () => { const o = P.bay; if (!o || P.phase === 'walk') return { dist: 12, height: f.spec.height + 3, yaw: -0.4 * L.st, look: null, k: 2.4 }; const [a, c] = ends(o); return { dist: 11, height: f.spec.height + 2.2, yaw: -0.55 * L.st, look: { x: (a.x + c.x) / 2, y: f.spec.height * 0.5, z: (a.z + c.z) / 2 }, k: 3 }; };

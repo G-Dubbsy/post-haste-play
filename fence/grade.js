@@ -33,15 +33,23 @@ export const fallBands = (d, r, k = 1) => [(d + 0.07 * r) * k, (d + 0.25 * r) * 
 /** Which step `v` from the middle is in. bands: one list, or [below, above] where the two sides differ. */
 export const zone = (v, bands) => { const b = Array.isArray(bands[0]) ? bands[v < 0 ? 0 : 1] : bands, e = abs(v); let k = 0; while (k < 4 && e > b[k]) k++; return 4 - k; };
 
+/** The same scale with a wider or a smaller sweet spot, k times. PERFECT takes all of it, GOOD half, and where OKAY and BAD end stays put: nothing is spoiled any sooner. */
+export const tighten = (bands, k) => (k === 1 ? bands : Array.isArray(bands[0]) ? bands.map((b) => tighten(b, k)) : [bands[0] * k, bands[1] * (0.5 + 0.5 * k), bands[2], bands[3]]);
+/** A quality worked out some other way, kept inside the step the picture shows. */
+export const inBands = (q, v, bands) => { const k = zone(v, bands); return min(k < 4 ? GRADES[k + 1].from - 0.01 : 1, max(GRADES[k].from, q)); };
+
+/** Work that adds up from several things: no PERFECT while this one of them is outside a smaller sweet spot. */
+export const capped = (q, v, bands) => (zone(v, bands) === PERFECT ? q : min(q, GRADES[PERFECT].from - 0.01));
+
 // Early or late: noted by whatever worked out the quality, picked up by the ctx.hit or ctx.miss that follows it.
 let when = '';
 export const note = (w) => { when = w; };
 export const takeWhen = () => { const w = when; when = ''; return w; };
 
 /** The quality of a tap `err` away from the middle of a window `w` wide: one of the five. */
-export const beatQ = (err, w) => { const k = zone(err, beatBands(w)); when = k === PERFECT ? '' : err < 0 ? 'early' : 'late'; return GRADES[k].q; };
+export const beatQ = (err, w, spot = 1) => { const k = zone(err, tighten(beatBands(w), spot)); when = k === PERFECT ? '' : err < 0 ? 'early' : 'late'; return GRADES[k].q; };
 /** The first beat of a job waits for you: it is never worse than GOOD. */
-export const firstQ = (err, w) => max(GRADES[GOOD].q, beatQ(err, w));
+export const firstQ = (err, w, spot = 1) => max(GRADES[GOOD].q, beatQ(err, w, spot));
 /** The quality of being `v` off, all right within `d`, gone `r` further out. says: what to call the two sides, ['too soon', 'too long']. */
 export const fallQ = (v, d, r, says = null) => { const q = min(1, max(0, 1 - max(0, abs(v) - d) / r)); when = says && q < GRADES[PERFECT].from ? says[v < 0 ? 0 : 1] : ''; return q; };
 export const LETGO = ['too soon', 'too long'];

@@ -210,7 +210,7 @@ export function makeCareer(X) {
   /** The company as the friend's page needs it: everything but the fences and the clock. */
   const books = () => { const { done, wear, today: { hour, ...today }, ...c } = co; void wear; void hour; return JSON.stringify({ ...c, today, dn: calls.filter((q) => done[q.at] !== undefined).map((q) => q.at), nt: note }); };
   function hear(text) {
-    let q = null; try { q = plain(JSON.parse(text)); } catch { return; } const c = loadCompany({ getItem: () => JSON.stringify(q) }); if (!c) return; const hour = co.today.hour; for (const k of ['day', 'money', 'machine', 'tools', 'own', 'use', 'spent', 'today']) co[k] = c[k]; co.today.hour = hour; for (const at of q.dn || []) if (calls.some((k) => k.at === at)) co.done[at] ??= '';
+    let q = null; try { q = plain(JSON.parse(text)); } catch { return; } const c = loadCompany({ getItem: () => JSON.stringify(q) }); if (!c) return; const hour = co.today.hour; for (const k of ['day', 'money', 'built', 'machine', 'tools', 'own', 'use', 'spent', 'today']) co[k] = c[k]; co.today.hour = hour; for (const at of q.dn || []) if (calls.some((k) => k.at === at)) co.done[at] ??= '';
     for (const m of [loader, ex]) if (has(co, m.kind)) bring(m.kind); else if (m.obj.visible && me.on !== m) away(m); perk = perkOf(co); if (Array.isArray(q.nt) && q.nt[0] !== noted) { if (noted || q.nt[0] === 1) { hud.say(String(q.nt[1]), 4); emit('levelUp', {}); } noted = q.nt[0]; }
   }
   /** The truck leaves the shop with the shop's card still up (a friend at the wheel): the card goes. */

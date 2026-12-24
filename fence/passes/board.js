@@ -6,14 +6,14 @@
 // What you did stays in the fence: b.wb holds [gap in inches (+ wider, - crowded), lean in degrees, top in inches (+ high)] for
 // each board of the bay, 99 where none is on yet. b.pan = 1 once a board is on (it is a wall then); b.q when the bay is full.
 // Two players can each take part of the same run (from, to: bays, in run order).
-import { clamp, lane, brake, wob, stride, tapped } from './common.js';
-import { beatQ, beatBands, fallBands, note, row } from '../grade.js';
+import { clamp, lane, brake, wob, stride, tapped, handOn, shaky } from './common.js';
+import { beatQ, beatBands, fallBands, note, row, tighten } from '../grade.js';
 import { standOn } from '../route.js';
 import { boardsIn } from '../wood.js';
 
 const LANE = 2.1, HAND = 1.0, EMPTY = 99;
 /** How good one board is from what it left behind. */
-export const boardQ = (dx, dy, w = 0.2) => 0.62 * beatQ(dx / 12, w) + 0.38 * clamp(1 - Math.max(0, Math.abs(dy) - 0.35) / 1.6);
+export const boardQ = (dx, dy, w = 0.2, spot = 1) => 0.62 * beatQ(dx / 12, w, spot) + 0.38 * clamp(1 - Math.max(0, Math.abs(dy) - 0.35) / 1.6);
 /** Is every board of this bay on? */
 export const bayFull = (b) => !!b.wb?.length && b.wb.every((v, i) => i % 3 || v !== EMPTY);
 /** The bay's quality from its boards and its stringers. */
@@ -31,13 +31,13 @@ export function makeBoard(ctx, run, rev = false, { from = 0, to = run.bays.lengt
   const W = Math.min(0.2, pitch * 0.42), base = 36 / Math.max(1, beats.length / Math.max(1, ids.length));      // about $36 a bay, however many boards it takes
   let i0 = beats.findIndex((o) => o.b.wb[o.k * 3] === EMPTY); if (i0 < 0) i0 = beats.length;
   const P = { kind: 'board', wood: true, phase: 'nail', run, side, progress: i0 / Math.max(1, beats.length), done: i0 >= beats.length, hand: -2, beats, i: i0, beat: beats[i0] || null, count: beats.length, t: 0, slow: 0, top: 0, lift: 0, pitch, from, to };
-  const seed = run.id * 17 + from * 5 + 3, from0 = beats[Math.min(i0, beats.length - 1)]?.s ?? 0;
+  let spot = 1; const seed = run.id * 17 + from * 5 + 3, from0 = beats[Math.min(i0, beats.length - 1)]?.s ?? 0;
   P.enter = (st) => { standOn(f, L, st, LANE); return L.at(clamp(from0 - HAND, -HAND, L.len - 0.6), L.st * LANE); };
   const finish = () => { P.done = true; P.progress = 1; P.beat = null; if (run.bays.every((id) => bayFull(f.bays[id]))) { run.wood.bd = true; run.panel.fin = true; } };
   if (P.done) finish();
 
   const land = (o, err, how) => {
-    const b = o.b, at = o.k * 3, dx = clamp(err * 12, -1.6, 2.2), lean = clamp(err * 12 * 2.4, -7, 7) * (how === 'late' ? 1 : 1), dy = clamp(P.top, -3, 3), q = how === 'hit' ? boardQ(dx, dy, W) : how === 'late' ? 0.12 : 0.2;
+    const b = o.b, at = o.k * 3, dx = clamp(err * 12, -1.6, 2.2), lean = clamp(err * 12 * 2.4, -7, 7) * (how === 'late' ? 1 : 1), dy = clamp(P.top, -3, 3), q = how === 'hit' ? boardQ(dx, dy, W, spot) : how === 'late' ? 0.12 : 0.2;
     b.wb[at] = Math.round(dx * 100) / 100; b.wb[at + 1] = Math.round(lean * 10) / 10; b.wb[at + 2] = Math.round(dy * 100) / 100; b.wb = b.wb.slice();      // a new list, so the link sees the change
     b.pan = 1; run.panel.any = true; P.i++; P.beat = beats[P.i] || null; P.progress = P.i / beats.length;
     const [x, z] = L.at(o.s); ctx.hit(q, base, { x, y: f.spec.height + 0.8, z }, how === 'late' && 'late'); ctx.emit(ctx.has?.('nailer') === false ? 'knockNail' : 'nail', { x, y: f.spec.height * 0.6, z, q, board: true }); ctx.kick(q > 0.6 ? 0.05 : 0.18);
@@ -56,13 +56,13 @@ export function makeBoard(ctx, run, rev = false, { from = 0, to = run.bays.lengt
     const b = P.beat; if (!b) return finish();
     if (foot) P.hand = stride(P, L, player, v * 1.25, HAND, b.s, beats[P.i - 1]?.s); else player.path = { ...L.path(-HAND - 0.3, L.len + 0.5, L.st * LANE, P.i > i0 ? v : brake(b.s + 0.02 - P.hand, 6)), auto: true };      // the first one waits for you
     if (!foot && P.i === i0 && P.hand > b.s + 0.5) { player.path = { ...L.path(L.len + 2, -HAND - 0.3, -L.st * LANE, 6), auto: true }; return; }        // started past it: back up
-    const err = P.hand - b.s; P.err = err;
+    const HD = handOn(ctx, 'board'); spot = HD.spot; const err = P.hand - b.s + shaky(HD, seed + P.i, P.t, W); P.err = err;      // a rusty nailer jumps about in his hand
     if (foot) { if (tapped(ctx, P, input, err, Math.max(W, 0.3))) land(b, err, 'hit'); } else if (input.act?.pressed && err > -P.pitch * 0.6) land(b, err, 'hit');
     else if (P.i > i0 && (err > W * 1.4 || (s > L.len + 0.3 && (P.end = (P.end || 0) + dt) > 0.6))) { note('late'); land(b, W * 1.4, 'late'); P.slow = 0.35; ctx.miss(); }      // went past it: the gun fires late and leaves a gap
   };
   P.guide = () => {
     const b = P.beat; if (!b) return { x: 0, z: 0, label: '' }; const [x, z] = L.at(b.s), off = Math.abs(P.top) > 0.7;
-    return { x, z, y: f.spec.height - 0.4, label: P.waits ? 'Nail the first board' : off ? (P.top > 0 ? 'Tops high: S' : 'Tops low: W') : 'Board', close: clamp(1 - Math.abs(P.err ?? 9) / 3), err: P.err, bands: beatBands(W), live: foot ? null : [row('Tops', P.top, fallBands(0.35, 1.6))], ring: true, on: true, key: ['Space', 'tap as the nailer reaches each board'], or: foot ? null : ['W S', off ? `tops ${P.top > 0 ? 'high' : 'low'}: back on the string` : 'keep the tops on the string'] };
+    return { x, z, y: f.spec.height - 0.4, label: P.waits ? 'Nail the first board' : off ? (P.top > 0 ? 'Tops high: S' : 'Tops low: W') : 'Board', close: clamp(1 - Math.abs(P.err ?? 9) / 3), err: P.err, bands: tighten(beatBands(W), spot), live: foot ? null : [row('Tops', P.top, fallBands(0.35, 1.6))], ring: true, on: true, key: ['Space', 'tap as the nailer reaches each board'], or: foot ? null : ['W S', off ? `tops ${P.top > 0 ? 'high' : 'low'}: back on the string` : 'keep the tops on the string'] };
   };
   P.cam = () => ({ dist: 10, height: f.spec.height + 1.6, yaw: -0.5 * L.st, look: { x: L.at(P.hand + 2)[0], y: f.spec.height - 1.2, z: L.at(P.hand + 2)[1] }, k: 2.6 });
   Object.defineProperty(P, 'waits', { get: () => P.i === i0 });

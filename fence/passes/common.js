@@ -12,6 +12,21 @@ export function wob(seed, t) {
   const k = f * f * (3 - 2 * f); return h(i) * (1 - k) + h(i + 1) * k;
 }
 
+/** How the tool lies in his hands (play/toolrules.js LEVELS): spot, how wide PERFECT is, and jump, how much the marker jumps about. */
+const STEADY = { spot: 1, jump: 0 };
+export const handOn = (ctx, kind) => ctx.hand?.(kind) || STEADY;
+/** The jumping itself, about -1..1. */
+export const jumps = (seed, t) => wob(seed, t * 2.6) * 0.75 + wob(seed + 5, t * 6.1) * 0.35;
+/** The same for a tap on a ring, in the units of its window w. */
+export const shaky = (H, seed, t, w) => (H.jump ? H.jump * 0.7 * w * jumps(seed, t) : 0);
+/**
+ * A pull. len: feet of fence on it. A short one comes up fast and has a small sweet spot, a long one takes its time and has a wide one. EVEN feet is as it always was.
+ * good: how much the reading jumps with a good tool, rusty: how much a rusty one adds (1 = pulled just right).
+ */
+export const STRETCH = { even: 70, fast: 3, slow: 0.5, small: 0.55, wide: 1.5, least: 0.3, good: 0.018, rusty: 0.037 };
+export const stretch = (len, even = STRETCH.even) => ({ rate: clamp(even / len, STRETCH.slow, STRETCH.fast), room: clamp(Math.sqrt(len / even), STRETCH.small, STRETCH.wide) });
+export const pullJump = (H, seed, t, T) => (STRETCH.good + STRETCH.rusty * H.jump) * jumps(seed, t) * ramp(T, 0.1, 0.4);
+
 /**
  * A straight stretch to work along, in feet from where you start.
  * `rev` works it backwards. `from`/`to` limit it to a run. inR is +1 when the inside is on your right.

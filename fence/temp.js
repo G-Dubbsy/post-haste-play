@@ -57,7 +57,7 @@ export function settle(f) { for (const b of f.bays) if (!b.gate && f.spec.temp) 
 /** Two players' list: is this piece of temp work done, and may it start. */
 export function tempDone(f, q) {
   const r = q.run, ps = q.side.posts.map((i) => f.posts[i]);
-  switch (q.kind) { case 'base': return ps.every((p) => p.state === 'set'); case 'tpanel': return !!r.panel.fin; case 'clamp': return clampJoints(f, q.side).every((p) => p.cl === 1); case 'bag': return bagJoints(f, q.side).every((p) => p.bag === 1 || p.br === 1); default: return r.leaf.state === 'shut'; }
+  switch (q.kind) { case 'base': return ps.every((p) => p.state === 'set'); case 'tpanel': return !!r.panel.fin; case 'clamp': { const a = clampJoints(f, q.side); return a.length ? a.every((p) => p.cl === 1) : q.side.runs.every((i) => f.runs[i].gate || f.runs[i].bays.every((b) => f.bays[b].pan === 1)); }      /* one panel on this side: no joint of its own, so not done before that panel stands */ case 'bag': return bagJoints(f, q.side).every((p) => p.bag === 1 || p.br === 1); default: return r.leaf.state === 'shut'; }
 }
 export function tempReady(f, q) {
   const r = q.run, sd = q.side;

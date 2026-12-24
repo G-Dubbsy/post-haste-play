@@ -5,11 +5,11 @@
 //     change(id, how)    'buy' | 'rent' | 'use': it is done and paid, tell the game and save        back()   where Close goes
 //   shop.open(tab, note, back)      daySheet({ ... })  the html of the day sheet
 import { TRUCKS, TRAILERS, RIGS, EXTRAS } from './prices.js';
-import { buy, rent, useIt, inUse, owns, has, short, sums, canAfford, KINDS } from './spend.js';
+import { buy, rent, useIt, inUse, owns, has, short, locked, goodOf, sums, canAfford, KINDS } from './spend.js';
 
 const TABS = [['trucks', 'Trucks and trailers'], ['machines', 'Machines'], ['tools', 'Hand tools'], ['extras', 'Extras']];
 const LOOK = `<style>.shop{width:min(700px,92vw);box-sizing:border-box}.shop .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.shop .tabs button{flex:1 1 auto;padding:10px 12px;font-size:15px}
-.goods{display:grid;grid-template-columns:repeat(auto-fit,minmax(262px,1fr));gap:8px;text-align:left}.goods h3{grid-column:1/-1;margin:6px 0 0;font-size:15px}.good{background:#efe7d3;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:5px;font-size:14px;line-height:1.35}.good.his{background:#dfe9d8}
+.goods{display:grid;grid-template-columns:repeat(auto-fit,minmax(262px,1fr));gap:8px;text-align:left}.goods h3{grid-column:1/-1;margin:6px 0 0;font-size:15px}.good{background:#efe7d3;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:5px;font-size:14px;line-height:1.35}.good.his{background:#dfe9d8}.good.no{background:#dcdad3;color:#6b7278}.good .lock{color:#4a5158;font-weight:700}
 .good .top{display:flex;justify-content:space-between;gap:10px;font-size:16px;font-weight:800}.good .top span{white-space:nowrap}.good .his{color:#3d6b2c}.good i{color:#55626c}.good .btns{display:flex;gap:6px;margin-top:auto;padding-top:3px}.sheet .good button{flex:1;padding:11px 8px;font-size:15px}.sheet .good button.buy{background:#e8641c;color:#fff}.sheet button:disabled{opacity:.72;cursor:default}
 .sheet .day2{width:100%;margin:8px 0;border-spacing:0 3px;font-size:16px;text-align:left}.sheet .day2 td{padding:2px 0;font-weight:500}.sheet .day2 td:last-child{white-space:nowrap;padding-left:14px}.sheet .day2 th{padding:9px 0 1px;font-size:14px;color:#55626c;font-weight:700}.sheet .day2 .sum td{border-top:2px solid #d9ceb2;font-weight:800;padding-top:5px}.sheet .day2 .all td{font-size:19px;font-weight:800}
 @media(max-width:560px){.sheet.day,.sheet.day.shop{padding:14px;width:94vw;max-width:94vw;box-sizing:border-box}.sheet.day h1{font-size:28px}.shop .tabs button{flex:1 1 44%}}</style>`;
@@ -37,9 +37,9 @@ export function makeShop({ co, card, cash, head, tools, change }) {
   const buyBtn = (g) => { const s = short(co, g.price); return s ? `<button disabled>${cash(s)} short</button>` : `<button class="buy" data-buy="${g.id}">Buy, ${cash(g.price)}</button>`; }, rentBtn = (g) => { const s = short(co, g.rent); return s ? `<button disabled>Rent: ${cash(s)} short</button>` : `<button data-rent="${g.id}">Rent today, ${cash(g.rent)}</button>`; };
   const carries = (g) => (g.both !== undefined ? `Material for ${g.load} ft of fence, or ${g.both ? `a machine and ${g.both} ft` : 'a machine and none'}. ` : g.load ? `Carries ${g.load} ft of fence a trip. ` : '');
   function good(g) {
-    const his = owns(co, g.id), day = !his && has(co, g.id), some = his && (g.load && !inUse(co, g.id)), say = his ? (inUse(co, g.id) ? 'Yours, in use' : 'Yours') : day ? 'Rented today' : `${cash(g.price)}${g.rent ? ` or ${cash(g.rent)} a day` : ''}`;
-    const btns = his ? (some ? `<button data-use="${g.id}">Take this one</button>` : '') : `${g.rent && !day ? rentBtn(g) : ''}${buyBtn(g)}`, all = along(g) + btns;
-    return `<div class="good${his || day ? ' his' : ''}" data-good="${g.id}"><div class="top"><b>${g.name}</b><span class="${his || day ? 'his' : ''}">${say}</span></div><div>${carries(g)}${g.does}</div>${g.later ? `<i>Later: ${g.later}.</i>` : ''}${all ? `<div class="btns">${all}</div>` : ''}</div>`;
+    const no = locked(co, g.id), his = owns(co, g.id), day = !his && has(co, g.id), some = his && (g.load && !inUse(co, g.id)), say = his ? (inUse(co, g.id) ? 'Yours, in use' : 'Yours') : day ? 'Rented today' : `${cash(g.price)}${g.rent ? ` or ${cash(g.rent)} a day` : ''}`;
+    const btns = his ? (some ? `<button data-use="${g.id}">Take this one</button>` : '') : `${g.rent && !day ? rentBtn(g) : ''}${no ? '<button disabled>Locked</button>' : buyBtn(g)}`, all = along(g) + btns;
+    return `<div class="good${his || day ? ' his' : ''}${no ? ' no' : ''}" data-good="${g.id}"><div class="top"><b>${g.name}</b><span class="${his || day ? 'his' : ''}">${say}</span></div><div>${carries(g)}${g.does}</div>${g.later ? `<i>Later: ${g.later}.</i>` : ''}${no ? `<div class="lock">The dealer wants to see a real fence company first: own the ${goodOf(no.own).name.toLowerCase()}, or finish ${no.built} Projects (${no.has} so far).</div>` : ''}${all ? `<div class="btns">${all}</div>` : ''}</div>`;
   }
   /** The post pounder machine goes along, or stays home, for the day. */
   const along = (g) => (g.id === 'pounder' && has(co, g.id) ? `<button data-${co.today.driven ? 'leave' : 'along'}="${g.id}">${co.today.driven ? 'Along today. Leave it' : 'Take it along today'}</button>` : '');

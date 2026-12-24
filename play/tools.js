@@ -23,7 +23,7 @@ import { whenKit } from '../shared/kit.js';
 import { makeCart } from './toolview.js';
 import { setLooks, onRust } from '../shared/rust.js';
 import { SKINS } from '../shared/skins.js';
-import { BIG, IDS, STEPPED, NEAR, LEVELS, TOP, packLevels, readLevels, bigFor, paceOf, kindsOf, aboard, timesOf, titleOf } from './toolrules.js';
+import { BIG, IDS, STEPPED, NEAR, LEVELS, TOP, packLevels, readLevels, bigFor, paceOf, handOf, kindsOf, aboard, timesOf, titleOf } from './toolrules.js';
 import { BOX } from './spots.js';
 import { handFirst, byMachine } from '../fence/driven.js';
 import { rigName } from '../fence/passes/drive.js';
@@ -128,6 +128,8 @@ export function makeTools({ scene, me, yard, haul, truck, place, duo = null, mix
     gripOf(t) { if (t.id !== 'mixbarrow') return { x: t.x, z: t.z }; const s = sin(t.h), c = cos(t.h), at = (k) => [t.x + s * k, t.z + c * k], [x, z] = at(GRIP.mixbarrow); return { x, z, stand: at(AHEAD), body: at(1) }; }, nameOf: (id) => BIG[id]?.the || '', /** Where the row is, once it is out: the crew fetch theirs there too. */ get at() { return out && home ? [home.saw.x, home.saw.z] : null; }, get out() { return out; }, get wanted() { return wanted; }, /** The one that glows (play/toolglow.js), and how many times he tried the work without it. */ get need() { return need; }, get missed() { return missed; }, byHand,
     byName: (id) => BIG[id]?.the || '', has: (id) => !!build.auto || st.tool === id || (id === 'mixbarrow' && mixed), /** Setting posts out of a wheelbarrow that stands near him. */ get mixed() { return mixed; }, /** Asked every step the work is going, so what a bad tool costs is counted here: seconds, by piece of work. */ late: {},
     pace: (kind) => { const id = bigFor(kind), p = paceOf(kind, kit.has(id), lvOf(id), theirs(id)); if (p < 1 && lateAt !== clock) { lateAt = clock; kit.late[id] = (kit.late[id] || 0) + (1 - p) / 60; } return p; },
+    /** How wide PERFECT is with it and how much the marker jumps: { spot, jump } (toolrules.js LEVELS). */
+    hand: (kind) => { const id = bigFor(kind); return handOf(kind, kit.has(id), lvOf(id), theirs(id)); },
     /** How much the tool in his hands squeals and drags: 1 a rusty one, 0 a good one. */
     rough: (kind) => { const id = bigFor(kind), lv = lvOf(id); return lv === null || lv < 0 || !(kit.has(id) || !BIG[id].slow) ? 0 : SKINS[lv].rough; }, lvOf,
     wants(kind) {
@@ -150,7 +152,7 @@ export function makeTools({ scene, me, yard, haul, truck, place, duo = null, mix
       to(id, who) { const t = T.get(id); if (id === 'mixbarrow') return false; if (who === mine) { if (!free() || st.tool) return false; t.x = r1(st.x); t.z = r1(st.z); t.s = 'd'; return take(id); } const b = duo?.body?.state; if (!b || b.mode !== 'walk' || b.carry || duo.pal.w || [...T.values()].some((q) => q.s === who)) return false; t.s = who; dirty = true; return true; },
     }, /** Set by play/bring.js: 'can' he can call for it, 'on' it is on its way. */ helper: null,
     begin(kind) {
-      const id = bigFor(kind); if (st.tool === 'mixbarrow' && st.tool !== id) drop({ x: st.x, z: st.z, h: st.heading }); if (kind === 'drive') st.driver = !build.auto && st.tool !== 'pounder'; mixed = !build.auto && id === 'mixbarrow' && st.tool !== id && (mixBy() || (beside().length > 0 && !!mix && !mix.any())); if (mixed) return; if (id && kit.has(id) && lvOf(id) === 0 && !told.has(id)) { told.add(id); emit('digNote', { text: `The ${titleOf(id, 0).toLowerCase()} ${id === 'winch' ? 'grinds and slips' : 'wobbles and drags'}. The next one up is ${timesOf(LEVELS[0].speed, LEVELS[1].speed)}`, who: 'you' }); } if (!id || kit.has(id) || (BIG[id].slow && told.has(id))) return;
+      const id = bigFor(kind); if (st.tool === 'mixbarrow' && st.tool !== id) drop({ x: st.x, z: st.z, h: st.heading }); if (kind === 'drive') st.driver = !build.auto && st.tool !== 'pounder'; mixed = !build.auto && id === 'mixbarrow' && st.tool !== id && (mixBy() || (beside().length > 0 && !!mix && !mix.any())); if (mixed) return; if (id && kit.has(id) && lvOf(id) === 0 && !told.has(id)) { told.add(id); emit('digNote', { text: `The ${titleOf(id, 0).toLowerCase()} ${id === 'winch' ? 'grinds and slips' : 'wobbles and drags'}. The next one up is ${timesOf(LEVELS[0].speed, LEVELS[1].speed)} and steadier`, who: 'you' }); } if (!id || kit.has(id) || (BIG[id].slow && told.has(id))) return;
       if (!BIG[id].slow) {                                       // there is no doing it without: one that nobody can get to is handed over, and there is a spare for the second pair of hands
         const t = T.get(id); if (t && !theirs(id)) { if (t.s === 'a' && host) unload(); if (take(id)) return; } if (!told.has(id) && theirs(id)) emit('digNote', { text: `${duo.pal.name} has ${BIG[id].the}. You use the spare`, who: 'you' }); told.add(id); return;
       }

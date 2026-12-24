@@ -29,7 +29,7 @@ export const digs = (J) => !J.spec?.temp && !(allIn(J) && !J.old);
 /** Every post driven: the ones on a deck are bolted down, so nothing here is dug. */
 const allIn = (J) => J.spec?.driven === 'all' || J.spec?.driven === 'machine';
 
-export function newCompany(seed) { return { v: V, seed, day: 1, money: 0, done: {}, board: null, today: fresh(), moves: 0, machine: 'auger', wear: null, tools: tidyTools(null, null), ...tidyOwn() }; }
+export function newCompany(seed) { return { v: V, seed, day: 1, money: 0, built: 0, done: {}, board: null, today: fresh(), moves: 0, machine: 'auger', wear: null, tools: tidyTools(null, null), ...tidyOwn() }; }
 const fresh = () => ({ earned: 0, n: 0, hour: DAY.start, late: false, at: null, ...newDay() });
 const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
 /** The saved company, or null. Anything odd in it is put right rather than thrown away. */
@@ -37,7 +37,7 @@ export function loadCompany(store) {
   let c = null; try { c = JSON.parse(store?.getItem(KEY) || 'null'); } catch { return null; }
   if (!c || typeof c !== 'object' || !Number.isInteger(c.seed)) return null;
   const own = tidyOwn(c), today = { ...fresh(), ...(c.today && typeof c.today === 'object' ? c.today : {}) }; Object.assign(today, tidyDay(today)); if (Math.round(today.earned) && !today.lines.length) today.lines.push({ k: 'in', t: 'Earlier today', m: Math.round(today.earned) });      // own, use, spent: what it bought (play/spend.js). A machine it only had because they were free then stays at the rental place
-  return { v: V, seed: c.seed >>> 0, day: Math.max(1, num(c.day, 1) | 0), money: Math.round(num(c.money)), done: c.done && typeof c.done === 'object' ? c.done : {}, board: Array.isArray(c.board) ? c.board.filter((k) => typeof k === 'string') : null, today, moves: num(c.moves) | 0, machine: MACHINES.some((m) => m.id === c.machine) && has({ ...own, today }, c.machine) ? c.machine : 'auger', wear: c.wear && typeof c.wear === 'object' ? { truck: c.wear.truck || null, trailer: c.wear.trailer || null } : null, tools: tidyTools(c.tools?.own, c.tools?.loaded, c.tools?.lv, c.tools?.fresh), ...own };      // tools: the big ones it owns, their levels and what is on the truck (play/toolrules.js; fresh: a save from before there were levels). wear: the truck's and the trailer's dents and dirt; actors/wear.js puts odd numbers right
+  return { v: V, seed: c.seed >>> 0, day: Math.max(1, num(c.day, 1) | 0), money: Math.round(num(c.money)), built: Math.max(num(c.built) | 0, c.done && typeof c.done === 'object' ? Object.keys(c.done).length : 0), done: c.done && typeof c.done === 'object' ? c.done : {}, board: Array.isArray(c.board) ? c.board.filter((k) => typeof k === 'string') : null, today, moves: num(c.moves) | 0, machine: MACHINES.some((m) => m.id === c.machine) && has({ ...own, today }, c.machine) ? c.machine : 'auger', wear: c.wear && typeof c.wear === 'object' ? { truck: c.wear.truck || null, trailer: c.wear.trailer || null } : null, tools: tidyTools(c.tools?.own, c.tools?.loaded, c.tools?.lv, c.tools?.fresh), ...own };      // tools: the big ones it owns, their levels and what is on the truck (play/toolrules.js; fresh: a save from before there were levels). wear: the truck's and the trailer's dents and dirt; actors/wear.js puts odd numbers right
 }
 export function saveCompany(co, store) { try { store?.setItem(KEY, JSON.stringify(co)); return true; } catch { return false; } }
 
@@ -60,7 +60,7 @@ export function morning(co, newSeed) {
 /** Calls on today's board still to do. */
 export const leftToday = (co, calls) => calls.filter((c) => co.done[c.at] === undefined);
 /** A Project done: its fence goes in the book (it stays standing in town) and its money in the company. */
-export function finish(co, at, text, money, words = at, fines = 0) { if (co.done[at] !== undefined) return false; co.done[at] = text; const m = Math.round(money); co.money += m; co.today.earned += m; co.today.n++; co.today.at = null; book(co, 'in', words, m + Math.round(fines)); book(co, 'fines', 'Fines and mishaps', -Math.round(fines)); return true; }
+export function finish(co, at, text, money, words = at, fines = 0) { if (co.done[at] !== undefined) return false; co.done[at] = text; co.built = (co.built || 0) + 1; const m = Math.round(money); co.money += m; co.today.earned += m; co.today.n++; co.today.at = null; book(co, 'in', words, m + Math.round(fines)); book(co, 'fines', 'Fines and mishaps', -Math.round(fines)); return true; }
 /** Money that came or went after a Project was banked: a fine on the drive home, a tip. */
 export function bank(co, amount) { const m = Math.round(amount); co.money += m; co.today.earned += m; book(co, m < 0 ? 'fines' : 'in', m < 0 ? 'Fines and mishaps' : 'Tips', m); }
 /** The clock. Calm has none: the day ends when you end it at the shop. */

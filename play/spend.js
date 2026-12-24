@@ -28,12 +28,14 @@ export function tidyDay(t = {}) { const D = newDay(); return { rented: Array.isA
 export const owns = (co, id) => co.own.includes(id);
 /** His for today: his own, or rented this morning. */
 export const has = (co, id) => owns(co, id) || co.today.rented.includes(id);
+/** Not for sale to this company yet: what it takes, { own, built, has }, or null when he can buy it. */
+export const locked = (co, id) => { const g = BY.get(id), l = g?.lock; return !l || owns(co, id) || owns(co, l.own) || (co.built || 0) >= l.built ? null : { ...l, has: co.built || 0 }; };
 export const short = (co, price) => max(0, price - co.money);
 /** Money in or out, in the book. Fines count against a Project's pay, so its line is what the work earned and the fines have their own. */
 export function book(co, k, t, m) { m = round(m); if (!m) return; const L = co.today.lines, was = k !== 'in' && k !== 'buy' && L.find((l) => l.k === k && l.t === t); if (was) was.m += m; else L.push({ k, t, m }); if (k !== 'in') co.spent[k] = max(0, (co.spent[k] || 0) - m); }
 const pay = (co, k, t, m) => { co.money -= m; book(co, k, t, -m); };
 
-export function buy(co, id) { const g = BY.get(id); if (!g || !(g.price > 0) || owns(co, id) || short(co, g.price)) return false; pay(co, 'buy', g.name, g.price); co.own.push(id); if (isTruck(id)) co.use.truck = id; if (isTrailer(id)) co.use.trailer = id; return true; }
+export function buy(co, id) { const g = BY.get(id); if (!g || !(g.price > 0) || owns(co, id) || locked(co, id) || short(co, g.price)) return false; pay(co, 'buy', g.name, g.price); co.own.push(id); if (isTruck(id)) co.use.truck = id; if (isTrailer(id)) co.use.trailer = id; return true; }
 export function rent(co, id) { const g = BY.get(id); if (!g || !(g.rent > 0) || has(co, id) || short(co, g.rent)) return false; pay(co, 'rent', g.name, g.rent); co.today.rented.push(id); return true; }
 /** A machine that comes with the Project and has to be there (the post pounder machine): a day's rent, whether or not there is money for it now. */
 export function dropOff(co, id) { const g = BY.get(id); if (!g || has(co, id)) return false; pay(co, 'rent', g.name, g.rent); co.today.rented.push(id); return true; }
@@ -77,4 +79,4 @@ export const perkOf = (co) => ({ ties: owns(co, 'twister') ? PERK.ties : 1, pull
 /** What today comes to, for the day sheet. lines by kind; left: what the day made, before anything he bought. */
 export function sums(today) { const by = Object.fromEntries(Object.keys(KINDS).map((k) => [k, today.lines.filter((l) => l.k === k)])), t = (L) => L.reduce((a, l) => a + l.m, 0), out = Object.keys(KINDS).filter((k) => k !== 'in' && k !== 'buy').reduce((a, k) => a + t(by[k]), 0); return { by, came: t(by.in), out, bought: t(by.buy), left: t(by.in) + out }; }
 /** What he could buy tomorrow with this much, dearest first (no truck or trailer that carries less than one he has), and the next thing up that he can't yet. */
-export function canAfford(co, tools = []) { const best = (L) => max(...L.filter((g) => owns(co, g.id)).map((g) => g.load)), worse = (g) => [TRUCKS, TRAILERS].some((L) => L.includes(g) && g.load < best(L)), all = [...GOODS.filter((g) => g.price > 0 && !owns(co, g.id) && !worse(g)), ...tools].sort((a, b) => b.price - a.price); return { yes: all.filter((g) => g.price <= co.money), next: all.filter((g) => g.price > co.money).at(-1) || null }; }
+export function canAfford(co, tools = []) { const best = (L) => max(...L.filter((g) => owns(co, g.id)).map((g) => g.load)), worse = (g) => [TRUCKS, TRAILERS].some((L) => L.includes(g) && g.load < best(L)), all = [...GOODS.filter((g) => g.price > 0 && !owns(co, g.id) && !locked(co, g.id) && !worse(g)), ...tools].sort((a, b) => b.price - a.price); return { yes: all.filter((g) => g.price <= co.money), next: all.filter((g) => g.price > co.money).at(-1) || null }; }

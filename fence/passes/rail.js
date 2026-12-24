@@ -5,7 +5,7 @@
 // Hit ACT as your hands reach each one. The first and last go into the rail ends on the terminal posts,
 // and the last stick is cut to fit: it runs past the last post, you hold ACT and the saw goes through it, then it drops into the rail end.
 // The bottom tension wire pays out behind you.
-import { clamp, lane, brake, stride, tapped } from './common.js'; import { standOn } from '../route.js'; import { bent } from '../model.js'; import { beatQ, firstQ, beatBands, note } from '../grade.js';
+import { clamp, lane, brake, stride, tapped, handOn, shaky } from './common.js'; import { standOn } from '../route.js'; import { bent } from '../model.js'; import { beatQ, firstQ, beatBands, note, tighten } from '../grade.js';
 
 const LANE = 2.1, HAND = 1.1, CUT = 1.1, LONG = 1.7;
 
@@ -67,11 +67,11 @@ export function makeRail(ctx, run, rev = false) {
     const b = P.beat, hit = (q, how) => { if (b.kind === 'end' && tail.over > 0) { cut = { q, how, k: 0, t: 0 }; P.phase = 'cut'; } else land(b, q, how); };
     if (b) {
       b.s1 = b.s + (b.slop > 0.25 ? Math.sin(P.t * 5.5) * b.slop * 0.5 : 0);     // a crooked post won't hold its cap still
-      const err = P.hand - b.s1; P.err = err;
+      const HD = b.kind === 'end' && tail.over > 0 ? handOn(ctx, 'rail') : null; b.spot = HD?.spot ?? 1; const err = P.hand - b.s1 + (HD ? shaky(HD, run.id + 41, P.t, b.w) : 0); P.err = err;      // the last one is where the saw comes in: a rusty one jumps about
       R.held = R.sticks.findIndex((q) => !q.home); const st = R.sticks[R.held];
       if (st) st.gap = clamp((st.s0 - P.hand) * 0.3, 0.12, 1.1);
-      if (foot) { if (tapped(ctx, P, input, err, b.w)) hit(P.i > i0 ? beatQ(err, b.w) : firstQ(err, b.w), 'hit'); } else if (input.act?.pressed && err > -2.6) {
-        if (err > -b.w * 1.35) hit(P.i > i0 ? beatQ(err, b.w) : firstQ(err, b.w), 'hit'); else if (err > -2) { ctx.miss(0.35, 'early'); hit(0.22, 'early'); P.slow = 0.25; }
+      if (foot) { if (tapped(ctx, P, input, err, b.w)) hit(P.i > i0 ? beatQ(err, b.w, b.spot) : firstQ(err, b.w, b.spot), 'hit'); } else if (input.act?.pressed && err > -2.6) {
+        if (err > -b.w * 1.35) hit(P.i > i0 ? beatQ(err, b.w, b.spot) : firstQ(err, b.w, b.spot), 'hit'); else if (err > -2) { ctx.miss(0.35, 'early'); hit(0.22, 'early'); P.slow = 0.25; }
       } else if (P.i > i0 && (err > b.w || (s > L.len - 1 && (P.end = (P.end || 0) + dt) > 1.1))) { note('late'); hit(0.12, 'late'); P.slow = 0.45; ctx.miss(); }      // he stops short of the corner, so the last one goes by the clock
     }
     R.wire = foot ? Math.max(R.wire || 0, clamp(P.hand, 0, Math.min(run.len, (P.beat?.s ?? run.len) + 1))) : clamp(P.hand, 0, run.len);
@@ -80,7 +80,7 @@ export function makeRail(ctx, run, rev = false) {
   };
   const fin = () => { R.held = -1; for (const id of run.bays) f.bays[id].rail = 1; R.to = R.wire = run.len; R.fin = true; P.done = true; P.progress = 1; };
   P.guide = () => {
-    const b = P.beat; if (!b) return { x: 0, z: 0, label: '' }; if (cut) { const [x, z] = L.at(L.len + 0.15, L.st * 0.2); return { x, z, y: f.spec.height + 0.09 - 0.19 * clamp(cut.k), ring: true, err: P.err, hold: true, on: true, key: ['Space', `hold to cut the last rail to fit, with the ${tool() === 'hacksaw' ? 'hacksaw' : 'band saw'}`] }; } const [x, z] = L.at(b.s1 ?? b.s); return { x, z, y: f.spec.height, label: b.kind === 'joint' ? 'Slap the joint' : b.kind === 'cap' ? 'Tap the cap' : b.kind === 'end' && tail.over > 0 ? 'Cut it to fit' : 'Rail end', close: clamp(1 - Math.abs(P.err ?? 9) / 5), err: P.err, bands: beatBands(b.w), ring: true, on: true }; };
+    const b = P.beat; if (!b) return { x: 0, z: 0, label: '' }; if (cut) { const [x, z] = L.at(L.len + 0.15, L.st * 0.2); return { x, z, y: f.spec.height + 0.09 - 0.19 * clamp(cut.k), ring: true, err: P.err, hold: true, on: true, key: ['Space', `hold to cut the last rail to fit, with the ${tool() === 'hacksaw' ? 'hacksaw' : 'band saw'}`] }; } const [x, z] = L.at(b.s1 ?? b.s); return { x, z, y: f.spec.height, label: b.kind === 'joint' ? 'Slap the joint' : b.kind === 'cap' ? 'Tap the cap' : b.kind === 'end' && tail.over > 0 ? 'Cut it to fit' : 'Rail end', close: clamp(1 - Math.abs(P.err ?? 9) / 5), err: P.err, bands: tighten(beatBands(b.w), b.spot ?? 1), ring: true, on: true }; };
   P.cam = () => ({ dist: 10.5, height: f.spec.height + 2, yaw: -0.52 * L.st, look: { x: L.at(P.hand + 2.5)[0], y: f.spec.height - 0.9, z: L.at(P.hand + 2.5)[1] }, k: 2.6 });
   Object.defineProperty(P, 'waits', { get: () => P.i === i0 });       // the one that waits for you
   P.lane = L;
