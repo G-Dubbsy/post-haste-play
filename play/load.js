@@ -171,7 +171,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
     const said = `${nameOf(k0, 2).replace(/^./, (c) => c.toUpperCase())}: ${n} ${menu.p.sp ? 'in the box' : 'on the truck'}${arm?.k === k0 ? `, ${arm.n} in your arms` : ''}`; const dev = menu.dev || 'keys'; if (menu.said !== said + dev) { menu.said = said + dev; cap.innerHTML = `${said}${dev === 'touch' ? '' : `<div style="font-size:13px;font-weight:600;opacity:.8;text-align:center">Q and R choose. E takes one, hold for more. Walk off to close</div>`}`; }
     for (const t of tiles) { const i = menu.kinds.indexOf(t.k), on = i === menu.i; t.d.style.display = i < 0 ? 'none' : 'flex'; if (i < 0) continue; const c = stockAt(menu.p, t.k); t.d.style.opacity = c ? '1' : '0.3'; t.d.style.borderColor = on ? AIM.color.material : 'transparent'; t.d.style.transform = on ? 'scale(1.1)' : ''; t.d.style.boxShadow = on ? `0 0 18px ${AIM.color.material}` : ''; t.n.textContent = c ? String(c) : ''; }
   }
-  if (EP.point) addEventListener('keydown', (e) => { const n = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1]; if (menu && n && !e.repeat && menu.kinds[n - 1]) menu.i = n - 1; });
+  const digit = (e) => { const n = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1]; if (menu && n && !e.repeat && menu.kinds[n - 1]) menu.i = n - 1; }; if (EP.point) addEventListener('keydown', digit);
   const lift = (q) => { loose = loose.filter((o) => o !== q); q.g.removeFromParent(); picked.add(q.id); tell({ g: q.id }); };
   function spill(k, n, ahead = -1.6) { if (n <= 0) return; const side = ahead < 0 ? 1.4 : 0, h = st.heading; let x = st.x - sin(st.heading) * ahead + cos(st.heading) * side, z = st.z - cos(st.heading) * ahead - sin(st.heading) * side; if (EP.point) { const p = (ahead > 0 && EP.put) || EP.fit?.({ k, n }, x, z, h) || [x, z]; [x, z] = p; if (host) slideIn(heapUp(k, n, x, z, h), p.from); else tell({ p: [k, n, x, z, h] }); emit('thud', { x: st.x, y: 0.4, z: st.z, q: 0.5 }); return; } if (host) lay(k, n, x, z, h); else tell({ p: [k, n, x, z, h] }); emit('thud', { x: st.x, y: 0.4, z: st.z, q: 0.5 }); }
   const nearLoose = () => (arm || st.carry || me.on ? null : loose.find((q) => hypot(q.x - st.x, q.z - st.z) < 3.8));
@@ -354,7 +354,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
     spareAt, lose,
     /** The trailer shows what is on it again (after something fell off or went back on). */
     refresh() { carrying(); }, /** Career: what did not fit on the truck and waits at the shop (play/careerplay.js), and is that the only place left with any of k? */ rest: null, atShop: (k) => L.rest?.[k] > 0 && !from(k) && arm?.k !== k && trip?.k !== k,
-    dispose() { unkit(); strip.remove(); padG?.removeFromParent(); if (EP.point) for (const q of loose) q.g.removeFromParent(); for (const sp of spots) sp.g.removeFromParent(); },
+    dispose() { removeEventListener('keydown', digit); menu = null; unkit(); strip.remove(); padG?.removeFromParent(); if (EP.point) for (const q of loose) q.g.removeFromParent(); for (const sp of spots) sp.g.removeFromParent(); },
   };
   // The helper's way round the house: a 2 ft grid over the yard and the street, open where a man fits, looked at only as the search gets there.
   function walk(ax, az, bx, bz) {

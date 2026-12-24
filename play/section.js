@@ -35,6 +35,7 @@ export function makeSections({ scene, y = () => 0 }) {
       for (const o of friends) { const b = sectionOf(fence, o.q, o.pt); if (!b) continue; S.now.push(b.key); if (a && b.key === a.key) continue; if (b.pts) put(theirs, b, cam, true); else { const m = rings[k] ||= (() => { const q = new THREE.Mesh(new THREE.RingGeometry(0.8, 0.9, 32).rotateX(-Math.PI / 2), theirs.line.material); q.renderOrder = 5; root.add(q); return q; })(); k++; m.position.set(b.spot[0], (y(...b.spot) || 0) + 0.1, b.spot[1]); m.visible = true; } }
       for (; k < rings.length; k++) rings[k].visible = false; for (const m of [mine.line, mine.tint, theirs.line, theirs.tint]) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; }
     },
+    dispose() { root.removeFromParent(); for (const m of [mine.line, mine.tint, theirs.line, theirs.tint]) { m.material.dispose(); m.dispose(); } for (const q of rings) q.geometry.dispose(); },
   };
   return S;
 }

@@ -52,7 +52,7 @@ export function makePick({ scene, cam, me, sources, free, y = () => 0, parent = 
       E.on = true; E.key = act ? act.key : null; E.at = act ? act.at ?? act.id ?? null : null; if ((now && !now.idle) || job) why = null; if (blocked) input.use.pressed = false;
     },
     draw(dt, touch) { const c = now && !now.idle ? now : null, n = c || note || why, o = c && pick.others[0], more = o ? [['R', `or: ${o.say}`, list.length - 2]] : null; tagE(n, c, touch, more, null); const p = !c && jobs.length > 1 ? jobs.find((q) => q !== job) : null; tagJ(job, job, touch, p ? [['R', `or: ${p.say}`, jobs.length - 2]] : null, n ? tagE : null); light(dt, c); },
-    dispose() { tagE.tag.remove(); tagJ.tag.remove(); css.remove(); light(0, null); root.removeFromParent(); E.on = false; E.key = E.at = E.job = null; },
+    dispose() { tagE.tag.remove(); tagJ.tag.remove(); css.remove(); light(0, null); root.removeFromParent(); own.removeFromParent(); E.on = false; E.key = E.at = E.job = null; },
   };
 
   // ── The labels ── one for E, and one for the work Space starts
