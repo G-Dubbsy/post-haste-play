@@ -114,10 +114,11 @@ export function makeTrailer({ truck, world = null, surface = () => 'road', id = 
     st.ramps = (rampA + PI / 2) / (P.down + PI / 2);
     const fast = abs(st.speed) > P.from ? (abs(st.speed) - P.from) / 26 * P.sway : 0, ground = surface(st.x, st.z); shake += (abs(st.speed) * dt * (ground === 'road' || ground === 'concrete' ? 0.05 : 1) * P.rattle - shake * dt * 9); swayV += (-sway * 30 - swayV * 2.2 + sin(t * 2.7) * fast * 2.4) * dt; sway += swayV * dt;
   }
-  let gy = 0, odo = 0;
+  let gy = 0, odo = 0, tilt = 0, side = 0; const FLAT = () => 0, hill = () => world?.hill || FLAT;
   function draw(dt, a = 1) {
     const x = lerp(prev.x, st.x, a), z = lerp(prev.z, st.z, a), hd = prev.heading + wrap(st.heading - prev.heading) * a, y = world?.y ? world.y(x, z) : 0; gy += (y - gy) * (dt ? min(1, dt * 12) : 1);
-    obj.position.set(x, gy, z); obj.rotation.set(0, hd + sway * 0.04, 0); body.rotation.set(sin(t * 17) * shake * 0.006, 0, sway * 0.02 + sin(t * 11.3) * shake * 0.008 + sin(t * 23) * (truck.state.on ? 0.0015 : 0));
+    { const H = hill(), s = sin(hd), c = cos(hd), T = P.tongue, k = dt ? min(1, dt * 12) : 1, u = H(x - s * T, z - c * T) - H(x + s * 4, z + c * 4), o = H(x + c * 3, z - s * 3) - H(x - c * 3, z + s * 3); tilt += (Math.atan2(u, T + 4) - tilt) * k; side += (Math.atan2(o, 6) - side) * k; if (!u && !o && abs(tilt) + abs(side) < 1e-4) tilt = side = 0; }
+    obj.position.set(x, gy, z); obj.rotation.set(tilt, hd + sway * 0.04, side); body.rotation.set(sin(t * 17) * shake * 0.006, 0, sway * 0.02 + sin(t * 11.3) * shake * 0.008 + sin(t * 23) * (truck.state.on ? 0.0015 : 0));
     odo += st.speed * dt; for (const w of G.wheels) w.rotation.x = (w.userData.way || -1) * odo / P.r; for (const r of G.ramps) r.rotation.x = rampA;
     G.tail.emissiveIntensity = truck.state.on ? (truck.state.brake ? 3.2 : 0.5) : 0.1; G.show?.(wear);
   }
@@ -130,6 +131,7 @@ export function makeTrailer({ truck, world = null, surface = () => 'road', id = 
     spot: (lx, lz) => world2(lx, lz + P.shift), get deckY() { return P.deck; },
     kind: 'trailer', obj, body, state: st, solid, parts, step, draw, update() {}, hookUp, aim, local, at: world2,
     /** The deck or ramp height here, or null when this spot is not on the trailer. */
+    /** The ground line the trailer stands on, at that spot: what the deck's height is counted from on a hill. */ floor(x, z) { const { lx, lz } = local(x, z); return gy - Math.tan(tilt) * lz + Math.tan(side) * lx; },
     lift(x, z) { const { lx, lz } = local(x, z); if (abs(lx) < P.half + 0.25 && lz > P.front - 0.2 && lz < P.back + 0.15) return P.deck; if (st.ramps > 0.97 && abs(lx) < P.rampX && lz >= P.back && lz < P.end + 0.4) return max(0, P.deck * (1 - (lz - P.back) / (P.end - P.back))); return null; },
     /** Down for the machine, up to drive. */
     ramps(down) { rampWant = down ? 1 : 0; if (down) rampV = max(rampV, 1.5); }, get rampsDown() { return st.ramps > 0.97; }, get rampsUp() { return st.ramps < 0.03; },

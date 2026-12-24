@@ -1,7 +1,7 @@
-// duo/awards.js — the card at the end: two people, what each of them did, and one silly prize apiece.
+// duo/awards.js — the card at the end: two to four people, what each of them did, and one silly prize apiece.
 import { costWords } from '../fence/grade.js';
 const cash = (v) => `${Math.round(v) < 0 ? '-' : ''}$${Math.abs(Math.round(v)).toLocaleString('en-CA')}`, lost = (p) => { const L = costWords(p.lost); return `<span${L.sum ? ' style="color:#d62f24"' : ''}>${L.money}${L.how ? `<br><small>${L.how}</small>` : ''}</span>`; }, clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`, esc = (s) => String(s).replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`);
-// [name, why, how strongly it fits]. a: this player, b: the other one.
+// [name, why, how strongly it fits]. a: this player, b: the other one. With more than two of them b has the best (for quality below 80%: the worst) of all the others.
 const PRIZES = [
   ['Menace to the neighbourhood', (a) => (a.knocks === 1 ? 'knocked somebody down' : `${a.knocks} people knocked down`), (a, b) => (a.knocks > b.knocks ? 2 + a.knocks * 0.5 : 0)],
   ['Best view of the sky', (a) => `flattened ${a.downs} times`, (a, b) => (a.downs > 1 && a.downs >= b.downs ? 2 + a.downs * 0.6 : 0)],
@@ -24,8 +24,14 @@ export function awards(a, b) {
   const rank = (p, q) => PRIZES.map((z, i) => [z[2](p, q), i]).sort((x, y) => y[0] - x[0]), A = rank(a, b), B = rank(b, a); let i = A[0], j = B[0]; if (i[1] === j[1]) { if (i[0] - A[1][0] < j[0] - B[1][0]) i = A[1]; else j = B[1]; }
   return [[PRIZES[i[1]][0], PRIZES[i[1]][1](a)], [PRIZES[j[1]][0], PRIZES[j[1]][1](b)]];
 }
-/** R: { secs, q, feet, posts, two: [{ name, money, posts, q, knocks, downs, prize: [name, why] }, ...] } */
+/** One each for any number of them. For two it is the rule above; for more, whoever a prize fits best gets it first. */
+export function awardsFor(L) {
+  if (L.length === 2) return awards(...L); const out = L.map(() => null), used = new Set();
+  const fits = L.flatMap((p, k) => { const rest = L.filter((q) => q !== p), top = {}; for (const key of ['knocks', 'downs', 'gnomes', 'stuck', 'rescues', 'spills', 'tips', 'troubles', 'gooseHits', 'posts', 'holes', 'money', 'q']) top[key] = Math.max(...rest.map((q) => q[key] || 0)); return PRIZES.map((z, i) => ({ k, i, v: z[2](p, top) })); }).sort((a, b) => b.v - a.v);
+  for (const f of fits) if (!out[f.k] && !used.has(f.i)) { used.add(f.i); out[f.k] = [PRIZES[f.i][0], PRIZES[f.i][1](L[f.k])]; } return out;
+}
+/** R: { secs, q, feet, posts, two: [{ name, money, posts, q, knocks, downs, prize: [name, why] }, ...] } two: everybody, the host first. */
 export function resultsCard(R, medal) {
-  const [a, b] = R.two, row = (t, f) => `<tr><td>${t}</td><td>${f(a)}</td><td>${f(b)}</td></tr>`;
-  return `<div class="sheet two"><div class="medal">${medal.icon}</div><h2>${medal.name}. Fence finished.</h2>${R.words ? `<p>${R.words[0].toUpperCase() + R.words.slice(1)}.</p>` : ''}<p>${clock(R.secs)} &nbsp; ${Math.round(R.q * 100)}% quality &nbsp; ${Math.round(R.feet)} ft, ${R.posts} posts</p><table><tr><th></th><th>${esc(a.name)}</th><th>${esc(b.name)}</th></tr>${R.pay ? `<tr><td>Earned</td><td>${cash(R.pay.shares[0])}</td><td>${cash(R.pay.shares[1])}</td></tr>` : row('Paid', (p) => cash(p.money))}${a.tip ? row('Of that, the tip', (p) => cash(p.tip)) : ''}${row('Bad work cost', lost)}${row('Posts set', (p) => p.posts)}${row('Quality', (p) => `${Math.round(p.q * 100)}%`)}${a.sorry || b.sorry ? row('Apologies', (p) => p.sorry || 0) : ''}${R.level ? row('Knocked down', (p) => p.knocks) + row('Got flattened', (p) => p.downs) : ''}</table>${R.pay ? `<table class="bill">${R.pay.rows}</table>` : ''}<div class="prizes">${R.two.map((p) => `<div><small>${esc(p.name)}</small><b>${p.prize[0]}</b><small>${p.prize[1]}</small></div>`).join('')}</div><div class="row"><button class="go">New neighbourhood</button><button class="stay">Walk around</button></div><p class="keys">Either of you can pick the next one. You both go.</p></div>`;
+  const L = R.two, [a] = L, row = (t, f) => `<tr><td>${t}</td>${L.map((p, i) => `<td>${f(p, i)}</td>`).join('')}</tr>`;
+  return `<div class="sheet two${L.length > 2 ? ' many' : ''}"><div class="medal">${medal.icon}</div><h2>${medal.name}. Fence finished.</h2>${R.words ? `<p>${R.words[0].toUpperCase() + R.words.slice(1)}.</p>` : ''}<p>${clock(R.secs)} &nbsp; ${Math.round(R.q * 100)}% quality &nbsp; ${Math.round(R.feet)} ft, ${R.posts} posts</p><table><tr><th></th>${L.map((p) => `<th>${esc(p.name)}</th>`).join('')}</tr>${R.pay ? row('Earned', (p, i) => cash(R.pay.shares[i])) : row('Paid', (p) => cash(p.money))}${a.tip ? row('Of that, the tip', (p) => cash(p.tip)) : ''}${row('Bad work cost', lost)}${row('Posts set', (p) => p.posts)}${row('Quality', (p) => `${Math.round(p.q * 100)}%`)}${L.some((p) => p.sorry) ? row('Apologies', (p) => p.sorry || 0) : ''}${R.level ? row('Knocked down', (p) => p.knocks) + row('Got flattened', (p) => p.downs) : ''}</table>${R.pay ? `<table class="bill">${R.pay.rows}</table>` : ''}<div class="prizes">${R.two.map((p) => `<div><small>${esc(p.name)}</small><b>${p.prize[0]}</b><small>${p.prize[1]}</small></div>`).join('')}</div><div class="row"><button class="go">New neighbourhood</button><button class="stay">Walk around</button></div><p class="keys">${L.length > 2 ? 'Any of you can pick the next one. You all go.' : 'Either of you can pick the next one. You both go.'}</p></div>`;
 }

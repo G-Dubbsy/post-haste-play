@@ -10,6 +10,7 @@
 //   With the auger on, bit is the same as actors/auger.js { x, z, depth, spin, lean, load }, so fence/passes/dig.js bores with it unchanged, and digs is true.
 // It has the same outside as actors/auger.js (kind, state, solid, seat, doorsAt, at, place, follow), so the player, the
 // camera, the physics and the link treat it as one more machine.
+import { sitOn } from './slope.js';
 import * as THREE from 'three';
 import { Shape, at } from './shape.js';
 import { fork, lay, showN, themeKey } from '../play/cargo.js';
@@ -164,7 +165,7 @@ export function makeLoader({ x = 0, z = 0, heading = 0, world = null, surface = 
 
   const dir = new THREE.Vector3(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p3 = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), ex = new THREE.Euler(), UP = new THREE.Vector3(0, 1, 0);
   function draw(dt, a = 1) {
-    t += dt; const px = lerp(prev.x, st.x, a), pz = lerp(prev.z, st.z, a), h = prev.heading + wrap(st.heading - prev.heading) * a, sp = abs(st.speed) + abs(st.turn) * 1.4, up = api.lift?.(px, pz), y = up ?? (world?.y ? world.y(px, pz) : 0); gy += (y - gy) * (dt ? min(1, dt * (up != null ? 30 : 10)) : 1); G.obj.position.set(px, gy - (st.low || 0), pz); G.obj.rotation.set(0, h, 0);
+    t += dt; const px = lerp(prev.x, st.x, a), pz = lerp(prev.z, st.z, a), h = prev.heading + wrap(st.heading - prev.heading) * a, sp = abs(st.speed) + abs(st.turn) * 1.4, up = api.lift?.(px, pz), y = up ?? (world?.y ? world.y(px, pz) : 0); gy += (y - gy) * (dt ? min(1, dt * (up != null ? 30 : 10)) : 1); G.obj.position.set(px, gy - (st.low || 0), pz); G.obj.rotation.set(0, h, 0); sitOn(G.obj, world, px, pz, h);
     const au = api.tool === 'auger', dig = au && bit.depth > 0 ? bit.spin * (0.005 + bit.load * 0.025) : 0, n = min(4, Math.ceil(dt / 0.008)), k = dt / n, buzz = st.on ? 0.005 + st.load * 0.007 : 0, rough = min(1, sp / 9) * 0.014, od = (st.left + st.right) * 0.5, rT = sin(od * 0.9) * rough + sin(t * 31) * dig * 0.5 + (dig ? bit.lean * 0.0018 : 0), tT = sin(od * 1.4 + 1) * rough * 0.8 + (dig ? 0.015 + bit.load * 0.03 : 0) + (F.load ? 0.012 : 0) * (1 + F.high);
     for (let i = 0; i < n; i++) { rockV += ((rT - rock) * 150 - rockV * 10) * k; rock += rockV * k; tiltV += ((tT - tilt) * 140 - tiltV * 10) * k; tilt += tiltV * k; sagV += (-sag * 220 - sagV * 14) * k; sag += sagV * k; }
     G.body.rotation.set(-tilt, 0, -rock); bob = sin(t * 71) * buzz; G.body.position.set(sin(t * 53) * buzz * 0.6, bob, 0);

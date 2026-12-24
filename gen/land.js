@@ -2,6 +2,7 @@
 // (u, v) paper; place() puts that on the ground. Inside `flat` the two are the same and
 // the ground is level; past it the streets bend away and the country rises into hills. Plain data and maths, no drawing.
 import { stream } from './rand.js';
+import { countryOf, makeMountain } from './mountain.js';
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export { smooth };
@@ -35,21 +36,21 @@ export function makeLand(seed, flat) {
 
   // Which side has the escarpment, how high it is, and where the land dips.
   const ridgeA = R.range(0, Math.PI * 2), ridgeH = R.range(300, 520), hillH = R.range(170, 300), climb = R.range(16, 34);
-  const ox = R.range(0, 900), oy = R.range(0, 900);
-  const height = (x, z) => {
+  const ox = R.range(0, 900), oy = R.range(0, 900), { kind, roll: lift } = countryOf(seed), mountain = makeMountain(seed, flat, N);
+  let L = null; const height = (x, z) => {
     const d = Math.hypot(Math.max(0, flat.x0 - x, x - flat.x1), Math.max(0, flat.z0 - z, z - flat.z1));
-    if (d < 30) return 0;
+    if (d < 30) return L.hills ? L.hills.y(x, z) : 0;      // the hills of the country, once they are laid (gen/hills.js)
     const near = smooth(30, 1200, d) * climb * (0.65 + 0.9 * N.n(x / 900 + ox, z / 900 + oy));
     const far = smooth(350, 3400, d);
     const ang = Math.atan2(z, x);
     const side = Math.pow(Math.max(0, Math.cos((ang - ridgeA) * 0.5)), 4);
     const roll = (N.fbm(x / 1700 + ox, z / 1700 + oy, 4) + 0.35) * hillH;
-    return near + far * (Math.max(roll, -20) + side * ridgeH * (0.8 + 0.4 * N.n(x / 800, z / 800)));
+    return (near + far * (Math.max(roll, -20) + side * ridgeH * (0.8 + 0.4 * N.n(x / 800, z / 800)))) * lift;
   };
   /** Paper (u, v) to ground. rot is how far the street has turned there. */
   const place = (u, v) => {
     const x = u, z = v + bend(u);
     return { x, y: height(x, z), z, rot: -Math.atan(slope(u)) };
   };
-  return { flat, bend, slope, height, place, noise: N, sunYaw: R.range(-0.6, 0.6), ridgeA };
+  L = { hills: null, flat, bend, slope, height, place, noise: N, sunYaw: R.range(-0.6, 0.6), ridgeA, kind, mountain }; return L;
 }

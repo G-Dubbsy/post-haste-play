@@ -16,10 +16,10 @@ const num = (v, d = 0) => (Number.isFinite(v) ? v : d), SUMS = ['money', 'best',
 export const isLong = (J) => !!J && J.feet >= LONG.feet && !J.spec?.temp && !J.old;
 export const cures = (J) => isLong(J) && !J.spec.farm;
 
-/** pal: what a friend did here so far (duo/game.js meta.me). It goes in with his own: tomorrow the friend's page starts from nothing. */
+/** pals: what each friend did here so far (duo/game.js D.works). It goes in with his own: tomorrow the friend's page starts from nothing. */
 /** w: the last day something was done here. cold: how many mornings it has stood there with nothing done the day before. */
-export function packSite({ fence, build, yard, load = null, pal = null, was = null, day, lvl, offer, bid, dr, ruts = 0, poured = 0, walked = false }) {
-  const b = {}; for (const k of SUMS) b[k] = num(build[k]); if (pal) { const x = pal.x || []; b.money += num(pal.d); b.best += num(pal.b); b.hits += num(pal.h); b.sumQ += num(pal.q); b.cost += num(x[0]); b.bads += num(x[1]); b.awfuls += num(x[2]); b.work += num(x[3]); b.drops += num(x[4]); }
+export function packSite({ fence, build, yard, load = null, pals = [], was = null, day, lvl, offer, bid, dr, ruts = 0, poured = 0, walked = false }) {
+  const b = {}; for (const k of SUMS) b[k] = num(build[k]); for (const pal of pals) { const x = pal.x || []; b.money += num(pal.d); b.best += num(pal.b); b.hits += num(pal.h); b.sumQ += num(pal.q); b.cost += num(x[0]); b.bads += num(x[1]); b.awfuls += num(x[2]); b.work += num(x[3]); b.drops += num(x[4]); }
   const spots = yard.lay.spots, piles = load ? load.kept() : null;      // what he had put down or carried stays in the yard, in the nearest box
   return { w: !was || num(build.progress) > was.p ? day : num(was.w, was.day), cold: num(was?.cold), day, lvl, offer, bid, dr: dr ? 1 : 0, p: num(build.progress), secs: Math.round(num(yard.clock)), f: fence.book.all().d || {}, used: spots.map((s) => ({ ...s.used })), have: piles || was?.have || spots.map((s) => ({ ...s.have })), did: load ? load.did : was?.did || [], b, ruts: Math.round(num(ruts)), poured, walked: walked ? 1 : 0 };
 }

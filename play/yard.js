@@ -43,7 +43,7 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
   FENCE.top = fence.spec.height;      // hands go to this fence's top rail
   const rigs = [auger, loader, ex].filter(Boolean), rides = () => !!me.on && rigs.includes(me.on), digs = (m) => !!m?.digs && rigs.includes(m), onRig = () => digs(me.on); let lastRig = digger || auger; fence.rigs = () => rigs;
   /** The machine that digs: the one somebody is on, or the last one anybody dug with. */
-  const rig = () => (digs(me.on) ? (lastRig = me.on) : duo && digs(duo.body?.machine) ? (lastRig = duo.body.machine) : digs(lastRig) ? lastRig : auger);      // the skid steer digs while it has the auger on (play/gear.js)
+  const rig = () => (digs(me.on) ? (lastRig = me.on) : duo?.mates.some((m) => digs(m.machine)) ? (lastRig = duo.mates.find((m) => digs(m.machine)).machine) : digs(lastRig) ? lastRig : auger);      // the skid steer digs while it has the auger on (play/gear.js)
   fence.parked = () => [...rigs.filter((m) => me.on !== m), ...(fence.rig && !fence.rig.on ? [{ state: { x: fence.rig.x, z: fence.rig.z, heading: fence.rig.h }, solid: { hx: 3.1, hz: 4 } }] : [])];      // the machine stays where it was left: the work goes round it. fence.rig: the one with the post pounder on it (fence/passes/drive.js)
   /** One person: the same work list as for two (duo/work.js), with nobody at the other end. */
   const alone = () => { const hand = { st, get onAuger() { return onRig(); }, rig, get hopping() { return me.hopping; }, get full() { return !B.pass && (!!st.carry || !!st.busy); } }, B = makeWork({ fence, hand, auger, pal: { on: false, c: '', w: 0, cp: -1, ph: '', hp: 0, tk: '', ta: 0, mode: 'walk', name: '' }, boss: true, shout: emit, free }); return B; };
@@ -69,7 +69,7 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
     /** The machine sits on the line of the work you stand at. */
     get stop() { return build.stop || null; }, get atStart() { return !!build.atStart; },
     /** For play/pick.js: everything that can be done where you stand, or what is missing. */
-    choices: () => build.choices(), /** The line of help and where the arrow goes: a suggestion. */ tell: (K) => build.tell(K),
+    choices: () => build.choices(), /** The line of help and where the arrow goes: a suggestion. */ tell: (K) => (!build.pass && G.ray?.st && G.ray.tell(me.state)) || build.tell(K), /** Career: the inspector, on a Project he comes to (play/ray.js). */ ray: null,
     get aim() { return null; },
     /** Fenced in the machine: { cost } once it has been got out. */
     trapped: null,
@@ -82,7 +82,7 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
     },
     /** Closed it up anyway: a bay comes down, the machine drives out over it, the bay goes back up. It costs. */
     getOut() {
-      if (G.trapped || !G.shut || (duo && digs(duo.body.machine))) return 0; const R = rig(), a = R.state, ok = (x, z, r) => world.free(x, z, r, (s) => /^yard/.test(s.tag || '') || s === R.solid); let best = null;
+      if (G.trapped || !G.shut || duo?.mates.some((m) => digs(m.machine))) return 0; const R = rig(), a = R.state, ok = (x, z, r) => world.free(x, z, r, (s) => /^yard/.test(s.tag || '') || s === R.solid); let best = null;
       for (const r of fence.runs) if (!r.gate && r.rail) r.bays.forEach((id, k) => {
         const b = fence.bays[id], s = fence.sides[r.side], m = r.s0 + r.at[k] + b.len / 2, [ix, iz] = spot(s.i, m, 6), [ox, oz] = spot(s.i, m, -8); if (b.len < 7 || !ok(ox, oz, 2.6) || insideBy(fence, ox, oz, 0)) return;
         let d = hypot(ix - a.x, iz - a.z), hit = 0; for (let q = 0.2; q < 1; q += 0.2) if (!ok(a.x + (ix - a.x) * q, a.z + (iz - a.z) * q, 2)) hit++; d += hit * 25; if (!best || d < best.d) best = { d, b, ix, iz, ox, oz };
@@ -102,7 +102,7 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
       if (!build.pass && !duo) build.hands = !!G.byHand?.() && !onRig(); if (!build.done && ((clock > 0 && !cold) || build.pass)) { cold = false; clock += dt; }
       build.update(dt, input, { down: !!G.down?.() }); if (build.pass?.kind !== 'dig' && !build.pass?.free) G.warn();
       if ((tallyT -= dt) > 0) return; tallyT = 0.25; const all = build.tally(); solid();      // a run at a time, in whatever order they go up
-      if (all && !build.done) { build.finish(); G.getOut(); const p = fence.posts[0]; emit('fenceDone', { x: p.x, y: 3, z: p.z, q: build.quality, money: build.money }); }
+      if (all && !build.done && (!G.ray || G.ray.may(0.25))) { build.finish(); G.getOut(); const p = fence.posts[0]; emit('fenceDone', { x: p.x, y: 3, z: p.z, q: build.quality, money: build.money }); }
     },
   };
   /**

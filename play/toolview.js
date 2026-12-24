@@ -96,7 +96,7 @@ export function makeToolView({ scene, me, duo = null, crew = () => [], carts = (
   }
   function aim({ fence, pass, others, grip = null }) {
     { const h = rec('me', me.person); if (!haulOne(h, me.state, pass, grip) && !flatOne(h, me.state, pass, fence) && !postOne(h, me.state, pass, fence)) aimOne(h, me.state, pass, fence); }
-    if (duo?.body) { const q = others?.pass || null; const h = rec('pal', duo.body.person); if (!haulOne(h, duo.body.state, q, grip) && !flatOne(h, duo.body.state, q, fence) && !postOne(h, duo.body.state, q, fence)) aimOne(h, duo.body.state, q, fence); }
+    duo?.each((key, person, s, q) => { const h = rec(key, person); if (!haulOne(h, s, q, grip) && !flatOne(h, s, q, fence) && !postOne(h, s, q, fence)) aimOne(h, s, q, fence); }); void others;
   }
 
   // ── What stands in the world ──
@@ -141,7 +141,7 @@ export function makeToolView({ scene, me, duo = null, crew = () => [], carts = (
   }
   function update(dt, { fence, pass, others, strung = null }) {
     const h = rec('me', me.person); cartOf(h, me.state, pass, dt); levelOf(h, me.state, pass, fence); flatOf(h); tickOne(h, me.state, pass, dt, true);
-    if (duo?.body) { const q = others?.pass || null, g = rec('pal', duo.body.person); cartOf(g, duo.body.state, q, dt); levelOf(g, duo.body.state, q, fence); flatOf(g); tickOne(g, duo.body.state, q, dt, false); }
+    duo?.each((key, person, s, q) => { const g = rec(key, person); cartOf(g, s, q, dt); levelOf(g, s, q, fence); flatOf(g); tickOne(g, s, q, dt, false); }); void others;
     crew().forEach((c, i) => tickOne(rec(`crew${i}`, c.person), c.state, null, dt, false)); for (const q of carts()) { const h = rec(q.key, q.person); if (q.on || h.cart?.g.visible) cartOf(h, q.state, q.on ? SETS : null, dt); } reelsOf(fence, strung);
   }
   const tv = {

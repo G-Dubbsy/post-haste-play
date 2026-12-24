@@ -35,7 +35,7 @@ export function makeGang(X, { say, ask }) {
 
   // ── Who is at what ──
   /** What the players are at: { c, cp, ho, big }, one for each of them who is really at work. */
-  const players = () => { const L = [], w = B().wire; if (w?.w) L.push({ ...w, big: B().pass?.kind === 'dig' }); const p = X.duo?.pal; if (p?.on && p.w) L.push({ c: p.c, cp: p.cp, ho: p.ho, big: p.mode !== 'walk' }); return L; };
+  const players = () => { const L = [], w = B().wire; if (w?.w) L.push({ ...w, big: B().pass?.kind === 'dig' }); for (const { pal: p } of X.duo?.mates || []) if (p.w) L.push({ c: p.c, cp: p.cp, ho: p.ho, big: p.mode !== 'walk' }); return L; };
   const byPlayer = (u) => players().some((w) => { const q = B().task?.(w.c); return u.run ? q?.run === u.run : w.cp === u.post.id || w.ho === u.post.id || (u.kind === 'dig' && q?.kind === 'dig' && q.side === u.side && w.big); });      // big: he digs with a machine, and that wants the whole side
   const byMate = (g, u) => men.some((m) => m !== g && m.u && (u.run ? m.u.run === u.run : m.u.post === u.post));
   /** A machine stands on it. */

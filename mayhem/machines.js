@@ -9,6 +9,8 @@ import { tierOf, throwOf } from './knock.js';
 const { sin, cos, abs, min, max, hypot, sign, sqrt } = Math;
 export function makeMachines(M, machines) {
   const F = M.folk, { W } = M, list = machines.map((m) => ({ m, kind: m.kind, id: m.id, post: W.machine(m.kind, m.spec), posts: new Map(), get hx() { return m.solid?.hx ?? 2; }, get hz() { return m.solid?.hz ?? 4; }, front: m.kind === 'auger' ? 6.1 : m.kind === 'loader' ? 9.6 : m.kind === 'ex' ? 4.7 : 0, arm: m.whip ? W.machine('exarm') : null, beep: 0 }));
+  /** Which of the other players drives it, or undefined. */
+  const at = (q) => q.pals?.find((p) => p.st.mode === q.kind);
   /** Another truck in its place: the box things bounce off is that one's. */
   function fit(q) { q.posts.set(q.id, q.post); q.post.off(); q.id = q.m.id; q.post = q.posts.get(q.id) || W.machine(q.kind, q.m.spec); }
   function step(only = null) {
@@ -30,12 +32,12 @@ export function makeMachines(M, machines) {
         }
         if (gap < 0.8 && tier !== 'aside') {                                  // bumped onto his behind, off to the side. Fast: up and away
           const [vx, vy, vz] = throwOf(tier, quick, M.level, -sn * go, -cs * go, side * go), l = hypot(vx, vz) || 1, w = tier === 'launch' ? 5 : 2.4;
-          if (F.knock(p, { v: [vx, vy, vz], spin: [vz / l * w, 0, -vx / l * w], by: q.pal && q.pal.st.mode === q.kind ? q.pal.id : q.owner && F.driving(q.owner) && q.owner.st.mode === q.kind ? q.owner.id : q.kind, how: 'machine', speed: tier === 'launch' ? quick : min(20, quick) })) { s.speed *= tier === 'launch' ? 0.9 : 0.5; M.jolt?.(p, 8); }
+          if (F.knock(p, { v: [vx, vy, vz], spin: [vz / l * w, 0, -vx / l * w], by: at(q) ? at(q).id : q.owner && F.driving(q.owner) && q.owner.st.mode === q.kind ? q.owner.id : q.kind, how: 'machine', speed: tier === 'launch' ? quick : min(20, quick) })) { s.speed *= tier === 'launch' ? 0.9 : 0.5; M.jolt?.(p, 8); }
         }
       }
       if (q.arm) {                                                            // the auger on the end of a boom: swing it into somebody and off he goes
         const b = q.m.bit, w = q.m.whip(), ws = w ? hypot(w.vx, w.vz) : 0; q.arm.set(b.x, W.gy(b.x, b.z), b.z, 0);
-        if (ws > 4) for (const p of F.list) { if (F.driving(p) || !F.standing(p) || hypot(p.st.x - w.x, p.st.z - w.z) > 2.6) continue; const k = min(1.2, 0.45 + 10 / ws); F.knock(p, { v: [w.vx * k, 6 + min(5, ws * 0.25), w.vz * k], spin: [w.vz / ws * 3, 0, -w.vx / ws * 3], by: q.pal && q.pal.st.mode === q.kind ? q.pal.id : q.owner && F.driving(q.owner) && q.owner.st.mode === q.kind ? q.owner.id : q.kind, how: 'machine', speed: min(20, ws) }); }
+        if (ws > 4) for (const p of F.list) { if (F.driving(p) || !F.standing(p) || hypot(p.st.x - w.x, p.st.z - w.z) > 2.6) continue; const k = min(1.2, 0.45 + 10 / ws); F.knock(p, { v: [w.vx * k, 6 + min(5, ws * 0.25), w.vz * k], spin: [w.vz / ws * 3, 0, -w.vx / ws * 3], by: at(q) ? at(q).id : q.owner && F.driving(q.owner) && q.owner.st.mode === q.kind ? q.owner.id : q.kind, how: 'machine', speed: min(20, ws) }); }
       }
       if (q.beep > 0) q.beep -= H;
     }

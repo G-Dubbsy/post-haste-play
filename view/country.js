@@ -34,11 +34,12 @@ export function drawLines(b, S) { const A = S.areas, y = C('#d9a92e'), dash = (x
 
 /** What grows on a piece of field: { x0, x1, z0, z1, kind, edge: [w, n, e, s] } in ground feet. Rows run away from the main road. */
 export function drawCrop({ b, L, lod }, S, q) {
+  const high = S.land.hills?.y || (() => 0);      // the boxes are laid over the hills after (Builder.settle), the leaves here
   const K = cropOf(S, q.kind); if (!K.h) return; const c = C(K.col), sk = K.dirt ? SKIN.dirt : SKIN.leafy, { x0, x1, z0, z1 } = q, W = x1 - x0;
   if (!lod) { if (K.h > 1.5) b.box(x0, 0, z0, x1, K.h * 0.94, z1, c, sk, { top: C(K.top || K.col, 0.92), topSkin: SKIN.field, ao: 0.6, skip: 'd' }); return; }
   const n = max(1, round(W / K.gap)), g = W / n; for (let i = 0; i < n; i++) { const m = x0 + (i + 0.5) * g, h = K.h * (0.94 + 0.09 * sin(i * 2.7 + x0)); b.box(m - K.w / 2, 0, z0, m + K.w / 2, h * (K.leaf ? 0.86 : 1), z1, c, sk, { ao: 0.45, skip: K.leaf && i > 3 && i < n - 4 && lod < 2 ? 'dlr' : 'd', top: K.leaf ? C(K.col, 1.15) : undefined }); }
   if (!K.leaf || lod < 2) return;                          // long leaves and tassels on the corn, thickest where you see it: the first rows and the ends
-  const R = stream(3, `corn/${round(x0)}/${round(z0)}`), put = (x, y, z, s, col) => { L.at(0, 0, 0, 1, 0, C(col)); const a = R.range(0, PI); L.card([x, y, z], s, s, [cos(a), R.range(-0.2, 0.3), sin(a)], [cos(a) * 0.4, 1, sin(a) * 0.4], TILES.grass, 0.6 + 0.4 * y / K.h, 0.5, 1, R.range(-0.4, 0.4)); };
+  const R = stream(3, `corn/${round(x0)}/${round(z0)}`), put = (x, y, z, s, col) => { L.at(0, 0, 0, 1, 0, C(col)); const a = R.range(0, PI); L.card([x, y + high(x, z), z], s, s, [cos(a), R.range(-0.2, 0.3), sin(a)], [cos(a) * 0.4, 1, sin(a) * 0.4], TILES.grass, 0.6 + 0.4 * y / K.h, 0.5, 1, R.range(-0.4, 0.4)); };
   for (let i = 0; i < n; i++) { const m = x0 + (i + 0.5) * g, out = (q.edge[0] && i < 3) || (q.edge[2] && i > n - 4); for (let z = z0 + 0.8; z < z1; z += out ? 1.9 : 5.2) { const tip = (q.edge[1] && z < z0 + 7) || (q.edge[3] && z > z1 - 7); if (out || tip) { put(m + R.range(-0.7, 0.7), R.range(1.4, 2.6), z, 3, K.col); put(m + R.range(-0.7, 0.7), R.range(3.4, 4.8), z + 0.6, 3, K.col); } put(m + R.range(-0.4, 0.4), K.h * 0.9, z, 2.7, K.top); } }
 }
 

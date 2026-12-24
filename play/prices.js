@@ -57,8 +57,9 @@ export const RANKS = [
 /** Hiring (play/hire.js). n: how many stand at the shop, a new lot every so many days. A man's speed, accuracy and care lie round mid, up a bit with every level of the company, wide from the worst to the best. His wage a day: base, and skill on top for a man who is 1 at everything; haggle: he asks so much more or less.
  *  Set against what he gets done (dev/crew-pay.mjs): about 40% of what the first man brings in is his. The third and the fourth only pay on the long Projects and a full board. */
 export const HIRE = { n: 4, days: 3, mid: 0.4, up: 0.07, wide: 0.7, base: 60, skill: 420, haggle: 25 };
-/** The other fence company in town. */
-export const RIVAL = { name: 'Picketly' };
+/** The other fence company in town (play/rival.js).
+ *  from: the first day they bid. odds: on how many of the calls. wins: how often they get it, by the price he asks. night: how often one he gave no price for is theirs the next morning. */
+export const RIVAL = { name: 'Picketly', from: 2, odds: 0.35, wins: { low: 0, fair: 0.15, high: 0.45 }, night: 0.5 };
 /** Ground that is hard to dig (fence/ground.js LOTS) pays more: this much on top of the price of a Project with holes to dig. Easy ground nothing, the weather nothing. */
 export const HARD = { clay: 0.08, wet: 0.1, roots: 0.1, mixed: 0.12, fill: 0.12, rock: 0.15 };
 /** What the drive to a Project can bring in Career: quick, and nothing lost off the load. It is on top, not a living (play/drive.js; Quick Build has its own). */

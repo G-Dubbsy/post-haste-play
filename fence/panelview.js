@@ -70,7 +70,7 @@ export function createPanelView({ root, fence: f, steel, zinc }) {
       });
     }
     // the panel in your hands on the way to its bay (the pass only says 'carry'; one man or two)
-    for (const [P, who] of [[mine, player], [others?.pass, others?.player]]) {
+    for (const [P, who] of [[mine, player], ...(others?.all || []).map((o) => [o.pass, o.player])]) {
       if (P?.kind !== 'panel' || P.phase !== 'walk' || !P.bay || !who) continue; const sd = f.sides[P.run.side], len = 7.8;
       M5.compose(B.set(who.x - sd.nx * 0.9, 0.45 + H / 2, who.z - sd.nz * 0.9), Q.setFromAxisAngle(UP, Math.atan2(-sd.uz, sd.ux)), Sc.set(1, 1, 1));
       const put = (m, i, x, y, sx, sy, sz) => m.setMatrixAt(i, M4.multiplyMatrices(M5, new THREE.Matrix4().compose(A.set(x, y, 0), Q.identity(), Sc.set(sx, sy, sz))));

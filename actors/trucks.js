@@ -61,10 +61,12 @@ export const truckOf = (id) => TRUCKS[id] || FIRST;
 /** The models that have to be there for these trucks. */
 export const modelsOf = (ids = Object.keys(TRUCKS)) => [...new Set(ids.map((id) => truckOf(id).model))];
 
+/** The third sticker on the Rig Pig's back window. For the public page only: false BEFORE a copy is packed for GWx, and the other two take the whole window. */
+export const TRUDEAU_STICKER = true;
 /** Which joke is on the back window: 0, 1 or 2. ?says=1 shows another one. */
 export const SAYS = Number(new URLSearchParams(globalThis.location?.search || '').get('says')) || 0;
 export const WORDS = [
-  { big: 'ALBERTA STRONG*', small: '*84 months at 9.9%', art: 'jack' },
+  { big: 'ALBERTA STRONG*', small: '*84 months at 7.99%', art: 'jack' },
   { big: 'ALBERTA BROKE', small: 'but look at this truck', art: 'jack' },
   { big: 'ALBERTA STRONG', small: '14 days on.  7 days broke.', art: 'pig' },
 ];
@@ -82,8 +84,33 @@ function pig(g) {
   cut(() => { E(99, 184, 5, 9); E(121, 184, 5, 9); E(82, 143, 8, 10); E(138, 143, 8, 10); g.lineWidth = 7; g.beginPath(); g.arc(110, 186, 38, 0.55, 2.59); g.stroke(); });
   g.beginPath(); g.arc(110, 100, 60, Math.PI, 0); g.fill(); g.fillRect(34, 92, 152, 13); cut(() => { g.fillRect(101, 44, 4, 46); g.fillRect(115, 44, 4, 46); });
 }
-export function words(n = SAYS) {
-  const w = WORDS[n] || WORDS[0], c = document.createElement('canvas'); c.width = 1024; c.height = 320; const g = c.getContext('2d'); g.fillStyle = g.strokeStyle = INK; (w.art === 'pig' ? pig : jack)(g);
+/** The big one: the art, the joke, a line under it and what the star says. 1024 x 280. */
+function joke(g, w) {
+  g.fillStyle = g.strokeStyle = INK; (w.art === 'pig' ? pig : jack)(g);
   g.textAlign = 'center'; g.textBaseline = 'alphabetic'; const x = 622, wide = 770; let s = 150; do { s -= 2; g.letterSpacing = '5px'; g.font = `${s}px Impact, "Arial Black", sans-serif`; } while (g.measureText(w.big).width > wide); g.fillText(w.big, x, 176);
-  g.fillRect(x - wide / 2, 194, wide, 7); g.letterSpacing = '0px'; let q = 58; do { q -= 2; g.font = `italic 700 ${q}px Arial, sans-serif`; } while (g.measureText(w.small).width > wide * 0.92); g.fillText(w.small, x, 258); return c;
+  g.fillRect(x - wide / 2, 194, wide, 7); g.letterSpacing = '0px'; let q = 68; do { q -= 2; g.font = `italic 700 ${q}px Arial, sans-serif`; } while (g.measureText(w.small).width > wide * 0.92); g.fillText(w.small, x, 264);
+}
+/** A white bumper sticker, 340 x 128 round the middle: a rainbow out of two clouds, and the words. */
+function pride(g) {
+  g.fillStyle = INK; g.beginPath(); g.roundRect(-170, -64, 340, 128, 13); g.fill(); g.lineCap = 'butt'; g.lineWidth = 7.6;
+  ['#e02b2f', '#f58a1f', '#f7d21e', '#2fa84a', '#2a6fd6', '#7b3fb5'].forEach((c, i) => { g.strokeStyle = c; g.beginPath(); g.arc(-101, 26, 56 - i * 7.2, Math.PI, 0); g.stroke(); });
+  g.fillStyle = '#b9cbd8'; for (const x of [-139, -63]) for (const [a, b, r] of [[-13, 3, 11], [0, -3, 15], [14, 3, 11]]) { g.beginPath(); g.arc(x + a, 30 + b, r, 0, 7); g.fill(); }
+  g.fillStyle = '#17324a'; g.textAlign = 'center'; g.letterSpacing = '0px'; g.font = '900 53px "Arial Black", Arial, sans-serif'; g.fillText('Alberta', 60, -6, 196); g.fillText('Pride', 60, 46, 196);
+}
+/** A maple leaf, h high, its middle at x, y: half its outline, and the same mirrored. */
+const LEAF = [[0, -2000], [332, -1348], [423, -1321], [750, -1510], [546, -458], [657, -401], [1080, -855], [1185, -608], [1258, -570], [1800, -685], [1614, -113], [1648, -34], [1860, 65], [919, 827], [899, 900], [1015, 1220], [156, 1069], [45, 1167], [90, 2030]];
+function leaf(g, x, y, h) {
+  const k = h / 4030; g.beginPath(); for (const [a, b] of LEAF) g.lineTo(x + a * k, y + b * k); for (const [a, b] of [...LEAF].reverse()) g.lineTo(x - a * k, y + b * k); g.closePath(); g.lineJoin = 'round'; g.lineWidth = 7; g.strokeStyle = INK; g.stroke(); g.fillStyle = '#e3222c'; g.fill();
+}
+/** White block letters round the middle, the leaf for one of them. */
+function leafLine(g, wide) {
+  const L = 'I F', R = 'CKED TRUDEAU'; g.textAlign = 'left'; g.letterSpacing = '4px'; let s = 132, l, r, m; do { s -= 2; g.font = `${s}px Impact, "Arial Black", sans-serif`; l = g.measureText(L).width; r = g.measureText(R).width; m = s * 0.96; } while (l + m + r > wide);
+  const x = -(l + m + r) / 2; g.fillStyle = INK; g.fillText(L, x, s * 0.4); g.fillText(R, x + l + m, s * 0.4); leaf(g, x + l + m / 2 - 2, 0, s * 0.92);
+}
+/** The whole back window: three stickers, put on by hand. Drawn at twice the size so it can be read from the truck behind. */
+export function words(n = SAYS, third = TRUDEAU_STICKER) {
+  const c = document.createElement('canvas'); c.width = 2048; c.height = 640; const g = c.getContext('2d'); g.scale(2, 2); const put = (x, y, turn, k, fn) => { g.save(); g.translate(x, y); g.rotate(turn); g.scale(k, k); fn(); g.restore(); }, w = WORDS[n] || WORDS[0];
+  if (third) { put(6, 6, -0.008, 0.665, () => joke(g, w)); put(853, 92, 0.075, 0.95, () => pride(g)); put(508, 252, -0.02, 1, () => leafLine(g, 900)); }
+  else { put(4, 52, -0.008, 0.69, () => joke(g, w)); put(862, 150, 0.06, 0.88, () => pride(g)); }
+  return c;
 }

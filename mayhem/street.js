@@ -11,7 +11,7 @@ import { lying } from '../life/tumble.js';
 const { sin, cos, abs, min, max, hypot, sign, exp } = Math;
 export function makeStreetKnocks({ life, crash, me, machines, trailer = null, crew = () => [], mh = () => null, duo = null, guest = false, level = () => 1, fine = () => {}, say = () => {} }) {
   const { T, people, dog, animals, cars, opt } = life, open = (x, z) => T.nav.open(x, z), moving = makeMovers(), guard = makeGuard({ open }), minds = new Map(), beep = new Map(); let t = 0, wild = [], safe = [], list = [];
-  const tab = makeTab({ tell: (d) => emit('sorry', d) }), truck = machines.find((m) => m.kind === 'truck'), driver = (m) => (me.on === m ? 'you' : m.taken ? 'pal' : null);
+  const tab = makeTab({ tell: (d) => emit('sorry', d) }), truck = machines.find((m) => m.kind === 'truck'), driver = (m) => (me.on === m ? 'you' : m.taken ? duo?.mates.find((q) => q.machine === m)?.local || 'pal' : null);
   on('sorry', (d) => { if (d.who !== 'you') return; if (d.cost) fine(d.cost); const s = billText(d); if (s) say(s); });
 
   // ── What is moving ──
@@ -67,7 +67,7 @@ export function makeStreetKnocks({ life, crash, me, machines, trailer = null, cr
     }
   }
   function grownUps(dt) {
-    const feet = moving2([{ id: 'you', st: me.state }, ...(duo?.body ? [{ id: 'pal', st: duo.body.state }] : [])], dt), all = [...list, ...feet], easy = [], down = []; for (const m of all) m.tier = m.car || m.body ? 'aside' : tierOf(m.v, level(), m.foot);
+    const feet = moving2([{ id: 'you', st: me.state }, ...(duo?.mates || []).map((q) => ({ id: q.local, st: q.state }))], dt), all = [...list, ...feet], easy = [], down = []; for (const m of all) m.tier = m.car || m.body ? 'aside' : tierOf(m.v, level(), m.foot);
     const slow = list.filter((m) => m.tier === 'aside'), near = (p, m, r) => abs(p.x - m.x) < r && abs(p.z - m.z) < r;
     for (const p of people.people) {
       if (!grown(p)) continue; if (p.fall) { halt(p); const b = mind(p, 1.1, 30); b.r = lying(p) ? 2 : 1; b.look = false; if (p.fall.phase !== 'fly') down.push(b); continue; }
@@ -87,7 +87,7 @@ export function makeStreetKnocks({ life, crash, me, machines, trailer = null, cr
   }
   if (crash) { crash.turn = (p, r) => turnAway(p, r, safe); if (!guest) crash.paid = (who, n, kind) => tab.thing(who, n, kind); }
   // the crew's falls are mayhem's: count the sorry here
-  on('knock', (d) => { if (guest || d.far || d.how !== 'machine' || !/^crew/.test(d.who) || (d.by !== 'you' && d.by !== 'pal')) return; tab.person(d.by, tierOf(d.speed, level())); });
+  on('knock', (d) => { if (guest || d.far || d.how !== 'machine' || !/^crew/.test(d.who) || !/^(you|pal\d?)$/.test(d.by || '')) return; tab.person(d.by, tierOf(d.speed, level())); });
 
   // ── The goose ── she can be bumped. She does not forget it.
   function goose() {

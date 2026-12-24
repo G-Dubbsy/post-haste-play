@@ -7,7 +7,7 @@ const LOOSE = /^(yard(?!fence|gate|old)|traffic|delivery|truck|trailer|auger|loa
 
 /** y(x, z): height of the ground there. Only for drawing; everything moves on the flat. */
 export function makeCollider(solids = [], y = () => 0) {
-  const grid = new Map(), where = new Map();
+  const api = { /** The hill under a spot, and how steep (play/place.js), when there are hills. */ hill: null, grade: null }, grid = new Map(), where = new Map();
   let stamp = 0; const seen = new Map();
   function add(s) {
     const c = Math.abs(Math.cos(s.rot || 0)), n = Math.abs(Math.sin(s.rot || 0)), ex = s.r ?? s.hx * c + s.hz * n, ez = s.r ?? s.hx * n + s.hz * c, ks = [];
@@ -52,7 +52,7 @@ export function makeCollider(solids = [], y = () => 0) {
       if (list) for (const s of list) {
         if (seen.get(s) === stamp || s === skip || s.off || (typeof skip === 'function' && skip(s))) continue; seen.set(s, stamp);
         if ((s.r != null && s.r < 1.6) || (s.r == null && Math.min(s.hx, s.hz) < 0.25 && s.top < 7)) continue;
-        const c = Math.cos(s.rot || 0), q = Math.sin(s.rot || 0), hx = (s.r ?? s.hx) + pad, hz = (s.r ?? s.hz) + pad, top = (s.top ?? 9) + pad;
+        const c = Math.cos(s.rot || 0), q = Math.sin(s.rot || 0), hx = (s.r ?? s.hx) + pad, hz = (s.r ?? s.hz) + pad, top = (s.top ?? 9) + pad + (api.hill ? api.hill(s.x, s.z) : 0);
         const ox = (ax - s.x) * c - (az - s.z) * q, oz = (ax - s.x) * q + (az - s.z) * c, dx = (bx - ax) * c - (bz - az) * q, dz = (bx - ax) * q + (bz - az) * c, dy = by - ay;
         let t0 = 0, t1 = 1, ok = true;
         for (const [o, d, lo, hi] of [[ox, dx, -hx, hx], [oz, dz, -hz, hz], [ay, dy, -99, top]]) {
@@ -83,5 +83,5 @@ export function makeCollider(solids = [], y = () => 0) {
   const wall = (s) => (s.top ?? 9) >= 2 && !LOOSE.test(s.tag || ''), cross = (ax, az, bx, bz) => !!through(ax, az, bx, bz, wall, true);
   /** True when a circle fits here. */
   const free = (x, z, r, skip) => { slide(x, z, r, skip); return !out.hit; };
-  return { add, remove, slide, ray, crosses, free, cross, y };
+  return Object.assign(api, { add, remove, slide, ray, crosses, free, cross, y });
 }

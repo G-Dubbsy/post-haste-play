@@ -33,17 +33,18 @@ export function makeCamera(cam, { world = null, yaw = 0, crowns = [], poles = []
   const now = { ...SHOT.walk }, look = new THREE.Vector3(), eye = new THREE.Vector3(), lead = { x: 0, z: 0 }, at = { x: 0, y: 0, z: 0 }; let pitch = SHOT.walk.pitch, idle = 9, reach = 1, trauma = 0, t = 0, first = true, hintW = 0, haulW = 0, offYaw = 0, offPitch = 0, tall = cam.aspect < 1;
   const api = { yaw, hint: null, update, shake(k) { trauma = min(1, trauma + k); }, get pitch() { return pitch; }, get dist() { return reach; }, snap() { first = true; }, zoom: 1, /** Career: () => true while something tall rides the trailer. */ tall: null, /** Pointing (play/aim.js): () => [x, y, z] of the circle, or null. Squeezed up against a hedge the camera looks down enough to keep it in sight. */ tip: null, rig: null, task: null, get held() { return !!mOn && mv.held; } };
   let nod = 0; let lean = 1, leanT = 0, tight = 1;                                             // which side of the work line a framed shot looks from (the other one when a wall is in the way), and how squeezed it is
-  const room = (yaw, d, hgt, x, z, skip) => { if (!world) return 1; const pt = -Math.atan2(hgt - 3.2, d), c = cos(pt); return world.ray(x, 3.4, z, x + sin(yaw) * c * d, 3.4 - sin(pt) * d, z + cos(yaw) * c * d, 0.55, skip); };
+  const room = (yaw, d, hgt, x, z, skip) => { if (!world) return 1; const pt = -Math.atan2(hgt - 3.2, d), c = cos(pt); const g = high(x, z); return world.ray(x, g + 3.4, z, x + sin(yaw) * c * d, g + 3.4 - sin(pt) * d, z + cos(yaw) * c * d, 0.55, skip); };
   const last = {}, hs = { on: false, x: 0, y: 3.4, z: 0, d: 12, h: 7 };          // the shot a pass asks for, eased: one shot to the next is a glide too
   /** How far a point in the leaves has to drop to be under them. */
-  function leaves(x, y, z) { let low = 0; for (const c of crowns) { const dx = x - c.x, dz = z - c.z, d2 = (dx * dx + dz * dz) / (c.r * c.r); if (d2 < 1 && y < c.y + c.h) low = max(low, y - max(3.2, c.y - c.h * sqrt(1 - d2) - 1)); } return low; }
+  const high = (x, z) => (world?.hill ? world.hill(x, z) : 0);      // the ground under a spot: 0 in town, more on a hill
+  function leaves(x, y, z) { let low = 0; for (const c of crowns) { const dx = x - c.x, dz = z - c.z, d2 = (dx * dx + dz * dz) / (c.r * c.r); if (d2 < 1 && y < c.y + c.h) low = max(low, y - max(3.2 + (c.g || 0), c.y - c.h * sqrt(1 - d2) - 1)); } return low; }
   api.leaves = leaves;
 
   // ── The raised view (haul) only: it rides up over whatever stands where it flies, so the truck stays in sight ──
   // domes to clear: tree crowns, spruces, hydro poles (crossarm and can inside) and the street light on its arm. { x, z, r across, top, mid: where the dome starts }
   const domes = crowns.map((c) => ({ x: c.x, z: c.z, r: c.r + 1, mid: c.y, top: c.y + c.h + 2.5 })), LEAD = 8;
-  for (const p of poles) { domes.push({ x: p.u, z: p.v, r: 5, mid: 36, top: 38.5 }); if (p.lamp) domes.push({ x: p.u, z: p.v - (p.v > 0 ? 3.7 : -3.7), r: 4.5, mid: 29.5, top: 29.5 }); }
-  for (const t of trees) if (t.kind === 'spruce') { const s = t.s || 1; domes.push({ x: t.x, z: t.z, r: 6 * s, mid: 30 * s, top: 42 * s + 2 }, { x: t.x, z: t.z, r: 13 * s, mid: 10 * s, top: 26 * s }); }
+  for (const p of poles) { const g = p.y || 0; domes.push({ x: p.u, z: p.v, r: 5, mid: 36 + g, top: 38.5 + g }); if (p.lamp) domes.push({ x: p.u, z: p.v - (p.v > 0 ? 3.7 : -3.7), r: 4.5, mid: 29.5 + g, top: 29.5 + g }); }
+  for (const t of trees) if (t.kind === 'spruce') { const s = t.s || 1, g = t.y || 0; domes.push({ x: t.x, z: t.z, r: 6 * s, mid: 30 * s + g, top: 42 * s + 2 + g }, { x: t.x, z: t.z, r: 13 * s, mid: 10 * s + g, top: 26 * s + g }); }
   /** The height that clears everything at x, z. It starts LEAD feet early, so it glides. */
   function over(x, y, z) { let need = y; for (const c of domes) { const dx = x - c.x, dz = z - c.z; if (abs(dx) > c.r + LEAD || abs(dz) > c.r + LEAD) continue; const k = max(0, hypot(dx, dz) - LEAD) / c.r; if (k < 1) need = max(need, c.mid + (c.top - c.mid) * sqrt(1 - k * k)); } return need; }
 
@@ -80,24 +81,24 @@ export function makeCamera(cam, { world = null, yaw = 0, crowns = [], poles = []
     { const up = on ? 0 : st.fly || 0; lift = first ? up : lerp(lift, up, ease(dt, 9)); }      // up on something, or in the air: it goes up with him (actors/leap.js)
     const p = P2(O, seated, dt), sy = sin(api.yaw), cy = cos(api.yaw), narrow = tall ? 0.35 : 1, side = now.side * narrow * (1 - hintW);
     let px = p.x + lead.x + cy * side, py = now.up + p.y + lift, pz = p.z + lead.z - sy * side, dist = now.dist * api.zoom * (tall ? on ? 1.12 : 1.3 : 1) + (on ? min(5, abs(v) * 0.09) : 0), pit = pitch - HAUL_TILT * haulW;
-    if (last.H || H) { const h = H || last.H; if (H) last.H = { ...H }; const L = h.look, kh = hs.on && !first ? ease(dt, h.k || 2.4) : 1, T = { x: L ? (L.x - p.x) * 0.62 * tight : lead.x, y: L ? L.y ?? 3 : 3.4, z: L ? (L.z - p.z) * 0.62 * tight : lead.z, d: h.dist, h: h.height || 7 }; for (const k in T) hs[k] += (T[k] - hs[k]) * kh; hs.on = true;
+    if (last.H || H) { const h = H || last.H; if (H) last.H = { ...H }; const L = h.look, kh = hs.on && !first ? ease(dt, h.k || 2.4) : 1, T = { x: L ? (L.x - p.x) * 0.62 * tight : lead.x, y: L ? L.y ?? 3 : 3.4 + p.y, z: L ? (L.z - p.z) * 0.62 * tight : lead.z, d: h.dist, h: h.height || 7 }; for (const k in T) hs[k] += (T[k] - hs[k]) * kh; hs.on = true;
       const hd = hs.d, hp = -Math.atan2(hs.h - 3.2, hd) + offPitch; dist = lerp(dist, hd * (tall ? 1.15 : 1), hintW); pit = lerp(pit, hp, hintW); px = lerp(px, p.x + hs.x, hintW); pz = lerp(pz, p.z + hs.z, hintW); py = lerp(py, hs.y, hintW); if (!H && hintW < 0.01) { last.H = null; hs.on = false; } }
     if (!M) mOn = null; mW = first ? +!!M : mW + (+!!M - mW) * ease(dt, 2.8);
     if (mW > 0.002) { px = lerp(px, p.x + ms.x, mW); py = lerp(py, p.y + ms.y, mW); pz = lerp(pz, p.z + ms.z, mW); dist = lerp(dist, ms.dist * api.zoom * (tall ? 1.15 : 1), mW); pit = lerp(pit, ms.pitch, mW); }
     // ── Back off until something's in the way, but never the machine he is on or is just getting off ──
     if (M) mSolid = M.solid; const mine = on?.solid || (mW > 0.02 && mSolid) || null;
     if (world) { const a = world.ray(p.x, py, p.z, px, py, pz, 0.5, mine); if (a < 1) { px = lerp(p.x, px, a); pz = lerp(p.z, pz, a); } }
-    const cp = cos(pit), bx = sy * cp, by = -sin(pit), bz = cy * cp; let want = dist; if (by < 0) want = min(want, (py - 0.75) / -by); if (world) want = min(want, dist * world.ray(px, py, pz, px + bx * dist, py + by * dist, pz + bz * dist, 0.55 + 1.45 * haulW, mine));
+    const cp = cos(pit), bx = sy * cp, by = -sin(pit), bz = cy * cp; let want = dist; if (by < 0) want = min(want, (py - p.y - 0.75) / -by); if (world) want = min(want, dist * world.ray(px, py, pz, px + bx * dist, py + by * dist, pz + bz * dist, 0.55 + 1.45 * haulW, mine));
     want = max(want, 1.2); reach = first ? want : want < reach ? lerp(reach, want, ease(dt, 26)) : lerp(reach, want, ease(dt, 4.2)); if (reach > want * 1.02 && want < dist * 0.98) reach = min(reach, want * 1.02 + 0.2);
     tight = first ? 1 : lerp(tight, clamp((reach - 2) / max(1, dist * 0.6 - 2), 0.15, 1), ease(dt, 2.5));      // squeezed against a wall it stays behind him, not past him
-    eye.set(px + bx * reach, max(0.7, py + by * reach), pz + bz * reach); look.set(px - bx * 10, py - by * 10, pz - bz * 10);
+    eye.set(px + bx * reach, max(0.7 + high(px + bx * reach, pz + bz * reach), py + by * reach), pz + bz * reach); look.set(px - bx * 10, py - by * 10, pz - bz * 10);
     // on foot and in the machines it ducks under the leaves (low > 0); raised, it goes over them (low < 0) and tips down to keep looking at the truck
     const low = lerp(leaves(eye.x, eye.y, eye.z), haulW > 0.001 ? eye.y - over(eye.x, eye.y, eye.z) : 0, haulW);
     duck = first ? low : lerp(duck, low, ease(dt, low < 0 || duck < 0 ? low < duck ? 8 : 1.5 : low > duck ? 9 : 2.5)); eye.y -= duck; look.y -= max(0, duck) * 0.35; if (H && H.look) look.set(px, py, pz); if (mW > 0.002) look.lerp(focus.set(px, py - ms.low, pz), mW);
     const T = api.tip && !on && !H ? api.tip() : null; let nd = 0; if (T) { const sq = clamp((dist * 0.75 - reach) / (dist * 0.35), 0, 1), down = Math.atan2(eye.y - T[1], max(0.5, hypot(T[0] - eye.x, T[2] - eye.z))), have = Math.atan2(eye.y - look.y, hypot(look.x - eye.x, look.z - eye.z)); nd = max(0, down - now.fov * PI / 180 * 0.2 - have) * sq; }
     nod = first ? nd : lerp(nod, nd, ease(dt, 7)); if (nod > 0.002) { const have = Math.atan2(eye.y - look.y, hypot(look.x - eye.x, look.z - eye.z)); look.y = eye.y - Math.tan(min(1.3, have + nod)) * hypot(look.x - eye.x, look.z - eye.z); }
     // ── The leaves in front of what you drive go thin, and come back when you climb out ──
-    if (see) { const a = see.uSeeAt.value, b = see.uSeeTail.value, k = first ? +!!on : clamp(a.w + (on ? dt : -dt) * 1.6, 0, 1); if (on) { const back = SEE_BACK * haulW; a.set(O.x, 4.5, O.z, k); b.set(O.x + sin(head0) * back, 4.5, O.z + cos(head0) * back, on.kind === 'truck' ? 9 : 7); } else a.w = k; }
+    if (see) { const a = see.uSeeAt.value, b = see.uSeeTail.value, k = first ? +!!on : clamp(a.w + (on ? dt : -dt) * 1.6, 0, 1); if (on) { const back = SEE_BACK * haulW; a.set(O.x, 4.5 + p.y, O.z, k); b.set(O.x + sin(head0) * back, 4.5 + high(O.x + sin(head0) * back, O.z + cos(head0) * back), O.z + cos(head0) * back, on.kind === 'truck' ? 9 : 7); } else a.w = k; }
     // ── Knocks and speed ──
     trauma = max(0, trauma - dt * 1.7); const q = trauma * trauma, n = (a, b) => sin(t * a) * sin(t * b + a); cam.position.copy(eye); cam.position.x += n(47, 31) * q * 0.5; cam.position.y += n(53, 37) * q * 0.5; cam.up.set(0, 1, 0); cam.lookAt(look); cam.rotateZ(n(41, 29) * q * 0.03);
     const fov = now.fov + (on?.kind === 'truck' ? clamp((abs(v) - 12) / 50, 0, 1) * 13 : 0) + (tall ? 10 : 0); if (abs(cam.fov - fov) > 0.02) { cam.fov = fov; cam.updateProjectionMatrix(); }
@@ -107,7 +108,7 @@ export function makeCamera(cam, { world = null, yaw = 0, crowns = [], poles = []
   let blend = 0, from = null, wasOn = null; const A = { x: 0, y: 0, z: 0 };
   function P2(O, on, dt) {
     if (on !== wasOn) { from = { x: at.x - O.x, z: at.z - O.z }; blend = first ? 0 : 1; wasOn = on; } blend = max(0, blend - dt / 0.7); const k = blend * blend * (3 - 2 * blend);
-    at.x = O.x + (from ? from.x * k : 0); at.z = O.z + (from ? from.z * k : 0); A.x = at.x; A.y = 0; A.z = at.z; return A;
+    at.x = O.x + (from ? from.x * k : 0); at.z = O.z + (from ? from.z * k : 0); A.x = at.x; A.y = high(at.x, at.z); A.z = at.z; return A;
   }
   return api;
 }

@@ -75,7 +75,7 @@ export function makeFx({ scene, place, fence = null, build = null, soil = null, 
   }
 
   // ── what has just happened ──
-  const passes = (fn) => fn(build?.pass) || fn(others()?.pass), taking = (p) => p?.kind === 'snip' || p?.kind === 'roll';
+  const passes = (fn) => fn(build?.pass) || (others()?.all || []).some((o) => fn(o.pass)), taking = (p) => p?.kind === 'snip' || p?.kind === 'roll';
   let dirtAt = '#6b4a2c'; const gone = (d) => !Number.isFinite(d.x + d.z);
   const at = (d) => air.tip?.(d) || d;
   off.push(

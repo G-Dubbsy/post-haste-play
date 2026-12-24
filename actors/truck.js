@@ -136,6 +136,7 @@ function flip(g) { for (const k of ['position', 'normal', 'color']) { const a = 
 const GRIP = { road: 1, concrete: 1, gravel: 0.72, grass: 0.74, dirt: 0.7 };
 const words2 = () => { const t = new THREE.CanvasTexture(words()); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return new THREE.MeshLambertMaterial({ map: t, transparent: true, depthWrite: false }); };
 /** id: which truck it is (actors/trucks.js). truck.id says which one is in use, on both players' screens; truck.become(id) makes it another one where it stands. */
+import { SLOPE, climb, coast } from './slope.js';      // hills
 export function makeTruck({ x = 0, z = 0, heading = 0, world = null, surface = () => 'road', id = 'crew' } = {}) {
   // the shell stays the same whatever truck it is, so what others hung on it (the load, the seat) stays put; the model goes in and out of it
   const obj = new THREE.Group(), body = new THREE.Group(), seat = new THREE.Object3D(); obj.add(body); body.add(seat); obj.rotation.order = body.rotation.order = 'YXZ'; const built = new Map(), kept = {}; let P = truckOf(id), D = P.drive, BASE = P.rear - P.front, G = null;
@@ -144,19 +145,22 @@ export function makeTruck({ x = 0, z = 0, heading = 0, world = null, surface = (
     if (!built.has(own)) { const g = truckModel(P.decal === 'words' ? (words2.m ||= words2()) : ((logo.by ||= {})[P.id] ||= logo(P.decal)), P) || buildTruck(); g.obj.remove(g.body); g.all = [...g.obj.children, g.body]; built.set(own, g); }
     G = built.get(own); for (const o of G.all) (o === G.body ? body : obj).add(o); seat.position.set(...P.seat);
   }
-  dressAs(id); const wear = makeWear('truck'), st = { x, z, heading, speed: 0, steer: 0, side: 0, yawRate: 0, brake: false, reverse: false, rate: 0, surface: 'road', slip: 0, hit: 0, odo: 0, door: 0, on: false, /** The trailer behind it: how far round it is, and where it stops (actors/trailer.js). */ tow: 0, knife: 9, /** What the trailer takes off how quickly it gets going. */ drag: 0 };
+  dressAs(id); const wear = makeWear('truck'), st = { x, z, heading, speed: 0, steer: 0, side: 0, yawRate: 0, brake: false, reverse: false, rate: 0, surface: 'road', slip: 0, hit: 0, odo: 0, door: 0, on: false, /** The trailer behind it: how far round it is, and where it stops (actors/trailer.js). */ tow: 0, knife: 9, /** What the trailer takes off how quickly it gets going. */ drag: 0, /** What is loaded on it all, 0 to 1 (play/haul.js). Only a hill feels it. */ heavy: 0, /** The hand brake is on. Only a hill cares. */ park: true, /** It rolls away with nobody in it. */ loose: false };
   const prev = { x, z, heading, odo: 0 }, solid = { x, z, hx: P.hx, hz: P.hz, rot: heading, top: P.top, tag: 'truck' }; if (world) world.add(solid);
-  let roll = 0, rollV = 0, pitch = 0, pitchV = 0, heave = 0, heaveV = 0, lat = 0, long = 0, t = 0, gf = 0, gb = 0, doorOpen = [0, 0], doorWant = [0, 0], shake = 0, back = 0, backWant = 0, dusk = 0;
+  let gr = 0, waits = 0, rests = 0, roll = 0, rollV = 0, pitch = 0, pitchV = 0, heave = 0, heaveV = 0, lat = 0, long = 0, t = 0, gf = 0, gb = 0, doorOpen = [0, 0], doorWant = [0, 0], shake = 0, back = 0, backWant = 0, dusk = 0;
 
   function update(dt, input) {
     prev.x = st.x; prev.z = st.z; prev.heading = st.heading; prev.odo = st.odo;
     const drive = !!input, gas = drive ? input.my : 0, turn = drive ? input.mx : 0, hand = drive && input.act?.down, run = drive && input.run, v0 = st.speed; st.on = drive; st.hit = 0;
-    st.surface = surface(st.x, st.z); const soft = (GRIP[st.surface] ?? 0.8) < 0.8, grip = max(D.grip, GRIP[st.surface] ?? 0.8) * (1 - (soft ? WEATHER.truck : WEATHER.road) * WX.slick), top = D.top[run ? 1 : 0] * (soft ? D.off : 1) * api.mire;
+    st.surface = surface(st.x, st.z); const soft = (GRIP[st.surface] ?? 0.8) < 0.8, grip = max(D.grip, GRIP[st.surface] ?? 0.8) * (1 - (soft ? WEATHER.truck : WEATHER.road) * WX.slick), g = world?.grade ? world.grade(st.x, st.z, st.heading, 6) : 0, hill = abs(g) > SLOPE.flat, load = min(1, st.drag + st.heavy), up = hill && gas ? climb(gas > 0 ? g : -g, load, soft) : 1, top = D.top[run ? 1 : 0] * (soft ? D.off : 1) * api.mire * up;
+    if (drive) { if (hand && abs(st.speed) < 1.5) st.park = true; else if (abs(gas) > 0.02) st.park = false; st.loose = false; waits = 0; } else if (!st.loose && !st.park && abs(g) > SLOPE.loose && abs(st.speed) < 1) { if ((waits += dt) > SLOPE.wait) { st.loose = true; rests = 0; emit('loose', { who: 'truck', x: st.x, y: 3, z: st.z }); } }
     let v = st.speed, brake = hand;
     if (hand) v = near(v, 0, 25 * dt);
     else if (gas > 0.02 && v < -0.5 || gas < -0.02 && v > 0.8) { v = near(v, 0, 38 * abs(gas) * dt); brake = true; }
-    else if (gas > 0.02) { const want = top * min(1, gas * 1.15); if (v < want) v = min(want, v + D.pull * (1 - st.drag) * (1.15 - max(0, v / top) ** 1.6) * grip ** 0.5 * gas * dt); else v = near(v, want, 12 * dt); }
-    else if (gas < -0.02) v = max(-17 * -gas * api.mire, v - 13 * -gas * dt);
+    else if (gas > 0.02) { const want = top * min(1, gas * 1.15); if (v < want) v = min(want, v + (D.pull * (1 - st.drag) * (1.15 - max(0, v / (top || 1)) ** 1.6) * grip ** 0.5 * gas - (hill ? 32.2 * g * SLOPE.pull : 0)) * dt); else v = near(v, want, 12 * dt); }
+    else if (gas < -0.02) v = max(-17 * -gas * api.mire * up, v - 13 * -gas * dt);
+    else if (st.loose) { v = coast(v, g, dt, true); rests = abs(v) < 0.7 ? rests + dt : 0; if (rests > 1.2) { st.loose = false; st.park = true; v = 0; emit('atrest', { who: 'truck', x: st.x, y: 2, z: st.z }); } }
+    else if (hill && drive && !st.park) v = coast(v, g, dt);
     else v = near(v, 0, (drive ? 4 + abs(v) * 0.22 : 16) * dt);
     if (soft && abs(v) > 45 && abs(v) > top) v = near(v, max(45, top) * sign(v), 10 * dt);
     st.brake = brake || (drive && abs(v) < 0.4 && gas === 0); st.reverse = v < -0.3 || (gas < 0 && v <= 0.8);
@@ -165,6 +169,7 @@ export function makeTruck({ x = 0, z = 0, heading = 0, world = null, surface = (
     const ease = v > 0.5 && turn * st.tow < 0 ? clamp((st.knife - 0.09 - abs(st.tow)) / 0.14, 0.25, 1) : 1;
     const lim = ease * min(D.lock, 27 * (D.hold || 1) * grip * BASE / max(1, v * v)), want = turn * lim, rate = abs(want) < abs(st.steer) || want * st.steer < 0 ? 4.6 : 2.5 * (D.quick || 1); st.steer = near(st.steer, want, rate * dt * (0.35 + 0.65 * min(1, lim / 0.3)));
     const yaw = v * Math.tan(st.steer) / BASE * (hand && abs(v) > 12 ? 1.55 : 1); st.yawRate += (yaw - st.yawRate) * (1 - exp(-dt * 12)); st.heading -= st.yawRate * dt;
+    if (hill && soft && !st.park) { const o = world.grade(st.x, st.z, st.heading - PI / 2, 4); if (abs(o) > SLOPE.side) st.side += o * 32.2 * SLOPE.slide * dt; }      // across a steep field it slides down as it goes
     // the back steps out a little when you push it
     const push = v * st.yawRate, hold = (hand ? 1.9 : 7.5) * grip; st.side += (push * 0.14 * (hand ? 3.2 : 1) - st.side * hold) * dt; st.side = clamp(st.side, -14, 14); st.slip = clamp((abs(st.side) - 1.6) / 4 + (brake && abs(v) > 22 ? 0.5 : 0) + (gas > 0.8 && v > 0 && v < 9 && grip < 0.9 ? 0.5 : 0), 0, 1);
     const s = sin(st.heading), c = cos(st.heading), across = P.rear * st.yawRate - st.side;   // turns about the back axle
@@ -194,13 +199,13 @@ export function makeTruck({ x = 0, z = 0, heading = 0, world = null, surface = (
   });
   /** Somebody else's computer drives it: go where they say. */
   function follow(dt, x, z, h, v, steer, on, gas, brake) {
-    prev.x = st.x; prev.z = st.z; prev.heading = st.heading; prev.odo = st.odo; const v0 = st.speed; st.yawRate = -wrap(h - st.heading) / dt; st.x = x; st.z = z; st.heading = h; st.speed = v; st.steer = steer; st.on = on; st.brake = brake; st.reverse = v < -0.3; st.hit = st.slip = st.side = 0; st.surface = surface(x, z); wear.tick(dt); muddy(v * dt); st.odo += v * dt; lat += (v * st.yawRate - lat) * (1 - exp(-dt * 10)); long += (clamp((v - v0) / dt, -45, 45) - long) * (1 - exp(-dt * 12));
+    prev.x = st.x; prev.z = st.z; prev.heading = st.heading; prev.odo = st.odo; const v0 = st.speed; st.yawRate = -wrap(h - st.heading) / dt; st.x = x; st.z = z; st.heading = h; st.speed = v; st.steer = steer; st.on = on; st.brake = brake; st.park = true; st.loose = false; st.reverse = v < -0.3; st.hit = st.slip = st.side = 0; st.surface = surface(x, z); wear.tick(dt); muddy(v * dt); st.odo += v * dt; lat += (v * st.yawRate - lat) * (1 - exp(-dt * 10)); long += (clamp((v - v0) / dt, -45, 45) - long) * (1 - exp(-dt * 12));
     if (world && (x !== solid.x || z !== solid.z || h !== solid.rot)) { world.remove(solid); solid.x = x; solid.z = z; solid.rot = h; world.add(solid); } st.rate += ((on ? clamp(0.16 + abs(v) % 17 / 17 * 0.42 + abs(v) / 64 * 0.3, 0, 1) : 0) - st.rate) * (1 - exp(-dt * 7));
     if (on) emit('engine', { who: 'truck', rate: st.rate, load: 0.25 + max(0, gas) * 0.75, speed: v, x, y: 3, z });
   }
   function draw(dt, a = 1) {
     t += dt; const x = lerp(prev.x, st.x, a), z = lerp(prev.z, st.z, a), h = prev.heading + wrap(st.heading - prev.heading) * a, odo = lerp(prev.odo, st.odo, a), v = abs(st.speed), rough = st.surface === 'road' || st.surface === 'concrete' ? 0.12 : D.rough, FRONT = P.front, REAR = P.rear, R = P.r;
-    { const y = world?.y, s = sin(h), c = cos(h), f = y ? y(x + s * FRONT, z + c * FRONT) : 0, b = y ? y(x + s * REAR, z + c * REAR) : 0, k = dt ? min(1, dt * 12) : 1; gf += (f - gf) * k; gb += (b - gb) * k; } obj.position.set(x, gf + (gb - gf) * FRONT / (FRONT - REAR) - (st.low || 0), z); obj.rotation.set(Math.atan2(gf - gb, REAR - FRONT), h, 0);
+    { const y = world?.y, s = sin(h), c = cos(h), f = y ? y(x + s * FRONT, z + c * FRONT) : 0, b = y ? y(x + s * REAR, z + c * REAR) : 0, k = dt ? min(1, dt * 12) : 1; gf += (f - gf) * k; gb += (b - gb) * k; } obj.position.set(x, gf + (gb - gf) * FRONT / (FRONT - REAR) - (st.low || 0), z); { const H = world?.hill, s = sin(h), c = cos(h), o = H ? H(x + c * 3, z - s * 3) - H(x - c * 3, z + s * 3) : 0; gr += (o - gr) * (dt ? min(1, dt * 12) : 1); if (!o && abs(gr) < 1e-4) gr = 0; } obj.rotation.set(Math.atan2(gf - gb, REAR - FRONT), h, Math.atan2(gr, 6));
     // body on its springs: rolls out of turns, squats and dives, jiggles on rough ground
     const n = min(4, Math.ceil(dt / 0.008)), k = dt / n, j = (f, p) => sin(odo * f + p) * sin(odo * f * 0.37 + p * 2); shake = st.on ? 0.0035 + st.rate * 0.004 : 0;
     const rT = clamp(lat * 0.0042, -0.1, 0.1) * D.lean + j(0.43, 1) * 0.02 * rough * min(1, v / 14), pT = clamp(long * 0.0021, -0.062, 0.05) + j(0.31, 4) * 0.014 * rough * min(1, v / 14), hT = j(0.7, 2) * 0.09 * rough * min(1, v / 14);
@@ -226,7 +231,7 @@ export function makeTruck({ x = 0, z = 0, heading = 0, world = null, surface = (
     openBack(open) { backWant = open ? 1 : 0; }, /** How dark it is, 0..1: its lamps shine brighter. */ set dusk(v) { dusk = v; },
     obj, body, state: st, solid, seat, update, follow, draw, at: world2, doorsAt, pose: 'drive', reach: 4.2,
     door(side, open) { doorWant[side < 0 ? 0 : 1] = open ? 1 : 0; }, wheels: () => G.wheels.map((w) => ({ ...world2(w.x * P.wx, w.z), rear: w.z === P.rear })),
-    place(nx, nz, h) { st.x = prev.x = nx; st.z = prev.z = nz; st.heading = prev.heading = h ?? st.heading; st.speed = st.side = st.yawRate = 0; if (world) { world.remove(solid); solid.x = nx; solid.z = nz; solid.rot = st.heading; world.add(solid); } draw(0); },
+    place(nx, nz, h) { st.x = prev.x = nx; st.z = prev.z = nz; st.heading = prev.heading = h ?? st.heading; st.speed = st.side = st.yawRate = 0; st.park = true; st.loose = false; if (world) { world.remove(solid); solid.x = nx; solid.z = nz; solid.rot = st.heading; world.add(solid); } draw(0); },
     dispose() { deaf(); if (world) world.remove(solid); obj.removeFromParent(); },
   };
   return api;

@@ -54,7 +54,7 @@ export function createTempView({ root, fence: f, steel, zinc }) {
   /** Which way local +z points at this side: +1 toward the yard. */
   const zIn = (sd) => (sd.uz * sd.nx - sd.ux * sd.nz > 0 ? -1 : 1);
   function update(player, others, mine) {
-    time += 1 / 60; const all = [mine, others?.pass].filter(Boolean);
+    time += 1 / 60; const all = [mine, ...(others?.all || []).map((o) => o.pass)].filter(Boolean);
     const tp = all.find((P) => P.kind === 'tpanel'), base = all.find((P) => P.kind === 'base'), cp = all.find((P) => P.kind === 'clamp'), bp = all.find((P) => P.kind === 'bag'), gp = all.find((P) => P.kind === 'tgate');
     // the panels
     f.bays.forEach((b, i) => {

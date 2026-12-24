@@ -101,7 +101,7 @@ export function createWoodView({ root, fence: f, std }) {
     }
     // the string line the board tops go to, while a side is being boarded
     let ic = 0; f.sides.forEach((sd) => { const rs = sd.runs.map((i) => f.runs[i]).filter((r) => !r.gate), on = rs.some((r) => r.wood?.st) && rs.some((r) => !r.wood?.bd); if (!on) return; const [ox, oz] = out(sd), o = bdOff + 0.12, y = lineTop(S) + 0.02; beam(cord, ic++, sd.ax + ox * o, y, sd.az + oz * o, sd.bx + ox * o, y, sd.bz + oz * o, 0.02, 0.02); });
-    for (const G of gates) drawGate(G, others?.pass?.run === G.run ? others.player : player);
+    for (const G of gates) drawGate(G, others?.all?.find((o) => o.pass.run === G.run)?.player || player);
     boards.count = ib; strs.count = is; lines.count = il; saws.count = iw; cord.count = ic; for (const m of [posts, caps, tips]) m.count = n;
     for (const m of [posts, caps, tips, lines, saws, boards, strs, cord]) m.instanceMatrix.needsUpdate = true; if (boards.instanceColor) boards.instanceColor.needsUpdate = true;
     void mine;

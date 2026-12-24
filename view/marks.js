@@ -1,6 +1,6 @@
 // view/marks.js — what stays on the ground for the Project: tire ruts, cleat marks, boot prints, drag marks, concrete round a post.
 //
-//   const marks = makeMarks({ scene, S, place, surface, yard, fence, machines, trailer, me, pal, air, mine });      mine: 0 you or the host, 1 the friend
+//   const marks = makeMarks({ scene, S, place, surface, yard, fence, machines, trailer, me, pal, air, mine });      mine: your number, 0 you or the host. pal(n): the player with that number
 //   marks.update(dt)  every drawn frame.   marks.feet  { all, customer, neighbour, verge }: feet of lawn rutted so far.
 // One draw for all of it. The oldest go first (view/ruts.js holds the count). Dust and torn grass behind the wheels start here too,
 // because the wheels are already being looked at. The second player's screen lays its own from the machines it sees move.
@@ -87,7 +87,7 @@ export function makeMarks({ scene, S, place, surface, yard = null, fence = null,
     return '';
   }
   const walk = (who, x, z) => { const on = surface(x, z); boot(who, x, z, high(on, x, z) + 0.01, mudAt(x, z), SOFT.has(on)); };      // no muddy prints up the driveway
-  off.push(on('step', (d) => { if (d.side == null) return; walk(d.far ? 'pal' : 'you', d.x, d.z); if (air && d.q > 0.62 && (SOFT.has(d.surface) || d.surface === 'gravel')) { PUFF.x = d.x; PUFF.y = 0.1; PUFF.z = d.z; PUFF.color = DUST[d.surface]; PUFF.size = 0.5; PUFF.up = 0.9; PUFF.vx = PUFF.vz = 0; PUFF.alpha = 0.28; air.puff(PUFF); } }));
+  off.push(on('step', (d) => { if (d.side == null) return; walk(d.far ? d.by || 'pal' : 'you', d.x, d.z); if (air && d.q > 0.62 && (SOFT.has(d.surface) || d.surface === 'gravel')) { PUFF.x = d.x; PUFF.y = 0.1; PUFF.z = d.z; PUFF.color = DUST[d.surface]; PUFF.size = 0.5; PUFF.up = 0.9; PUFF.vx = PUFF.vz = 0; PUFF.alpha = 0.28; air.puff(PUFF); } }));
   /** The crew's boots too: people whose steps nobody else listens to. */
   const crew = (list) => { for (const [i, q] of list.entries()) if (q.person && !q.person.onStep) q.person.onStep = (side, x, z) => walk(`c${i}`, x, z); };
 
@@ -106,7 +106,7 @@ export function makeMarks({ scene, S, place, surface, yard = null, fence = null,
     for (const r of F.runs) { const M = r.mesh; if (!M || M.state !== 'rolling') continue; let p = rolls.get(r); if (!p) rolls.set(r, p = pen()); const sd = F.sides[r.side], k = r.s0 + (M.from === 1 ? r.len - M.rolled : M.rolled), out = F.old ? 0.6 : -0.6, x = sd.ax + sd.ux * k + sd.nx * out, z = sd.az + sd.uz * k + sd.nz * out; const on = surface(x, z); lay(p, x, z, 1.5, SOFT.has(on) ? 0.46 : 0, DRAG, soilAt(x, z).dirt, high(on, x, z) + 0.004); }
   }
   function heavy(old) {
-    let a = 0; for (const p of old.scrap) { if (p.st !== 'held' || !p.ball || p.helped || a > 1) continue; const who = p.by === mine ? me?.state : pal()?.state; if (!who) continue; const n = -sin(who.heading), c = -cos(who.heading), L = 0.6 + p.len * 0.95, x = p.ex ? p.ex[0] : who.x + n * L, z = p.ex ? p.ex[1] : who.z + c * L, on = surface(x, z); lay(hauled[a++], x, z, 0.95, SOFT.has(on) ? 0.8 : 0, DRAG, soilAt(x, z).dirt, high(on, x, z) + 0.004); }
+    let a = 0; for (const p of old.scrap) { if (p.st !== 'held' || !p.ball || p.helped || a > 1) continue; const who = p.by === mine ? me?.state : pal(p.by)?.state; if (!who) continue; const n = -sin(who.heading), c = -cos(who.heading), L = 0.6 + p.len * 0.95, x = p.ex ? p.ex[0] : who.x + n * L, z = p.ex ? p.ex[1] : who.z + c * L, on = surface(x, z); lay(hauled[a++], x, z, 0.95, SOFT.has(on) ? 0.8 : 0, DRAG, soilAt(x, z).dirt, high(on, x, z) + 0.004); }
     while (a < 2) hauled[a++].on = false;
   }
   /** The wheelbarrows of the hired crew: one narrow wheel, 5 ft in front of the man. */

@@ -182,9 +182,9 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
   const flush = (...ms) => { for (const m of ms) { m.instanceMatrix.needsUpdate = true; } };
 
   const DIRT = {}; for (const p of f.posts) DIRT[p.ground.soil] = p.ground.dirt; let strayN = -1;
-  /** others: what the second player is doing, { pass, player }. */
+  /** others: what the one you work with is doing, { pass, player }, and all: everybody else who is at work, like it. */
   function update(dt, { player = null, pass: mine = null, others = null } = {}) {
-    time += dt; badOnes?.update(dt); for (const P of [mine, others?.pass]) if (P?.kind === 'set' && P.side) for (const id of P.side.posts) f.posts[id].laid = true;      // the posts are laid out along the line
+    time += dt; badOnes?.update(dt); for (const P of [mine, ...(others?.all || []).map((o) => o.pass)]) if (P?.kind === 'set' && P.side) for (const id of P.side.posts) f.posts[id].laid = true;      // the posts are laid out along the line
     f.posts.forEach((p, i) => {
       steelUp(p, i); const h = p.hole, sd = f.sides[p.sd ?? 0], rad = p.terminal ? S.hole.term : S.hole.line;
       if (h && h.depth > 0.02) {
@@ -211,7 +211,7 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
     held.count = cable.count = 0; roll.visible = false; puller.visible = false;
     for (const run of f.runs) {
       if (run.gate || !run.rail) continue;
-      const pass = mine?.run === run ? mine : others?.pass?.run === run ? others.pass : null;
+      const pass = mine?.run === run ? mine : others?.all?.find((o) => o.pass.run === run)?.pass || null;
       const sd = f.sides[run.side], T = run.rail, P0 = f.posts[run.posts[0]], P1 = f.posts[run.posts[run.posts.length - 1]], M = run.mesh;
       // top rail
       const rv = T.rev, sA = (s) => (rv ? run.len - s : s), sU = rv ? -1 : 1;       // it may have gone in from the far end
@@ -278,10 +278,10 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
         }
       }
     }
-    if (S.barb) drawBarb(mine?.kind === 'barb' ? mine : others?.pass?.lane ? others.pass : null); rails.count = ir; sleeves.count = is; wires.count = iw; ties.count = it; bands.count = ib; bars.count = iu;
+    if (S.barb) drawBarb(mine?.kind === 'barb' ? mine : others?.all?.find((o) => o.pass.lane)?.pass || null); rails.count = ir; sleeves.count = is; wires.count = iw; ties.count = it; bands.count = ib; bars.count = iu;
     flush(posts, loops, domes, holes, heaps, collars, rails, sleeves, wires, ties, bands, bars, held, cable);
     const hold = !worn && !!f.old && f.old.posts.some((p) => p.state !== 'out'); string.visible = !worn && (f.posts.some((p) => p.state !== 'set') || (!S.farm && f.bays.some((b) => !b.gate && !b.rail))); strings.forEach((m, i) => { m.visible = string.visible && !(f.sides[i].down > 0) && (!hold || sideClear(f.old, i)); }); stakes.visible = string.visible && !hold; paint.visible = !worn;      // the paint is there from the start: you dig wherever the old fence is out of the way. hold: a side's string waits until its old posts are out
-    for (const o of sheets) drawSheet(o); for (const o of leaves) drawLeaf(o, others?.pass?.run === o.run ? others.player : player);
+    for (const o of sheets) drawSheet(o); for (const o of leaves) drawLeaf(o, others?.all?.find((o) => o.pass.run === o.run)?.player || player);
     panels?.update(player, others, mine);
   }
   /** The light changed: let the steel reflect the new sky. day 0..1 */

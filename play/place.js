@@ -13,7 +13,10 @@ export function makePlace(S) {
   const on = (x, z) => x > I.u0 - ROAD && x < I.u1 + ROAD && z > I.v0 - ROAD && z < I.v1 + ROAD;
   /** Feet from the middle of the closest road. */
   const road = ways.d;
-  const y = (x, z) => { if (!on(x, z)) return 0; const d = road(x, z); return d < ROAD - 0.6 ? DROP : d > ROAD + 0.2 ? 0 : DROP * (1 - (d - ROAD + 0.6) / 0.8); };
+  const hills = S.land?.hills, K0 = S.lookout, hill = (x, z) => (hills && x < hills.x1 ? hills.y(x, z) : 0);
+  const level = (x, z) => { if (!on(x, z)) return 0; const d = road(x, z); return d < ROAD - 0.6 ? DROP : d > ROAD + 0.2 ? 0 : DROP * (1 - (d - ROAD + 0.6) / 0.8); }, y = (x, z) => level(x, z) + hill(x, z);
+  /** Feet up for each foot along, going the way h faces. Level ground 0. */
+  const grade = (x, z, h, d = 4) => (hills && x < hills.x1 + 20 && x > hills.x0 - 20 ? (hill(x - sin(h) * d, z - cos(h) * d) - hill(x + sin(h) * d, z + cos(h) * d)) / (2 * d) : 0);
   // everything hard on the lots, in squares
   const tiles = new Map();
   for (const l of S.lots) if (l.inner) for (const p of pavedOf(l)) {
@@ -27,11 +30,11 @@ export function makePlace(S) {
   }
   const surface = (x, z) => {
     for (const q of tiles.get(floor(x / K) * 4096 + floor(z / K)) || []) if (x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1 && (!q.pts || inPoly(q.pts, x, z)) && !(q.path && S.cut?.some(([a, b]) => abs(a - x) < 2 && abs(b - z) < 2))) return q.mat;      // a front path is sawn out where a fence post goes through it (S.cut, play/yard.js), or nobody could dig there
-    if (!on(x, z)) return beyond(x, z);
+    if (!on(x, z)) return beyond(x, z); if (K0 && x > K0.x0 && x < K0.x1 && z > K0.z0 && z < K0.z1) return 'gravel';
     const c = ways.country(x), d = road(x, z), a = near(U.xs, x), b = near(c ? [U.v0, 0, U.v1] : U.zs, z); const edge = c && ((x < I.u0 - SHOULDER && abs(z) > ROAD) || abs(z) > U.v1 + SHOULDER); if (d < (c ? SHOULDER : ROAD) && !edge) return 'road';      // the outside of the last bend is shoulder too
     if (c) return (edge ? max(I.u0 - x, abs(z) - U.v1) : d) < BANK ? 'gravel' : !edge && x > U.u0 - W1 && (a < CURB || (a > W0 && b > W0) || (a < W0 && b < W0)) ? 'concrete' : 'grass';      // out of town: gravel shoulders; only the last street has a walk on its far side
     if (S.wide?.length && d < CURB) return 'concrete';
     const r = min(a, b); return d < CURB || (r > W0 && r < W1) || (a < W0 && b < W0) ? 'concrete' : 'grass';      // the curb, the sidewalk, the corner
   };
-  return { y, surface, road };
+  return { y, hill, grade, surface, road };
 }

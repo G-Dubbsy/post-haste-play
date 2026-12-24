@@ -19,7 +19,7 @@ export function pinsOf({ S, co, calls }) {
   return S.sites.map((l) => {
     const c = by.get(l.key), done = co.done[l.key] !== undefined, r = reviewOf(co, l.key), s = co.sites?.[l.key], no = co.bids?.[l.key] === 'no', p = { at: l.key, x: l.x, z: l.z, side: l.side, num: l.num, k: 'open', t: '', say: '', s: 0 };
     if (l.shop) return { ...p, k: 'shop', t: 'Shop', say: 'The shop' };
-    if (co.theirs?.[l.key]) return { ...p, k: 'theirs', t: RIVAL.name, say: co.theirs[l.key].k === 'left' ? `you left it half done, ${RIVAL.name} finished it` : `${RIVAL.name} was cheaper` };
+    if (co.theirs?.[l.key]) return { ...p, k: 'theirs', t: RIVAL.name, say: co.theirs[l.key].k === 'left' ? `you left it half done, ${RIVAL.name} finished it` : co.theirs[l.key].k === 'late' ? `you gave no price, ${RIVAL.name} did` : `${RIVAL.name} was cheaper` };
     if (done) return { ...p, k: 'his', s: r?.s || 0, t: r ? '★'.repeat(r.s) : 'Built', say: r ? `your fence, ${r.s} of 5 stars. "${r.w}"` : 'your fence' };
     if (s) return { ...p, k: 'long', t: `${max(1, round(s.p * 100))}%`, say: `you are at it: ${max(1, round(s.p * 100))}% done` };
     if (c && !no) return { ...p, k: 'call', t: '', c, say: `${c.kind}, ${c.feet} ft` };

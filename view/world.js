@@ -14,6 +14,8 @@ import { whenKit } from '../shared/kit.js';
 import { drawCar } from './cars.js';
 import { drawEdge } from './edges.js';
 import { drawCrop } from './country.js';
+import { drawMountain } from './mountain.js';
+import { drawLookout, lookoutWords, underlay, HILL_FN, hillAt } from './hills.js';
 import { Words } from './words.js';
 import { drawRoads, drawBlock, drawPath, lawnTint, GrassMap, Contact } from './ground.js';
 import { Leaves, makeLeafMats, growTree, growBush, growForestCard, growTuft } from './leaves.js';
@@ -50,7 +52,7 @@ class Plants {
     const a = this.mesh.instanceMatrix.array, t = this.tint.array; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
     list.forEach((o, i) => { const c = Math.cos(o.rot) * o.s, s = Math.sin(o.rot) * o.s; a.set([c, 0, -s, 0, 0, o.s * (o.sy || 1), 0, 0, s, 0, c, 0, o.x, o.y || 0, o.z, 1], i * 16); t.set(C(o.tint), i * 3); x0 = Math.min(x0, o.x); x1 = Math.max(x1, o.x); z0 = Math.min(z0, o.z); z1 = Math.max(z1, o.z); });
     this.mesh.count = n; this.mesh.visible = n > 0; this.mesh.instanceMatrix.needsUpdate = this.tint.needsUpdate = true;
-    if (n) this.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, 15, (z0 + z1) / 2), Math.hypot(x1 - x0, z1 - z0) / 2 + 60);
+    if (n) this.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, 15, (z0 + z1) / 2), Math.hypot(x1 - x0, z1 - z0) / 2 + 100);
   }
   drop() { if (this.mesh) { this.mesh.removeFromParent(); this.mesh.dispose(); this.mesh = null; } }
 }
@@ -75,11 +77,12 @@ export class World {
     const add = (m, cast, recv = true) => { m.castShadow = !!cast; m.receiveShadow = recv; this.root.add(m); this.disposables.push(m.geometry); return m; };
     const drape = (x, y, z) => [x, y + land.height(x, z), z];
     const paper = (u, y, v) => { const z = v + land.bend(u); return [u, y + land.height(u, z), z]; };
-    const onto = (b, lot) => b.push(lot.x, 0, lot.z, lot.rot), words = new Words();
+    const onto = (b, lot) => b.push(lot.x, 0, lot.z, lot.rot), words = new Words(), high = land.hills?.y || (() => 0);
 
     // ── Ground: all of town the player can reach in one piece, the far blocks in another ──
     { const b = new Builder(); b.lie = land.flat; drawRoads(b, S, true); for (const B of S.blocks) if (B.inner) drawBlock(b, S, B, () => true);
       for (const l of S.lots) if (l.inner) for (const it of l.items) if (it.t === 'path') { drawPath(onto(b, l), it); b.pop(); }
+      if (land.hills) { drawLookout(b, S); b.settle(land.hills); underlay(b, S, lawnTint(S, null)); }
       add(b.mesh(M.paint)); }
     { const b = new Builder(); b.lie = land.flat; b.warp = paper; drawRoads(b, S, false); for (const B of S.blocks) if (!B.inner) drawBlock(b, S, B, () => true); add(b.mesh(M.paint), false, false); }
 
@@ -94,14 +97,14 @@ export class World {
     const reach = (x, z) => x > I.u0 - 30 && x < I.u1 + 30 && z > I.v0 - 30 && z < I.v1 + 30;
     for (const l of S.lots) if (l.field) for (const q of fieldParts(l)) cellAt(q.x, q.z).lots.push(q.part); else if (l.inner) cellAt(l.x, l.v + l.side * 40).lots.push(l);      // the field is as long as the block: each piece of it goes with the part of the street it is in
     for (const c of S.cars) cellAt(c.u, c.v).cars.push(c);
-    for (const p of S.poles) { p.x = p.u; p.z = p.v; p.y = 0; cellAt(p.u, p.v).poles.push(p); }
+    for (const p of S.poles) { p.x = p.u; p.z = p.v; p.y = high(p.u, p.v); cellAt(p.u, p.v).poles.push(p); }
     for (const s of S.signs) cellAt(s.u, s.v).signs.push(s);
     for (const q of S.plots) cellAt(q.x, q.z).plots.push(q);
     for (const q of S.crops) { const nx = Math.max(1, Math.round((q.x1 - q.x0) / 110)), nz = Math.max(1, Math.round((q.z1 - q.z0) / 110)); for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const p = { kind: q.kind, x0: q.x0 + (q.x1 - q.x0) * i / nx, x1: q.x0 + (q.x1 - q.x0) * (i + 1) / nx, z0: q.z0 + (q.z1 - q.z0) * j / nz, z1: q.z0 + (q.z1 - q.z0) * (j + 1) / nz, edge: [!i, !j, i === nx - 1, j === nz - 1] }; cellAt((p.x0 + p.x1) / 2, (p.z0 + p.z1) / 2).crops.push(p); } }      // a field in pieces, each with the cell it stands in
     for (const t of S.bushes) if (S.seasonName === 'winter' && t.kind === 'flower') continue; else if (reach(t.x, t.z)) cellAt(t.x, t.z).bushes.push(t);
     const out = [0, 1, 2, 3].map(() => ({ b: new Builder(), L: new Leaves() })); for (const o of out) o.b.warp = drape;
     const side = (x, z) => out[x < I.u0 - 30 ? 0 : x > I.u1 + 30 ? 1 : z < 0 ? 2 : 3], FR = stream(S.seed, 'far trees'), bare = S.seasonName === 'winter';
-    for (const t of S.trees) { t.sy = 0.92 + ((t.rot * 10) % 1) * 0.16; if (reach(t.x, t.z)) cellAt(t.x, t.z).trees.push(t); else { const { L } = side(t.x, t.z); L.at(t.x, land.height(t.x, t.z), t.z, t.s, t.rot, C(t.tint), t.sy); growTree(L, t.kind, FR, 0, bare); } }
+    for (const t of S.trees) { t.sy = 0.92 + ((t.rot * 10) % 1) * 0.16; if (reach(t.x, t.z)) { t.y = high(t.x, t.z); cellAt(t.x, t.z).trees.push(t); } else { const { L } = side(t.x, t.z); L.at(t.x, land.height(t.x, t.z), t.z, t.s, t.rot, C(t.tint), t.sy); growTree(L, t.kind, FR, 0, bare); } }
 
     // ── Far blocks, and what closes each side of town ──
     for (const l of S.lots) if (!l.inner) { const o = side(l.x, l.z), ctx = { b: o.b, net: null, L: o.L, lod: 0, bush() {} }; onto(o.b, l); drawHouse(o.b, l.house, 0); for (const it of l.items) if (FAR_ITEMS.has(it.t)) drawItem(ctx, { ...it, lite: true }); if (l.side > 0) for (const f of l.fences || []) drawFence(ctx, f, 0, FR); o.b.pop(); }
@@ -119,10 +122,10 @@ export class World {
 
     // ── Signs with writing, wires between the poles and down to each house ──
     for (const l of S.lots) if (l.inner && l.house.sign) { const g = l.house.sign, [wx, wz] = lotToWorld(l, g.x, g.z); words.plate(wx, g.y, wz, g.w, g.h, l.rot, g.text, 'shop', false); }      // the name over the shop's doors, and over everybody else's in the industrial area
-    for (const s of S.signs) { s.words = words.q.length; if (s.kind === 'name') { words.plate(s.u, 9.75, s.v, 6, 0.85, 0, s.names[0], 'green'); words.plate(s.u, 8.8, s.v, 6, 0.85, Math.PI / 2, s.names[1], 'green'); } else if (s.kind === 'stop') words.plate(s.u + Math.sin(s.rot) * 0.11, 8, s.v + Math.cos(s.rot) * 0.11, 2.0, 0.95, s.rot, 'STOP', 'red', false); s.words = [s.words, words.q.length]; }
-    this.words = add(words.mesh(), false); this.own.push(words.mat, words.tex);
+    for (const s of S.signs) { s.words = words.q.length; if (s.kind === 'name') { words.plate(s.u, 9.75 + (s.y = high(s.u, s.v)), s.v, 6, 0.85, 0, s.names[0], 'green'); words.plate(s.u, 8.8 + s.y, s.v, 6, 0.85, Math.PI / 2, s.names[1], 'green'); } else if (s.kind === 'stop') words.plate(s.u + Math.sin(s.rot) * 0.11, 8 + (s.y = high(s.u, s.v)), s.v + Math.cos(s.rot) * 0.11, 2.0, 0.95, s.rot, 'STOP', 'red', false); s.words = [s.words, words.q.length]; }
+    lookoutWords(words, S); this.words = add(words.mesh(), false); this.own.push(words.mat, words.tex);
     { const p = [], sag = (a, b, s) => { const n = 9; for (let i = 0; i < n; i++) for (const t of [i / n, (i + 1) / n]) p.push(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - 4 * s * t * (1 - t), a[2] + (b[2] - a[2]) * t); };
-      const top = (q, off, y) => [q.x, y, q.z + off];
+      const top = (q, off, y) => [q.x, y + q.y, q.z + off];
       for (let i = 0; i < S.poles.length - 1; i++) { const a = S.poles[i], b = S.poles[i + 1]; for (const o of [-3.8, 1.6, 3.8]) sag(top(a, o, 34.4), top(b, o, 34.4), 2.4); sag(top(a, 0, 30.2), top(b, 0, 30.2), 2.9); sag(top(a, 0.4, 24.4), top(b, 0.4, 24.4), 2.2); sag(top(a, -0.4, 22.8), top(b, -0.4, 22.8), 2.6); }
       for (const l of S.lots) if (l.onMain && l.inner && !l.field) { const q = S.poles.reduce((m, o) => (Math.abs(o.u - l.u) < Math.abs(m.u - l.u) ? o : m)), H = l.house, [x, z] = lotToWorld(l, l.side > 0 === (q.u > l.u) ? H.main.x0 + 1.5 : H.main.x1 - 1.5, H.main.z1); sag(top(q, 0, 29.8), [x, H.main.y + H.main.h - 0.4, z], 2.2); }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(p), 3)); const m = new THREE.LineSegments(g, M.wire); m.matrixAutoUpdate = false; this.root.add(m); this.disposables.push(g); }
@@ -141,14 +144,14 @@ export class World {
   make(c, lod) { for (const _ of this.steps(c, lod)); }
   /** The same in small steps, so a cell can be spread over several frames while he is moving. */
   *steps(c, lod, b = new Builder(), L = new Leaves()) {
-    const { S, M } = this, net = new Builder(), contact = new Contact(), g = { bushes: [], used: 0 };
+    const { S, M } = this, H0 = S.land.hills, high = H0?.y || (() => 0), net = new Builder(), contact = new Contact(), g = { bushes: [], used: 0 };
     const bush = (bb, x, y, z, s, kind, tint) => { const f = bb.f; g.bushes.push({ x: f.x + x * f.c + z * f.s, y: f.y + y, z: f.z - x * f.s + z * f.c, s, tint, kind, rot: x * 3 + z }); };
     const ctx = { b, net, L, lod, bush };
     // where each thing sits in the cell's meshes, in the order of PARTS, so pluck() can take it out without building the cell again
     const cut = new Map(), mark = () => [b.i.length, L.i.length, net.i.length, contact.i.length, g.bushes.length], part = (it, at) => { if (!lod) return; const now = mark(), q = cut.get(it) || []; cut.set(it, q); PARTS.forEach((k, i) => { if (now[i] > at[i]) q.push([k, at[i], now[i]]); }); for (let i = at[4]; i < now[4]; i++) g.bushes[i].of = it; };
     for (const lot of c.lots) {
       const R = stream(S.seed, `draw/${lot.row}/${lot.col}/${lot.side}/${lot.i}`), H = lot.house, to = (x, z) => lotToWorld(lot, x, z);
-      b.push(lot.x, 0, lot.z, lot.rot);
+      b.push(lot.x, lot.farmed ? high(lot.x, lot.z) : 0, lot.z, lot.rot);
       if (lot.field) drawField(ctx, lot, lod, contact, to); else drawHouse(b, H, lod); if (lod) yield;
       if (H.deck) drawDeck(b, H.deck, lod);
       if (lod) for (const q of lot.beds || []) { b.box(q.x0, 0, q.z0, q.x1, 0.22, q.z1, C('#4d3626'), SKIN.dirt); if (q.edge && lod > 1) b.box(q.x0 - 0.2, 0, q.z1, q.x1 + 0.2, 0.36, q.z1 + 0.35, C('#8f8a82'), SKIN.stone); }
@@ -162,14 +165,15 @@ export class World {
       if (lod > 1) for (const f of lot.fences || []) if (f.kind === 'wood' || f.kind === 'hedge') { const w = f.kind === 'hedge' ? 1.3 : 0.2; contact.box(to, Math.min(f.a[0], f.b[0]) - w, Math.max(f.a[0], f.b[0]) + w, Math.min(f.a[1], f.b[1]) - w, Math.max(f.a[1], f.b[1]) + w, 1.6, 0.4); }
       if (lot === S.customer) for (const s of S.stakes) { const [x, z] = to(s.x, s.z); b.box(x - 0.09, 0, z - 0.09, x + 0.09, 2.6, z + 0.09, C('#c9a673')); for (const d of [1, -1]) b.out([[x + 0.09, 2.5, z + d * 0.01], [x + 1.1, 2.2, z + d * 0.01], [x + 0.09, 1.9, z + d * 0.01]], [0, 0, d], C('#ff5a1f')); }
     }
+    const v0 = b.m.length, i0 = b.i.length;
     for (const q of c.plots) { b.push(q.x, 0, q.z, 0); if (lod) for (const it of q.items) { drawItem(ctx, it); const r = DARK[it.t]; if (r) contact.disc(q.x + it.x, q.z + it.z, 2, 4.2, 0.42); } for (const f of q.fences) drawFence(ctx, f, lod, stream(7, `plot/${q.x}`)); b.pop(); } if (lod && c.plots.length) yield;
-    for (const q of c.crops) { drawCrop(ctx, S, q); if (lod) yield; }
+    for (const q of c.crops) { drawCrop(ctx, S, q); if (lod) yield; } if (c.plots.length || c.crops.length) b.settle(H0, v0, i0);
     for (const k of c.cars) { const at = mark(); b.push(k.u, -0.45, k.v, k.rot); drawCar(b, k.kind, k.col, lod); b.pop(); if (lod) { yield; const to = (x, z) => [k.u + z, k.v + x]; contact.box(to, -2.9, 2.9, -7.4, 7.4, 1.6, 0.62, -0.36); contact.fill(to, -2.9, 2.9, -7.4, 7.4, 0.62, -0.36); part(k, at); } }
     for (const p of c.poles) drawPole(b, p, p.v > 0 ? Math.PI / 2 : -Math.PI / 2, lod);
-    if (lod) for (const s of c.signs) { const at = mark(); drawSign(b, s, s.u, 0, s.v); part(s, at); }
+    if (lod) for (const s of c.signs) { const at = mark(); drawSign(b, s, s.u, high(s.u, s.v), s.v); part(s, at); }
     for (const t of c.trees) {
       if (lod) contact.disc(t.x, t.z, 0.6, 5.5 * t.s, 0.4); if (lod === 2) continue;
-      L.at(t.x, 0, t.z, t.s, t.rot, C(t.tint), t.sy); growTree(L, t.kind, stream(S.seed, `shape/${t.kind}`), lod, S.seasonName === 'winter'); if (lod) yield;
+      L.at(t.x, t.y || 0, t.z, t.s, t.rot, C(t.tint), t.sy); growTree(L, t.kind, stream(S.seed, `shape/${t.kind}`), lod, S.seasonName === 'winter'); if (lod) yield;
     }
     if (!lod) { c.made[0] = g; return; }
     if (lod === 1) for (const t of c.bushes) if (t.kind !== 'flower') { L.at(t.x, t.y || 0, t.z, t.s, t.rot, C(t.tint)); growBush(L, t.kind, stream(3, `bush/${t.kind}`), 1); }
@@ -177,7 +181,7 @@ export class World {
     if (lod) yield; if (b.tris) g.paint = put(b.mesh(M.paint)); if (lod) yield;
     if (L.tris) { g.leaves = put(new THREE.Mesh(L.geometry(true), M.leaf)); g.leaves.customDepthMaterial = M.leafDepth; if (lod) yield; }
     if (net.tris) g.net = put(net.mesh(M.net), 2);
-    if (contact.p.length) { g.contact = put(contact.mesh(M.contact), 1); g.contact.receiveShadow = false; }
+    if (contact.p.length) { g.contact = put(contact.mesh(M.contact, H0), 1); g.contact.receiveShadow = false; }
     g.cut = cut; { const here = new Set([...c.lots.flatMap((l) => l.items), ...c.cars, ...c.signs]); for (const it of [...cut.keys()]) if (!here.has(it)) this.cut(g, it); }      // knocked loose while this was still being built
     const old = c.made[lod]; if (old && c.stale) { c.stale = false; for (const k of PARTS) { if (g[k]) { g[k].visible = c.shown === lod; if (old[k]) g[k].castShadow = old[k].castShadow; } if (old[k]) { old[k].removeFromParent(); old[k].geometry.dispose(); } } g.used = old.used; this.again = true; }
     c.made[lod] = g;
@@ -189,7 +193,7 @@ export class World {
     if (o.lot) { b.push(0, 0, 0, o.lot.rot); drawItem({ b, net: new Builder(), L: new Leaves(), lod: 2, bush() {} }, { ...it, x: 0, z: 0 }); b.pop(); } else if (o.tag === 'sign') drawSign(b, it, 0, 0, 0); else { b.push(0, 0, 0, it.rot); drawCar(b, it.kind, it.col, 2); b.pop(); }
     const m = b.mesh(this.M.paint); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = true; m.frustumCulled = false; out.add(m); this.disposables.push(m.geometry);
     if (it.words && it.words[1] > it.words[0]) {                               // the writing comes along
-      const [a, e] = it.words, g = this.words.geometry, n = new THREE.BufferGeometry(), ix = []; for (const k of ['position', 'normal', 'uv']) { const s = g.attributes[k], w = s.itemSize; n.setAttribute(k, new THREE.Float32BufferAttribute(s.array.slice(a * 4 * w, e * 4 * w), w)); } n.translate(-it.u, 0, -it.v); for (let i = 0; i < e - a; i++) ix.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3); n.setIndex(ix);
+      const [a, e] = it.words, g = this.words.geometry, n = new THREE.BufferGeometry(), ix = []; for (const k of ['position', 'normal', 'uv']) { const s = g.attributes[k], w = s.itemSize; n.setAttribute(k, new THREE.Float32BufferAttribute(s.array.slice(a * 4 * w, e * 4 * w), w)); } n.translate(-it.u, -(it.y || 0), -it.v); for (let i = 0; i < e - a; i++) ix.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3); n.setIndex(ix);
       const p = g.attributes.position; p.array.fill(0, a * 12, e * 12); p.needsUpdate = true; const t = new THREE.Mesh(n, this.words.material); t.frustumCulled = false; out.add(t); this.disposables.push(n);
     }
     if (c) {
@@ -251,7 +255,7 @@ export class World {
     // The four corners between the far blocks.
     const corners = [[I.u0 - 16, T.u0 - 15, 245], [I.u1 + 389, u1, 15]].flatMap(([a, c, g]) => [[v0, I.v0 - g], [I.v1 + g, v1]].map(([d, e]) => [a, c, d, e]));      // north and south of the farms, past what closes those sides, it is all country too
     for (const [a, c, d, e] of corners) { const n = Math.max(6, Math.round((c - a) / 90)), nk = 6, g = []; for (let i = 0; i <= n; i++) { g.push([]); for (let k = 0; k <= nk; k++) { const x = a + (c - a) * i / n, z = d + (e - d) * k / nk + land.bend(x); g[i].push(b.vert([x, land.height(x, z) - 0.06, z], normal(x, z), color(x, z), 0, 0, SKIN.field)); } } for (let i = 0; i < n; i++) for (let k = 0; k < nk; k++) b.i.push(g[i][k], g[i][k + 1], g[i + 1][k + 1], g[i][k], g[i + 1][k + 1], g[i + 1][k]); }
-    const gm = b.mesh(M.paint); gm.frustumCulled = false; add(gm, false, false);
+    const gm = b.mesh(M.paint); gm.frustumCulled = false; add(gm, false, false); if (land.mountain) { const m = drawMountain(land.mountain); add(m, false, false); this.own.push(m.material, m.userData.front.material); this.peak = m; }
     // Bush lots and tree lines. Thick along the edge of town, then wherever the land is wooded.
     const R = stream(S.seed, 'forest'), fir = [], leafy = [];
     const plant = (x, z, far) => { const f = R.chance(0.28), s = R.range(0.8, 1.35) * (1 + smooth(1400, 4600, far) * 1.3); (f ? fir : leafy).push({ x, z, s, rot: R.range(0, 6.28), tint: R.pick(f ? S.season.conifer : S.season.leaf) }); };
@@ -276,22 +280,22 @@ export class World {
     const N = 7000, R = stream(5, 'tufts'), L = new Leaves(); growTuft(L, R); const geo = new THREE.InstancedBufferGeometry(), src = L.geometry();
     for (const k in src.attributes) geo.setAttribute(k, src.attributes[k]); geo.setIndex(src.index); geo.instanceCount = N;
     const off = new Float32Array(N * 4); for (let i = 0; i < N; i++) off.set([R.next(), R.next(), R.next(), R.next()], i * 4); geo.setAttribute('aOff', new THREE.InstancedBufferAttribute(off, 4));
-    this.map = new GrassMap(S); this.uCam = { value: new THREE.Vector3() };
+    this.map = new GrassMap(S); this.uCam = { value: new THREE.Vector3() }; this.hill = { a: { value: new THREE.Vector3() }, b: { value: new THREE.Vector3() } };
     const m = new THREE.MeshLambertMaterial({ map: M.map, alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }), far = 42;
     dress(m, {
-      out: true, vertPars: `attribute vec4 aOff; attribute float aSway; uniform sampler2D uMask; uniform vec3 uCam, uMaskAt; uniform vec4 uField; uniform float uTime; varying vec3 vTint; varying float vH;`,
+      out: true, vertPars: `${HILL_FN} attribute vec4 aOff; attribute float aSway; uniform sampler2D uMask; uniform vec3 uCam, uMaskAt; uniform vec4 uField; uniform float uTime; varying vec3 vTint; varying float vH;`,
       vertNormal: 'objectNormal = vec3(0.,1.,0.);',
       vert: /* glsl */`
         { vec2 c = aOff.xy*${(far * 2).toFixed(1)}; vec2 w = uCam.xz + mod(c - uCam.xz, ${(far * 2).toFixed(1)}) - ${far.toFixed(1)};
           vec4 q = texture2D(uMask, (w - uMaskAt.xy)/uMaskAt.z); vTint = q.rgb;
           float d = length(w-uCam.xz); float s = step(.17, q.g) * (1.-smoothstep(${(far * 0.3).toFixed(1)}, ${far.toFixed(1)}, d)) * (.34+.42*aOff.z) * (w.x > uField.x && w.y > uField.y && w.x < uField.z && w.y < uField.w ? 1.75 : 1.); if (w.x > uField.x && w.y > uField.y && w.x < uField.z && w.y < uField.w) vTint *= vec3(.66, .7, .56);      // pasture stands taller than a lawn, and that much pale leaf wants toning down
           float a = aOff.w*6.283; mat2 r = mat2(cos(a),-sin(a),sin(a),cos(a)); vec3 p = transformed; p.xz = r*p.xz; vH = clamp(p.y,0.,1.);
-          p.x += sin(uTime*1.7+w.x*.11+w.y*.07)*.13*vH; p *= vec3(s*1.1, s, s*1.1); transformed = p + vec3(w.x, 0., w.y); }`,
+          p.x += sin(uTime*1.7+w.x*.11+w.y*.07)*.13*vH; p *= vec3(s*1.1, s, s*1.1); transformed = p + vec3(w.x, hillAt(w - uCam.xz), w.y); }`,
       pars: `varying vec3 vTint; varying float vH; ${LAWN_FN}`,
       color: 'diffuseColor.rgb = lawnColor((vRay+cameraPosition).xz, vTint, length(vRay)) * mix(.86, 1.2, vH) * (.8+.3*diffuseColor.g);',
       normal: 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;',
     });
-    const old = m.onBeforeCompile; m.onBeforeCompile = (sh) => { old(sh); sh.uniforms.uMask = this.map.tex; sh.uniforms.uMaskAt = this.map.at; sh.uniforms.uField = { value: S.field ? new THREE.Vector4(...[S.field.lot].flatMap((l) => [l.u - l.w / 2, Math.min(l.v, l.v + l.side * l.depth), l.u + l.w / 2, Math.max(l.v, l.v + l.side * l.depth)])) : new THREE.Vector4(1, 1, 0, 0) }; sh.uniforms.uCam = this.uCam; };
+    const old = m.onBeforeCompile; m.onBeforeCompile = (sh) => { old(sh); sh.uniforms.uMask = this.map.tex; sh.uniforms.uMaskAt = this.map.at; sh.uniforms.uField = { value: S.field ? new THREE.Vector4(...[S.field.lot].flatMap((l) => [l.u - l.w / 2, Math.min(l.v, l.v + l.side * l.depth), l.u + l.w / 2, Math.max(l.v, l.v + l.side * l.depth)])) : new THREE.Vector4(1, 1, 0, 0) }; sh.uniforms.uCam = this.uCam; sh.uniforms.uHillA = this.hill.a; sh.uniforms.uHillB = this.hill.b; };
     const mesh = new THREE.Mesh(geo, m); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; this.tufts = add(mesh, false); this.own.push(m, this.map.tex.value); this.tuftCount = N;
   }
 
@@ -309,8 +313,8 @@ export class World {
 
   quality(high) { this.reach = high ? REACH.high : REACH.low; this.tufts.geometry.instanceCount = high ? this.tuftCount : 0; this.tufts.visible = high; for (const f of this.forest) f.count = Math.floor(f.userData.full * (high ? 1 : 0.5)); }
   update(cam) {
-    const p = cam.position; this.uCam.value.copy(p); this.look(p.x, p.z, 2);
-    this.tufts.visible = p.y < 26 && U.uSnow.value < 0.3 && this.tufts.geometry.instanceCount > 0; if (this.tufts.visible) this.map.follow(p.x, p.z);
+    const p = cam.position; this.uCam.value.copy(p); hillAt(this.S.land.hills, p.x, p.z, this.hill); this.look(p.x, p.z, 2); if (this.peak) this.peak.userData.front.visible = U.uGrey.value > 0.01;
+    this.tufts.visible = p.y - this.hill.a.value.x < 26 && U.uSnow.value < 0.3 && this.tufts.geometry.instanceCount > 0; if (this.tufts.visible) this.map.follow(p.x, p.z);
   }
   dispose() { this.over = true; this.root.removeFromParent(); for (const c of this.cells) for (const l of [0, 1, 2]) this.unmake(c, l); for (const k in this.plants) { this.plants[k].drop(); this.plants[k].geo.dispose(); } for (const g of this.disposables) g.dispose(); for (const m of this.own) m.dispose(); this.root.traverse((o) => { if (o.isInstancedMesh) o.dispose(); }); }
 }

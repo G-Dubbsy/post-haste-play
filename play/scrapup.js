@@ -22,7 +22,9 @@ export function makeScrapUp({ yard, me, load, duo = null, objOf = () => null }) 
   const O = yard().fence.old, st = me.state; if (!O) return null; const who = () => O.who ?? 0; let was = 0, t = 0, t0 = 0, from = [0, 0], away = 0, money = 0, best = 0, secs = 0, logged = false;
   const held = () => O.scrap.filter((p) => p.st === 'held' && p.by === who()), nameOf = (L) => NAME[L[0].k][L.length === 1 ? 0 : 1];
   /** Somebody with free hands close by has the other end of a heavy one. As many as there are. */
-  const mates = () => (duo?.pal?.on && duo.body ? [{ s: duo.body.state, w: duo.pal.w }] : []), helped = () => mates().some((m) => !m.w && hypot(m.s.x - st.x, m.s.z - st.z) < 5.5);
+  /** Held by somebody who is not here any more. */
+  const lone = (p) => p.st === 'held' && p.by !== who() && !mates().some((m) => m.n === p.by);
+  const mates = () => (duo?.mates || []).map((m) => ({ n: m.n, s: m.state, w: m.pal.w })), helped = () => mates().some((m) => !m.w && hypot(m.s.x - st.x, m.s.z - st.z) < 5.5);
   const other = () => !!load()?.arm || (!!st.carry && !held().length) || st.tool === 'mixbarrow';
   /** Can he take this one too? true, 'full' or 'other'. */
   function room(p) { const H = held(); if (!H.length) return other() ? 'other' : true; if (sort(H[0]) !== sort(p)) return 'other'; return H.reduce((a, q) => a + weight(q), 0) + weight(p) <= (DIAL.cap[p.k] || 1) || 'full'; }
@@ -51,7 +53,7 @@ export function makeScrapUp({ yard, me, load, duo = null, objOf = () => null }) 
     },
     step(input) {
       t += 1 / 60; const B = yard().build, H = held(); if (B.putDown && !B.putDown.scrap) { const a = B.armful, p = B.putDown; B.armful = () => a?.() || held().length > 0; B.putDown = Object.assign((q) => { S.drop(); p(q); }, { scrap: true }); }      // he starts on the fence: it goes down beside him
-      if (!duo?.guest && O.scrap.some((p) => p.st === 'held' && p.by !== who()) && !mates().length) { if ((away += 1 / 60) > 10) for (const p of O.scrap) if (p.st === 'held' && p.by !== who()) Object.assign(p, { st: 'lie', by: -1 }); } else away = 0;      // whoever had it is gone for good: it lies where it lay
+      if (!duo?.guest && O.scrap.some(lone)) { if ((away += 1 / 60) > 10) for (const p of O.scrap) if (lone(p)) Object.assign(p, { st: 'lie', by: -1 }); } else away = 0;      // whoever had it is gone for good: it lies where it lay
       if (!logged && best > 0 && O.posts.every((p) => p.state === 'out') && !lying(O).length) { logged = true; const g = max(0, min(1, money / best)); B.log.push({ kind: 'scrap', side: 0, secs, money, q: g }); emit('passDone', { x: st.x, y: 3, z: st.z, kind: 'scrap', q: g }); }
       if (!H.length) { if (was) empty(); return; } secs += 1 / 60; if (O.down?.(who()) || me.on || (st.carry && st.carry !== 'none')) return S.drop(true); hold();
       if (input.use.pressed && E.on && E.key === 'none') { input.use.pressed = false; S.drop(); }

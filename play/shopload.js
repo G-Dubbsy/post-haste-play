@@ -55,7 +55,7 @@ export function makeShopLoad({ X, co, shop, homes, curb, inShopBox, site, room, 
     } return items;
   }
   /** What the Project still wants and nobody has: not on the truck, in a box, in anybody's arms or lying anywhere. */
-  function missing(L) { const n = {}, pal = L.pal?.()?.k; for (const k of KINDS) { const want = L.spots.reduce((a, sp) => a + max(0, (sp.want[k] || 0) - (sp.used[k] || 0) - (sp.have[k] || 0)), 0); n[k] = max(0, want - (L.onTruck[k] || 0) - L.loose.reduce((a, q) => a + (q.k === k ? q.n : 0), 0) - (L.arm?.k === k ? L.arm.n : 0) - (pal === k ? ARM[k][0] : 0)); } return n; }
+  function missing(L) { const n = {}; for (const k of KINDS) { const pal = L.pal?.(k)?.k; const want = L.spots.reduce((a, sp) => a + max(0, (sp.want[k] || 0) - (sp.used[k] || 0) - (sp.have[k] || 0)), 0); n[k] = max(0, want - (L.onTruck[k] || 0) - L.loose.reduce((a, q) => a + (q.k === k ? q.n : 0), 0) - (L.arm?.k === k ? L.arm.n : 0) - (pal === k ? ARM[k][0] : 0)); } return n; }
   function putOut(n, T = []) {
     const L = haul.load, was = new Map(lying().map((q) => [q.k, q])), items = [...KINDS.filter((k) => n[k] > 0 && !was.has(k)).map((k) => ({ k, n: n[k], size: X.fence.spec.temp && (k === 'panel' || k === 'gate') ? FLAT : SIZE[k] })), ...(T.length ? [{ T, size: [T.length * 2, 2.5] }] : [])];
     for (const k of KINDS) if (n[k] > 0 && was.has(k)) L.more(was.get(k), n[k]);

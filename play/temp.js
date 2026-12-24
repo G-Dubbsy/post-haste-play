@@ -35,9 +35,9 @@ export function makeTemp({ fence: f, yard, haul, trailer, mh, level, me, duo = n
   const ceilDiv = (a, b) => Math.ceil(a / b);
   // ── the wind ──
   const W = makeWind(f, 0, seed); let told = 0, lastLevel = -1, toldFall = 0;
-  const pal = () => (duo ? duo.body?.state || null : null);
+  const mates = () => (duo ? duo.mates.map((m) => m.state) : []);
   /** Somebody holding it up stops it going over: the other player standing at that joint, hands free. */
-  const held = (p) => { const q = pal(); return !!q && !q.carry && hypot(q.x - p.x, q.z - p.z) < 2.6; };
+  const held = (p) => { return mates().some((q) => !q.carry && hypot(q.x - p.x, q.z - p.z) < 2.6); };
   /** Who stands where a panel lands gets flattened: anyone in the strip it sweeps, except whoever is working (the game keeps him on his feet). */
   function land(b) {
     const s = W.lies(b), M = mh(), list = M?.M?.folk?.list || [];

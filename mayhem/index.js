@@ -8,7 +8,7 @@
 //   drawn frame:  const g = mh.warp(dt);                 the same dt, shorter during a slow-motion blink
 //                 const L = mh.lens(dt, view.yaw, aspect)   backs the camera off for a long pipe, turns it to see them land
 //                 const kick = mh.draw(g, alpha)         draws all of them; kick 0..1 is how hard to shake the camera
-//   two players: mh.pal(puppet) adds the other one (duo/puppet.js). remote: a stand-in world fed by the host (duo/mirror.js); then
+//   two players: mh.pal(puppet, id) adds another one (duo/puppet.js): pal, pal2, pal3. remote: a stand-in world fed by the host (duo/mirror.js); then
 //                 nothing is worked out here, only your own hands and what it all looks like.
 //   mh.count      plain numbers for the awards           mh.snapshot()   what a second player needs (see NEXT-mayhem.md)
 // level 0..1: at 0 nobody falls and the physics file is never fetched; step and draw just run the player and crew.
@@ -58,7 +58,7 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
   // ── Who's in it ──
   function wireYou(me, id = 'you') { you = F.add({ id, person: me.person, state: me.state, kind: 'you', jump: me.jump }); you.me = me; for (const q of mach.list) if (me.machines.includes(q.m)) q.owner = you; V?.person(you); return you; }
   /** The other player. q: { state, person, step(), draw(dt, a), jump(x, z, h), pipe() } */
-  function wirePal(q, id = 'pal') { const p = F.add({ id, person: q.person, state: q.state, kind: 'you', step: q.step, draw: q.draw, jump: q.jump }); p.puppet = q; for (const k of mach.list) k.pal = p; M.two = true; V?.person(p); return p; }
+  function wirePal(q, id = 'pal') { const p = F.add({ id, person: q.person, state: q.state, kind: 'you', step: q.step, draw: q.draw, jump: q.jump }); p.puppet = q; for (const k of mach.list) (k.pals ||= []).push(p); M.two = true; V?.person(p); return p; }
   function wireCrew(c, id = 'crew' + ++idn) { const p = F.add({ id, person: c.person, state: c.state, kind: 'crew', step: (w) => c.step(H, w), draw: c.draw }); V?.person(p); return p; }
   function add(kind, o = {}) {
     if (kind === 'roll') return rolls.place(o.x, o.z, o.heading || 0, o.left, o.up ?? true);
@@ -173,14 +173,14 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
     if (p.mode !== 'free' || F.driving(p)) return; const s = p.st, t = what === 'pick' || what === 'haul' || what === 'barrow' || what === 'gone' ? W.things.get(v) : null, close = t && hypot(t.cur[0] - s.x, t.cur[2] - s.z) < (t.K.long || 2) / 2 + 9;
     if (what === 'gone') { if (close && !t.data.loose) W.remove(t); } else if (what === 'pick' && close && !s.carry && !t.data.loose) pickUp(p, t); else if (what === 'haul' && close && t.data.loose) { F.go(p, 'haul', 0.9); p.haul = t; t.held = true; M.count.add('stops'); }
     else if (what === 'drop' && s.carry) { if (p.pipe) { p.pipe.om = v.om; p.pipe.th = v.th; } p.putAt = v.at || null; putDown(p, !!v.end); p.putAt = null; } else if (what === 'dizzy') { F.dropLoad(p); p.drift = v; F.go(p, 'dizzy', 1.4); }
-    else if (what === 'pullOut') { const id = v === 'pal' ? 'you' : v === 'you' ? 'pal' : v, q = F.list.find((x) => x.id === id); if (q && hypot(q.st.x - s.x, q.st.z - s.z) < 9) holesSys.pullOut(p, q); }
+    else if (what === 'pullOut') { const q = F.list.find((x) => x.id === v); if (q && hypot(q.st.x - s.x, q.st.z - s.z) < 9) holesSys.pullOut(p, q); }
     else if (what === 'barrow' && close && !s.carry && !p.barrow) barrows.grab(p, t);
     else if (what === 'steady') steady(p, 0.7);
     else if (what === 'barrowDrop' && p.barrow) { if (Array.isArray(v) && v.length === 5) p.holeCool = max(p.holeCool || 0, 1.6); barrows.release(p, Array.isArray(v) && v.every(Number.isFinite) && hypot(v[0] - s.x, v[1] - s.z) < 5 ? { x: v[0], z: v[1], h: v[2] } : null, 0, Array.isArray(v) && v.length === 5 && v.every(Number.isFinite) ? [v[3], v[4]] : null); }      // set down to start work: the hole he works at is not one to fall in, and that he works comes a moment later
     else if (what === 'pairDrop' && p.pair) carries.release(p);
     else if (what === 'pairJoin' && !s.carry && !p.pair) {
       if (v?.p) { const pr = carries.pairs.find((x) => x.id === v.p); if (pr) carries.attach(p, pr); }
-      else if (v?.s) { const id = v.s === 'pal' ? 'you' : v.s === 'you' ? 'pal' : v.s, q = F.list.find((x) => x.id === id); if (q && (q.st.carry === 'rail' || q.st.carry === 'mesh')) carries.startPair(q.st.carry === 'rail' ? 'pipe' : 'roll', q, p, { left: q.roll?.left ?? 50 }); }
+      else if (v?.s) { const q = F.list.find((x) => x.id === v.s); if (q && (q.st.carry === 'rail' || q.st.carry === 'mesh')) carries.startPair(q.st.carry === 'rail' ? 'pipe' : 'roll', q, p, { left: q.roll?.left ?? 50 }); }
     }
     else if (what === 'summon') carries.summonHelper(p);
     else if (what === 'trouble') troubles.interact(p, v);
@@ -410,10 +410,10 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
 
 /** Level 0: nobody falls, nothing is fetched. Same calls, so the page doesn't care. */
 function calm(machines) {
-  let me = null, other = null; const crew = [], no = () => null;
+  let me = null; const others = [], crew = [], no = () => null;
   return {
-    level: 0, leave: no, you(m) { me = m; return { id: 'you', st: m.state, mode: 'free' }; }, pal(q) { other = q; return { id: 'pal', st: q.state, mode: 'free', puppet: q }; }, crew(c) { crew.push(c); return { id: 'crew' + crew.length, st: c.state, mode: 'free' }; }, add: no, act: no, hose: no, unhose: no, pickable: no, knock: no, stumble: no, toss: no, setLevel: no, wall: no, busy: false, dispose: no, carry: no, setHoles: no, troubles: null, prompt: () => '', splats: [], pairs: [], warp: (dt) => dt, lens: () => ({ zoom: 1, x: 0, y: 0 }), ground: () => 0, slow: false,
-    step(dt, inp, yaw) { if (me) me.step(dt, inp, yaw); else for (const m of machines) m.update(dt, null); other?.step(); for (const c of crew) c.step(dt, { machines, me: me?.state }); },
-    draw(dt, a) { if (me) me.draw(dt, a); else for (const m of machines) m.draw(dt, a); other?.draw(dt, a); for (const c of crew) c.draw(dt, a); return 0; }, count: makeCount().data, snapshot: () => ({ t: 0, things: [], people: [] }), people: [], things: new Map(),
+    level: 0, leave: no, you(m) { me = m; return { id: 'you', st: m.state, mode: 'free' }; }, pal(q, id = 'pal') { others.push(q); return { id, st: q.state, mode: 'free', puppet: q }; }, crew(c) { crew.push(c); return { id: 'crew' + crew.length, st: c.state, mode: 'free' }; }, add: no, act: no, hose: no, unhose: no, pickable: no, knock: no, stumble: no, toss: no, setLevel: no, wall: no, busy: false, dispose: no, carry: no, setHoles: no, troubles: null, prompt: () => '', splats: [], pairs: [], warp: (dt) => dt, lens: () => ({ zoom: 1, x: 0, y: 0 }), ground: () => 0, slow: false,
+    step(dt, inp, yaw) { if (me) me.step(dt, inp, yaw); else for (const m of machines) m.update(dt, null); for (const q of others) q.step(); for (const c of crew) c.step(dt, { machines, me: me?.state }); },
+    draw(dt, a) { if (me) me.draw(dt, a); else for (const m of machines) m.draw(dt, a); for (const q of others) q.draw(dt, a); for (const c of crew) c.draw(dt, a); return 0; }, count: makeCount().data, snapshot: () => ({ t: 0, things: [], people: [] }), people: [], things: new Map(),
   };
 }

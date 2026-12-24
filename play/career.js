@@ -10,6 +10,7 @@ import { stream } from '../gen/rand.js';
 import { tidyTools } from './toolrules.js';
 import { billOf, MATERIAL } from './paid.js';
 import { FAME, WORD, ASK, RANKS, LONG, HARD } from './prices.js';
+import { wins, take, overnight } from './rival.js';
 import { tidySites, idleOn } from './site.js';
 import { tidyCrew } from './hire.js';
 import { tidyStars, rankAt, review } from './stars.js';
@@ -52,8 +53,8 @@ const fresh = () => ({ earned: 0, n: 0, hour: DAY.start, late: false, at: null, 
 const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
 /** Its name and its level. From before there were stars: five points for every Project, and the day that was begun keeps its board. known, lvl: as they were this morning, so the board stays the same all day. */
 const nameIn = (c) => { const n = (v) => Math.max(0, Math.min(FAME.full, v)), name = n(num(c.name, 5 * num(c.built))), old = c.name === undefined; return { name, top: Math.max(num(c.top) | 0, rankAt(name)), known: n(old ? name : num(c.known)), lvl: old && c.board ? ALL : Math.max(0, num(c.lvl) | 0) }; };
-/** The addresses somebody else has: { address: { d: the day, k: 'left' he never went back, 'bid' they were cheaper } }. In co.done they are '': no fence of his stands there. */
-const tidyTheirs = (v) => Object.fromEntries(Object.entries(v && typeof v === 'object' ? v : {}).filter(([at, q]) => /^[a-z]\d+$/.test(at) && q && typeof q === 'object').map(([at, q]) => [at, { d: num(q.d, 1), k: q.k === 'left' ? 'left' : 'bid' }]));
+/** The addresses somebody else has: { address: { d: the day, k: 'left' he never went back, 'bid' they were cheaper, 'late' he gave no price } } (play/rival.js). In co.done they are '': no fence of his stands there. */
+const tidyTheirs = (v) => Object.fromEntries(Object.entries(v && typeof v === 'object' ? v : {}).filter(([at, q]) => /^[a-z]\d+$/.test(at) && q && typeof q === 'object').map(([at, q]) => [at, { d: num(q.d, 1), k: q.k === 'left' || q.k === 'late' ? q.k : 'bid' }]));
 const tidyBids = (v) => Object.fromEntries(Object.entries(v && typeof v === 'object' ? v : {}).filter(([, q]) => ASK[q] || q === 'no'));
 const tidySent = (v) => Object.fromEntries(Object.entries(v && typeof v === 'object' ? v : {}).filter(([, q]) => q && (q.k === 'next' || q.k === 'back')).map(([at, q]) => [at, { k: q.k, t: String(q.t || ''), m: MOODS[q.m] ? q.m : '' }]));
 /** The saved company, or null. Anything odd in it is put right rather than thrown away. */
@@ -102,10 +103,10 @@ export function morning(co, newSeed) {
 export const askFor = (c, k) => Math.round(c.offer * ASK[k].x / 10) * 10;
 /** The prices agreed on today, on the calls: co.bids, address -> 'low' | 'fair' | 'high', or 'no' when they turned him down. */
 export function priceAll(co, calls) { for (const c of calls) c.pays = askFor(c, ASK[co.bids?.[c.at]] ? co.bids[c.at] : 'fair'); }
-/** He asks this for it. False: they said no, and that call is gone for today. The dice go by the town, the day and the address, so asking again after a reload is no use. The last call left never says no, so there is always work. */
+/** He asks this for it. False: they said no, and that call is gone for today, or the other company got it (it is in co.theirs then). The dice go by the town, the day and the address, so asking again after a reload is no use. The last call left never says no, so there is always work. */
 export function bid(co, calls, at, k) {
   const c = calls.find((q) => q.at === at); if (!c || !ASK[k]) return false; if (co.bids[at]) return co.bids[at] !== 'no';
-  const no = k === 'high' && leftToday(co, calls).length > 1 && stream(co.seed, `price/${co.day}/${at}`).next() < (MOODS[c.mood]?.no ?? 0.2); co.bids[at] = no ? 'no' : k; priceAll(co, calls); return !no;
+  const more = leftToday(co, calls).length > 1, lost = more && wins(co, at, k), no = lost || (k === 'high' && more && stream(co.seed, `price/${co.day}/${at}`).next() < (MOODS[c.mood]?.no ?? 0.2)); co.bids[at] = no ? 'no' : k; if (lost) take(co, at, 'bid'); priceAll(co, calls); return !no;
 }
 /** Calls on today's board still to do. */
 export const leftToday = (co, calls) => calls.filter((c) => co.done[c.at] === undefined && co.bids?.[c.at] !== 'no');
@@ -120,7 +121,7 @@ export const sundown = (co, calm) => !calm && co.today.hour >= DAY.end;
 /** "2:35 pm" */
 export function clockWords(h) { const H = Math.floor(h), m = Math.floor((h - H) * 60), p = H >= 12 ? 'pm' : 'am', h12 = ((H + 11) % 12) + 1; return `${h12}:${String(m).padStart(2, '0')} ${p}`; }
 /** The day is over: wages and the shop are paid, and what the card says. The next morning starts with a new board. */
-export function endDay(co) { closeDay(co); const card = { day: co.day, n: co.today.n, earned: co.today.earned, money: co.money, late: co.today.late, today: co.today }; co.day++; co.board = null; co.today = fresh(); return card; }
+export function endDay(co) { closeDay(co); overnight(co); const card = { day: co.day, n: co.today.n, earned: co.today.earned, money: co.money, late: co.today.late, today: co.today }; co.day++; co.board = null; co.today = fresh(); return card; }
 
 /** Where the truck parks at the curb in front of a lot: the same rule the street uses for the customer's (gen/street.js). */
 export function curbOf(lot) { const H = lot.house, { cw } = lineOf(lot), s = lot.side > 0 ? -1 : 1, dm = (H.drive.x0 + H.drive.x1) / 2, tx = lot.curb !== undefined ? lot.curb : dm > 0 ? -cw + 13 : cw - 13; return { x: lot.u + s * tx, z: lot.side * 10.9, heading: lot.side > 0 ? -Math.PI / 2 : Math.PI / 2 }; }

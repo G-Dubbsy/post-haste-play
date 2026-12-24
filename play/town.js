@@ -28,7 +28,8 @@ export function offers(S, seed, done = [], memory = null) {
   return S.sites.filter((l) => !done.includes(l.key)).map((l) => { const J = projectAt(S, seed, l, {}, memory); return J && { at: l.key, num: l.num, words: J.words, feet: J.feet }; }).filter(Boolean);
 }
 
-const short = (k, v) => (typeof v === 'function' || k === 'sd' ? undefined : typeof v === 'number' ? (Number.isInteger(v) ? v : Math.round(v * 1000) / 1000) : v);
+// phys: the stretch as the physics has it (play/main.js onWall). It points back at itself, so it can't be written down, and it is of no use later
+const short = (k, v) => (typeof v === 'function' || k === 'sd' || k === 'phys' ? undefined : typeof v === 'number' ? (Number.isInteger(v) ? v : Math.round(v * 1000) / 1000) : v);
 /** up: when it was finished: the day in Career, how many were built before it in Quick Build. */
 export const pack = (f, J = null, up = 0) => JSON.stringify({ up, dress: J ? { things: J.things, fences: J.fences } : null, spec: f.spec, posts: f.posts, bays: f.bays, runs: f.runs, sides: f.sides, braces: f.braces, closed: f.closed, house: f.house, points: f.points, gapSegs: f.gapSegs, strays: f.strays, hard: f.hard, done: true }, short);
 /** now: the same count today. The nights in between do to it what its grades deserve (fence/aged.js). Without it: as it was built. One from before that was kept: three nights. */

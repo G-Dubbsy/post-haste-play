@@ -10,7 +10,8 @@ const r3 = (v) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : v), pic
 // these arrive in steps and are eased into
 const EASE = new Set(['high', 'depth', 'lean', 'fill', 'drop', 'rolled', 'rollD', 'T', 'front', 'gap', 'wire', 'lift', 'swing', 'mesh', 'rail', 'deg', 'tremble', 'py0', 'py1', 'sag', 'ptilt', 'slide', 'tens', 'tip', 'up', 'off', 'tw']);      // firm lay tip fast fq, mesh up tied off over lift, braces: farm fence (fence/farm.js)
 
-export function makeFenceSync(f, { boss }) {
+/** like: another one of these for the same fence. The host has one for each friend: what one of them sends changes the fence, and the others hear of it as the host's own changes. */
+export function makeFenceSync(f, { boss, like = null }) {
   // the moment something rang or snapped is on each computer's own clock, so it goes over as "just now"
   const bells = []; const bell = (o, k) => bells.push({ o, k, was: o[k] });
   f.posts.forEach((p) => bell(p, 'jolt')); for (const r of f.runs) { if (r.mesh) bell(r.mesh, 'snapT'); if (r.leaf) bell(r.leaf, 'hit'); }
@@ -23,12 +24,13 @@ export function makeFenceSync(f, { boss }) {
     b: Object.fromEntries(f.bays.map((b) => [b.i, { ...pick(b, BAY), t: list(b.ties), h: list(b.railHits || []), ...(b.ws ? { ws: list(b.ws), wb: list(b.wb || []) } : {}) }])),
     r: Object.fromEntries(f.runs.map((r) => [r.id, { ...(r.rail ? { rail: { ...pick(r.rail, RAIL), d: list(r.rail.done || []), s: Object.fromEntries(r.rail.sticks.map((s, i) => [i, pick(s, STICK)])) } } : {}), ...(r.mesh ? { mesh: { ...pick(r.mesh, MESH), d: Object.fromEntries(r.mesh.drift.map((v, i) => [i, r3(v)])) } } : {}), ...(r.leaf ? { leaf: pick(r.leaf, LEAF) } : {}), ...pick(r, ['tieRev', 'tied', 'ringRev', 'ringed', 'snipped', 'hot', 'hotT', 'hotq', 'dn']), ...(r.again ? { again: { ...r.again } } : {}), ...(r.barb ? { bq: list(r.barb.q), bv: !!r.barb.rev, bf: !!r.barb.fin } : {}), ...(r.panel ? { pf: !!r.panel.fin, pa: !!r.panel.any } : {}), ...(r.wood ? { wd: [r.wood.st ? 1 : 0, r.wood.bd ? 1 : 0] } : {}), tq: list(r.tieQ || []), rq: list(r.ringQ || []) }])),
   });
-  let known = tree(); const bare = clone(known), eases = new Map(), mine = new Map(); let clock = 0;
+  let known = tree(); const bare = like?.bare || clone(known), eases = like?.eases || new Map(), mine = new Map(); let clock = 0;
   const stamp = (d, at) => { for (const k in d) { const v = d[k], p = `${at}/${k}`; if (v !== null && typeof v === 'object' && !Array.isArray(v)) stamp(v, p); else mine.set(p, clock); } };
   const rings = () => { const out = []; bells.forEach((q, i) => { const v = q.o[q.k]; if (v !== undefined && v !== q.was) { q.was = v; if (f.t - v < 1) out.push(i); } }); return out; };
   /** Put one value where it lives. Numbers that move are eased, so the picture does not step. */
   const set = (o, k, v) => { const key = eases.get(o); if (EASE.has(k) && typeof v === 'number' && typeof o[k] === 'number' && Math.abs(o[k] - v) > 1e-6) { (key || eases.set(o, new Map()).get(o)).set(k, v); return; } key?.delete(k); o[k] = v; };
   const S = {
+    bare, eases,
     /** What changed here since the last time. undefined: nothing. */
     take() { const held = []; for (const [o, m] of eases) for (const [k, v] of m) { held.push([o, k, o[k]]); o[k] = v; } const d = diff(known, tree()), b = rings(); for (const [o, k, v] of held) o[k] = v; if (d) stamp(d, ''); return d || b.length ? { d, b } : undefined; },
     /** Everything, for somebody who has just come in with a bare fence. */
@@ -41,7 +43,7 @@ export function makeFenceSync(f, { boss }) {
       if (back) for (const p of back) { const ks = p.split('/').slice(1); let o = known; for (const k of ks.slice(0, -1)) o = o?.[k]; if (o) delete o[ks.at(-1)]; }        // the host had just changed it too: send the host's again
       return !!back;
     },
-    step(dt) { clock += dt; const e = 1 - Math.exp(-dt * 24); for (const [o, m] of eases) { for (const [k, v] of m) { const g = v - o[k]; if (Math.abs(g) < 0.004) { o[k] = v; m.delete(k); } else o[k] += g * e; } if (!m.size) eases.delete(o); } },
+    step(dt) { clock += dt; if (like) return; const e = 1 - Math.exp(-dt * 24); for (const [o, m] of eases) { for (const [k, v] of m) { const g = v - o[k]; if (Math.abs(g) < 0.004) { o[k] = v; m.delete(k); } else o[k] += g * e; } if (!m.size) eases.delete(o); } },
     settle() { for (const [o, m] of eases) for (const [k, v] of m) o[k] = v; eases.clear(); }, tree,
     /** Are these two the same fence? Returns what differs. */
     compare(other) { S.settle(); return diff(clone(tree()), other); },

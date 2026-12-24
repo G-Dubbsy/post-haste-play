@@ -27,7 +27,7 @@ export function makeCrash({ S, world, town, life, sound, me, machines, seed, gue
   function makeRoom(room) {
     for (let n = street; n < all.length; n++) { const o = all[n]; if (props.has(n)) continue; const i = lights.indexOf(o), ok = room(o.x, o.z); if (ok && i < 0) { o.light = 1; lights.push(o); world.add(o); } else if (!ok && i >= 0) { lights.splice(i, 1); world.remove(o); } }
   }
-  const kind = (o) => o.what || o.tag, wild = () => (api.level <= 0 ? 0.5 : api.level < 0.8 ? 0.85 : 1.2), driver = (m) => (me.on === m ? 'you' : m.taken ? 'pal' : null);
+  let mates = () => []; const kind = (o) => o.what || o.tag, wild = () => (api.level <= 0 ? 0.5 : api.level < 0.8 ? 0.85 : 1.2), driver = (m) => (me.on === m ? 'you' : m.taken ? mates().find((q) => q.machine === m)?.local || 'pal' : null);
   const binBox = cars.bins.map((b, i) => world.add({ x: b.x, z: b.z, r: 1.2, top: 3.5, tag: 'yardthing', what: 'bin', light: 1, n: BIN + i, b }));
   const at = (fn, wait) => later.push([t + wait, fn]), height = (x, z) => world.y?.(x, z) || 0;
 
@@ -121,7 +121,7 @@ export function makeCrash({ S, world, town, life, sound, me, machines, seed, gue
 
   // ── People and cars ──
   function folk(dt, mh, duo) {
-    const list = mh.people.length ? mh.people : [{ id: 'you', st: me.state }, ...(duo?.body && duo.body.state.mode === 'walk' ? [{ id: 'pal', st: duo.body.state }] : [])];
+    const list = mh.people.length ? mh.people : [{ id: 'you', st: me.state }, ...mates().filter((q) => q.state.mode === 'walk').map((q) => ({ id: q.local, st: q.state }))];
     for (const p of list) {
       const s = p.st; let q = people.get(p.id); if (!q) people.set(p.id, q = { x: s.x, z: s.z, vx: 0, vz: 0 }); const vx = (s.x - q.x) / dt, vz = (s.z - q.z) / dt, px = q.vx, pz = q.vz, quick = hypot(px, pz); q.x = s.x; q.z = s.z; q.vx = vx; q.vz = vz; if ((s.mode && s.mode !== 'walk') || s.busy || hypot(vx, vz) > 60 || quick > 60) { q.vx = q.vz = 0; continue; }
       const F = mh.folk, down = F && F.DOWN.has(p.mode), able = F && !p.working && F.canFall(p);
@@ -137,6 +137,7 @@ export function makeCrash({ S, world, town, life, sound, me, machines, seed, gue
 
   const towed = trailer && { kind: 'trailer', solid: trailer.solid, whereNow: () => ({ x: trailer.solid.x, z: trailer.solid.z, heading: trailer.state.heading, speed: trailer.state.speed || 0 }) };
   function step(dt, mh, duo, press = false) {
+    if (duo) mates = () => duo.mates;
     t += dt; for (let i = later.length - 1; i >= 0; i--) if (later[i][0] <= t) later.splice(i, 1)[0][1]();
     for (const m of machines) if (guest ? me.on === m : true) sweep(m, !!m.taken); if (trailer && (guest ? me.on?.kind === 'truck' : true)) { const q = machines.find((m) => m.kind === 'truck'); sweep(towed, !!q.taken, driver(q)); } boxes(); foot(dt, press);
     if (!guest) { bins(dt); for (const b of [...rolling]) { if (b.gone || b.mode === 'away') { rolling.delete(b); b.kv = null; } else slide(b, dt); } folk(dt, mh, duo); }

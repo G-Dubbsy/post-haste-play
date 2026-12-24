@@ -285,8 +285,8 @@ export function createFarmView({ root: over, fence: f, steel, zinc, std = (o) =>
 
   function update(player, others, mine) {
     drawn = true;
-    const all = [mine, others?.pass].filter(Boolean); drawPosts(); drawBraces(); drawPage(); drawWork(all); drawFast(); drawHot(all);
-    pins.count = 0; for (const G of gates) drawGate(G, others?.pass?.run === G.run ? others.player : player); pins.instanceMatrix.needsUpdate = true; void steel;
+    const all = [mine, ...(others?.all || []).map((o) => o.pass)].filter(Boolean); drawPosts(); drawBraces(); drawPage(); drawWork(all); drawFast(); drawHot(all);
+    pins.count = 0; for (const G of gates) drawGate(G, others?.all?.find((o) => o.pass.run === G.run)?.player || player); pins.instanceMatrix.needsUpdate = true; void steel;
   }
   return { update, dispose() { offKit(); map.dispose(); rollT.dispose(); } };
 }

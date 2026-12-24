@@ -11,9 +11,9 @@ export const BRING = { pace: 7.5, near: 14, pick: 1.1, reach: 4.6, bored: 6 };  
 const { hypot, sin, cos } = Math, ARM = 5;
 
 export function makeBring(X, { say, ask }) {
-  const st = X.me.state, boss = !X.duo?.guest, mine = boss ? 'h' : 'g'; let job = null, line = [], kit0 = null, help0 = null, heard = [];
+  const st = X.me.state, boss = !X.duo?.guest, mine = X.duo?.id || 'h'; let job = null, line = [], kit0 = null, help0 = null, heard = [];
   const kit = () => X.kit, man = () => X.help?.tidy, rec = () => X.mh?.people?.find((p) => p.id === `crew${X.help.crew.indexOf(man()) + 1}`), up = () => { const p = rec(); return !p || p.mode === 'free'; };
-  const stateOf = (who) => (who === mine ? st : (X.duo?.mates || [])[0]?.state) || st, L = () => (boss ? [...(job ? [[job.id, job.who]] : []), ...line] : heard), on = (id) => L().some((q) => q[0] === id);
+  const stateOf = (who) => (who === mine ? st : X.duo?.stateOf(who)) || st, L = () => (boss ? [...(job ? [[job.id, job.who]] : []), ...line] : heard), on = (id) => L().some((q) => q[0] === id);
   /** Is there something to call for? kit.need lies somewhere, further than a few steps, and nobody is on it yet. */
   const offer = () => { const K = kit(), id = K?.need, t = id && K.list.get(id); return !!t && t.s === 'd' && !on(id) && !X.me.on && !X.haul.drive.on && !X.build.done && !!man() && !/^(rail|mesh|gate)$/.test(st.carry || '') && hypot(t.x - st.x, t.z - st.z) > BRING.near ? id : null; };
   const go = (x, z, carry) => { const p = man().state, W = X.haul.load?.way?.(p.x, p.z, x, z) || [[x, z]]; job.to = [x, z]; job.end = W.at(-1); job.at = [p.x, p.z]; job.still = 0; man().give([...W.map((q) => ({ go: q, carry, pace: BRING.pace })), { do: 'idle', secs: 99, carry, face: [x, z] }]); };

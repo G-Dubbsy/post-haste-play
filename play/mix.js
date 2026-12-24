@@ -31,7 +31,7 @@ export function makeMix({ fence, me = null, load = () => null, truck = null, tra
     at(x, z, more = 0, id = null) { if (plenty()) return LOTS; let n = X.wet(id); for (const q of all(x, z)) if (q.d <= BAGS + more) n += q.n; return n; },
     /** What the concrete truck put in it: posts it is good for. */
     wet: (id) => (id === null ? 0 : ready()?.load(id) || 0),
-    any() { const L = load(); return plenty() || !!ready()?.here || all(0, 0).length > 0 || (plain() && !!L && (L.arm?.k === 'concrete' || L.trip?.k === 'concrete' || L.pal?.()?.k === 'concrete')); },
+    any() { const L = load(); return plenty() || !!ready()?.here || all(0, 0).length > 0 || (plain() && !!L && (L.arm?.k === 'concrete' || L.trip?.k === 'concrete' || L.pal?.('concrete')?.k === 'concrete')); },
     due: () => plain() && fence().posts.some((p) => !p.driven && !p.plate && p.state !== 'set'),
     /** Bags in his own arms, standing near there: they go down on the grass when he starts, and from then on they count. */
     arms(x, z) { const a = load()?.arm; return a?.k === 'concrete' && me && hypot(me.state.x - x, me.state.z - z) <= BAGS ? a.n : 0; },

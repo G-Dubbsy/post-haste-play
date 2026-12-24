@@ -20,7 +20,7 @@ export function makeBody({ person, x = 0, z = 0, heading = 0, y = null }) {
   const st = { x, z, heading, speed: 0, mode: 'walk', pose: 'idle', carry: null, busy: false, vx: 0, vz: 0, path: null, facing: 0, up: 0, back: 0 }, prev = { x, z, heading, up: 0, back: 0 }; let box = 0, lift = y ? y(x, z) : 0, seat = null, wasIn = false, late = 0, rode = null, forks = null, lx = 0, lz = 0;
   person.obj.rotation.order = 'YXZ';
   const B = {
-    state: st, person, prev, machine: null, /** The truck, while he rides along in it. */ riding: null, get boards() { return rode === B.riding ? !!person.going?.seat : person.obj.visible; },
+    state: st, person, prev, machine: null, /** The truck, while he rides along in it. */ riding: null, /** Which seat there (play/haul.js). */ place: 1, get boards() { return rode === B.riding ? !!person.going?.seat : person.obj.visible; },
     keep() { prev.x = st.x; prev.z = st.z; prev.heading = st.heading; prev.up = st.up; prev.back = st.back; },
     jump(nx, nz, h = st.heading) { person.going = null; st.x = prev.x = nx; st.z = prev.z = nz; st.heading = prev.heading = h; st.speed = 0; person.jump(nx, nz, h); },
     /** In a seat, on the way to it, or on foot. */
@@ -28,7 +28,7 @@ export function makeBody({ person, x = 0, z = 0, heading = 0, y = null }) {
       const O = person.obj, P = O.position, m = B.machine, sits = () => ({ pose: m.pose, carry: 'none', steer: m.kind === 'truck' ? Math.max(-1, min(1, m.state.steer * 2.6)) : m.state.steer, gas: m.state.gas || 0, shake: 0 });
       const far = (o, x, z) => hypot(o.state.x - x, o.state.z - z), here = () => ({ x: P.x, y: P.y, z: P.z, h: O.rotation.y });
       if (m && m !== seat) { person.going = person.obj.visible && far(m, P.x, P.z) < 16 ? boarding(m, here(), 1, y) : null; seat = m; late = 0; }
-      if (B.riding && !rode) { rode = B.riding; person.going = person.obj.visible && far(rode, P.x, P.z) < 16 ? boarding(rode, here(), 1, y, { seat: passengerOf(rode), pose: 'drive' }) : null; }
+      if (B.riding && !rode) { rode = B.riding; person.going = person.obj.visible && far(rode, P.x, P.z) < 16 ? boarding(rode, here(), 1, y, { seat: passengerOf(rode, B.place), pose: 'drive' }) : null; }
       if (m) {
         if (person.going && go(person, dt, { x: P.x, z: P.z, h: O.rotation.y, act: sits() })) { wasIn = true; return; }
         m.obj.updateMatrixWorld(true); m.seat.getWorldPosition(P); O.quaternion.copy(m.seat.getWorldQuaternion(B.q ||= O.quaternion.clone())); person.update(dt, sits()); wasIn = true; return;
@@ -36,7 +36,7 @@ export function makeBody({ person, x = 0, z = 0, heading = 0, y = null }) {
       const px = lerp(prev.x, st.x, a), pz = lerp(prev.z, st.z, a), hh = prev.heading + wrap(st.heading - prev.heading) * a, g = y ? y(px, pz) : 0, want = stool(st.pose), act = { pose: st.pose || 'idle', carry: st.carry || st.prop, speed: st.speed, steer: B.steer || 0, gas: st.gas || 0 };
       if (!B.riding && (seat || rode)) {                                         // off it: his own computer has him on the grass at once, and the way there comes in over a few frames
         const o = seat || rode; late += dt; const d = far(o, px, pz), moved = hypot(px - lx, pz - lz); lx = px; lz = pz; if ((d < 3 || moved > 0.15) && late < 0.4) { if (seat) { o.obj.updateMatrixWorld(true); o.seat.getWorldPosition(P); O.quaternion.copy(o.seat.getWorldQuaternion(B.q ||= O.quaternion.clone())); person.over = g ? P.y - g : P.y; } person.update(dt, { pose: o.pose, carry: 'none' }); return; }
-        person.going = d < 14 ? boarding(o, { x: px, z: pz, h: hh }, -1, y, rode ? { seat: passengerOf(rode), pose: 'drive' } : {}) : null; if (!person.going) person.jump(st.x, st.z, st.heading); seat = rode = null; late = 0; wasIn = false;
+        person.going = d < 14 ? boarding(o, { x: px, z: pz, h: hh }, -1, y, rode ? { seat: passengerOf(rode, B.place), pose: 'drive' } : {}) : null; if (!person.going) person.jump(st.x, st.z, st.heading); seat = rode = null; late = 0; wasIn = false;
       }
       if ((st.mode === 'forks') !== !!forks) {                                    // onto the skid steer's forks, and off them
         const at = here(); if (st.mode === 'forks') { forks = [at.x, at.y, at.z]; person.going = stepOn(at, 1, () => [st.x, g + st.fly, st.z], y); } else { const f = forks; forks = null; person.going = stepOn({ x: px, z: pz, h: hh }, -1, () => f, y); }

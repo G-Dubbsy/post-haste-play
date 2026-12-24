@@ -31,7 +31,7 @@ export function makeTear({ scene, gl, fence, dress, env = null, seed = 1, me, tr
   function solid() { for (const r of O.runs) { if (r.gate) continue; const up = r.mesh.state !== 'none', w = walls.get(r); if (up && !w) { const sd = O.sides[r.side], m = r.s0 + r.len / 2, o = { x: sd.ax + sd.ux * m, z: sd.az + sd.uz * m, hx: r.len / 2, hz: 0.12, rot: -atan2(sd.uz, sd.ux), top: 5, tall: O.spec?.height || 5, tag: 'yardold' }; world.add(o); walls.set(r, o); } else if (!up && w) { world.remove(w); walls.delete(r); } } }
   // ── the trailer, for fence/passes/scrap.js ──
   O.bed = () => ({ at: (lx, lz) => { const w = trailer.spot(lx, lz); return [w.x, w.z]; }, h: trailer.state.heading, y: trailer.obj.position.y + trailer.deckY });
-  const mine = duo ? (duo.guest ? 1 : 0) : 0;
+  const mine = duo?.no || 0;
   O.down = (who) => { const y = you(); return who === mine && !!y && !!y.mode && y.mode !== 'free'; };
   // ── a post landing on somebody, a rail dropped on whoever is under it: the host (or one player) knocks them down ──
   const off = on('tearHit', (d) => {
@@ -45,7 +45,7 @@ export function makeTear({ scene, gl, fence, dress, env = null, seed = 1, me, tr
   function place(m, a, b, r) { C.subVectors(b, a); const L = C.length() || 1e-4; m.quaternion.setFromUnitVectors(UP, C.multiplyScalar(1 / L)); m.position.addVectors(a, b).multiplyScalar(0.5); m.scale.set(r, L, r); }
   function alone(p, a, b, r) { const o = bodyOf(p); place(o.m, a, b, r); if (o.l) { const x = new V3().subVectors(b, a).normalize(), br = p.br || 0.4; o.l.quaternion.setFromUnitVectors(UP, x); o.l.position.copy(a).addScaledVector(x, br * 1.2); o.l.scale.set(br, br * 1.35, br); } }
   /** Where the hands are of whoever holds it. */
-  const holder = (by) => (by === mine ? me.state : duo?.body?.state || null);
+  const holder = (by) => (by === mine ? me.state : duo?.mates.find((m) => m.n === by)?.state || null);
   function drawPiece(p) {
     const len = p.len, r = p.r || 0.08; let a, b;
     if (p.st === 'on') {

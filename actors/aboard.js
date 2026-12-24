@@ -11,7 +11,7 @@ const { sin, cos, abs, min, max, hypot, atan2, sign } = Math;
 const clamp = (v, a = 0, b = 1) => max(a, min(b, v)), lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => atan2(sin(a), cos(a)), smooth = (t) => { t = clamp(t); return t * t * (3 - 2 * t); };
 /** How long: feet a second over the ground, seconds for a step up, seconds to turn and sit, seconds up out of a hole. */
 export const PACE = { ground: 10, step: 0.3, tall: 0.07, sit: 0.4, hole: 0.65 };
-export const PASSENGER = [1.5, 2.45, -0.85], passengerOf = (m) => (m?.spec ? [-m.spec.seat[0], m.spec.seat[1], m.spec.seat[2]] : PASSENGER);
+export const PASSENGER = [1.5, 2.45, -0.85], /** place: 1 beside the driver, 2 and up in the back of the cab. */ passengerOf = (m, place = 1) => { const P = m?.spec ? [-m.spec.seat[0], m.spec.seat[1], m.spec.seat[2]] : PASSENGER; return place > 1 ? [place === 2 ? -P[0] : place === 3 ? P[0] : 0, P[1], P[2] + 2.4] : P; };
 
 /** Where the feet go, on the machine's own measures: [x, y, z, how low he ducks]. y null: on the ground. The last place, the seat, is not in it. */
 const WAY = {

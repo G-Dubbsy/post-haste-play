@@ -10,6 +10,7 @@
 //   is in the ground the tracks and the house hold still.
 // whip(): where the auger is and how fast it is going sideways, for knocking people over with it. null while it is in the ground.
 // The outside is the auger's (kind, state, bit, aim, fine, nudge, solid, seat, doorsAt, at, place, follow, clear, send).
+import { sitOn } from './slope.js';
 import * as THREE from 'three';
 import { Shape, at } from './shape.js';
 import { mats, blob } from './mats.js';
@@ -136,7 +137,7 @@ export function makeExcavator({ x = 0, z = 0, heading = 0, world = null, surface
   const ram = (g, ay, az, by, bz, tube) => { dir.set(0, by - ay, bz - az); const l = dir.length(); g.position.set(0, ay, az); g.quaternion.setFromUnitVectors(UP, dir.normalize()); g.userData.tube.scale.y = tube; g.userData.rod.scale.y = l; };
   function draw(dt, a = 1) {
     t += dt; const x = lerp(prev.x, st.x, a), z = lerp(prev.z, st.z, a), h = prev.heading + wrap(st.heading - prev.heading) * a, sw = lerp(prev.swing, st.swing, a), sp = abs(st.speed) + abs(st.turn) * 1.4;
-    { const up = api.lift?.(x, z); gy += ((up ?? (world?.y ? world.y(x, z) : 0)) - gy) * (dt ? min(1, dt * (up != null ? 30 : 10)) : 1); } G.obj.position.set(x, gy - (st.low || 0), z); G.obj.rotation.set(0, h, 0);
+    { const up = api.lift?.(x, z); gy += ((up ?? (world?.y ? world.y(x, z) : 0)) - gy) * (dt ? min(1, dt * (up != null ? 30 : 10)) : 1); } G.obj.position.set(x, gy - (st.low || 0), z); G.obj.rotation.set(0, h, 0); sitOn(G.obj, world, x, z, h);
     const n = min(4, Math.ceil(dt / 0.008)), k = dt / n, buzz = st.on ? 0.005 + st.load * 0.007 : 0, dig = bit.depth > 0 ? bit.spin * (0.005 + bit.load * 0.022) : 0, rough = min(1, sp / 6) * 0.012;
     const od = (st.left + st.right) * 0.5, rT = sin(od * 1.1) * rough + sin(t * 31) * dig * 0.5, tT = sin(od * 1.7 + 1) * rough * 0.8 - (bit.depth > 0 ? 0.012 + bit.load * 0.02 : 0);
     for (let i = 0; i < n; i++) { rockV += ((rT - rock) * 140 - rockV * 9) * k; rock += rockV * k; tiltV += ((tT - tilt) * 130 - tiltV * 9) * k; tilt += tiltV * k; }

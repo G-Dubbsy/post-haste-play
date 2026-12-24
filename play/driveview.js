@@ -99,7 +99,7 @@ export function makeDriveView({ scene, me, duo = null, air = null, place = null,
   }
   // the hand driver lands: the friend's stroke falls in with it, and the dirt round the post jumps
   const off = [on('blow', (d) => { for (const h of recs.values()) if (h.key !== 'me' && h.live && h.p && hypot(h.p.x - d.x, h.p.z - d.z) < 1) h.st = 0.72; if (!air) return; const x = d.x, z = d.z, y = place?.y?.(x, z) ?? 0, c = hue(soil?.(x, z) || '#6b4a2c'); air.clods({ x, y, z }, 4, 3, 1.8, soil?.(x, z) || '#6b4a2c'); for (let i = 0; i < 2; i++) air.haze(x, y + 0.15, z, (random() - 0.5) * 3, 0.4, (random() - 0.5) * 3, 0.9, 0.6, c, 0.24, LOW); })];
-  const each = (fn, { pass, others }) => { fn(rec('me', me.person), me.state, pass, true); if (duo?.body) fn(rec('pal', duo.body.person), duo.body.state, others?.pass || null, false); };
+  const each = (fn, { pass }) => { fn(rec('me', me.person), me.state, pass, true); duo?.each((key, person, s, q) => fn(rec(key, person), s, q, false)); };
   const dv = {
     root, recs,
     mast, aim(o) { if (!o.fence || !anyDriven(o.fence)) return; fenceOf = o.fence; each((h, st, pass) => { seat(h, st, pass, o.fence); hands(h, st, pass); }, o); },

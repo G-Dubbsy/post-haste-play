@@ -8,6 +8,7 @@
 //   (REACH ft ahead); while it is in the ground they stay where the pass put them and the machine holds still.
 // aim:   a heading to turn to, or null to steer by hand.
 // path:  set through player.path; the machine keeps `side` ft to the right of the line and forward/back moves along it.
+import { sitOn } from './slope.js';
 import * as THREE from 'three';
 import { Shape, at, ring } from './shape.js';
 import { mats, blob } from './mats.js';
@@ -125,7 +126,7 @@ export function makeAuger({ x = 0, z = 0, heading = 0, world = null, surface = (
 
   const dir = new THREE.Vector3(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p3 = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), ex = new THREE.Euler(), UP = new THREE.Vector3(0, 1, 0);
   function draw(dt, a = 1) {
-    t += dt; const x = lerp(prev.x, st.x, a), z = lerp(prev.z, st.z, a), h = prev.heading + wrap(st.heading - prev.heading) * a, sp = abs(st.speed) + abs(st.turn) * 1.4; let pitch = 0; { const L = api.lift, up = L?.(x, z), y = up ?? (world?.y ? world.y(x, z) : 0); gy += (y - gy) * (dt ? min(1, dt * (up != null ? 30 : 10)) : 1); if (up != null || L?.(x - sin(h) * 1.7, z - cos(h) * 1.7) != null) { const f = L(x - sin(h) * 1.7, z - cos(h) * 1.7) ?? 0, b = L(x + sin(h) * 1.7, z + cos(h) * 1.7) ?? 0; pitch = Math.atan2(f - b, 3.4); } } G.obj.position.set(x, gy - (st.low || 0), z); G.obj.rotation.set(pitch, h, 0);      // on the deck or the ramps: their height and slope
+    t += dt; const x = lerp(prev.x, st.x, a), z = lerp(prev.z, st.z, a), h = prev.heading + wrap(st.heading - prev.heading) * a, sp = abs(st.speed) + abs(st.turn) * 1.4; let pitch = 0; { const L = api.lift, up = L?.(x, z), y = up ?? (world?.y ? world.y(x, z) : 0); gy += (y - gy) * (dt ? min(1, dt * (up != null ? 30 : 10)) : 1); if (up != null || L?.(x - sin(h) * 1.7, z - cos(h) * 1.7) != null) { const f = L(x - sin(h) * 1.7, z - cos(h) * 1.7) ?? 0, b = L(x + sin(h) * 1.7, z + cos(h) * 1.7) ?? 0; pitch = Math.atan2(f - b, 3.4); } } G.obj.position.set(x, gy - (st.low || 0), z); G.obj.rotation.set(pitch, h, 0); if (api.lift?.(x, z) == null) sitOn(G.obj, world, x, z, h, 1.7, 1.3);      // on the deck or the ramps: their height and slope
     // engine buzz, lurch on the throttle, and the drill working back through the frame
     const n = min(4, Math.ceil(dt / 0.008)), k = dt / n, buzz = st.on ? 0.006 + st.load * 0.008 : 0, dig = bit.depth > 0 ? bit.spin * (0.006 + bit.load * 0.03) : 0, rough = min(1, sp / 8) * 0.016;
     const od = (st.left + st.right) * 0.5, rT = sin(od * 1.1) * rough + sin(t * 31) * dig * 0.5 + bit.lean * 0.0022 * (bit.depth > 0 ? 1 : 0), tT = sin(od * 1.7 + 1) * rough * 0.8 - (bit.depth > 0 ? 0.02 + bit.load * 0.035 : 0);

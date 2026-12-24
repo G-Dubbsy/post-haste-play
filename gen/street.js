@@ -12,6 +12,7 @@ import { makeRoads, turn, choices, hidden } from './roads.js';
 import { fenceTall, sortSolids, solidsAt, gapTo } from './solids.js';
 import { fieldLot } from './field.js';
 import { planAreas, growRoads, layAreas } from './areas.js';
+import { layHills } from './hills.js';
 export { lotToWorld, turn, choices, hidden, solidsAt, gapTo };
 
 export const DIM = { road: 15, walk0: 21, walk1: 26, depth: 110, pitch: 272, zoneV: 136, cross: 216, gap: 260, bar: 42, shut: 54 };   // gap: last street to the next one across; bar, shut: fence line and road closure, from the last street's middle
@@ -254,7 +255,7 @@ export function makeStreet(seed, at = null, { field = true } = {}) {
   }
   S.signs.push({ u: 60, v: -poleSide * 16.6, kind: 'speed', rot: Math.PI / 2 });
 
-  layAreas(S, areas, farm, DIM);      // all of the town is made: now the industry, the country, and the field out in it
+  layAreas(S, areas, farm, DIM); layHills(S);      // all of the town is made: now the industry, the country, and the field out in it
   if (at && S.at !== at) { S.customer = S.sites.find((l) => l.key === at) || S.first; S.at = S.customer.key; }      // the yard in the industrial blocks and the places (gen/places.js) are only there now
 
   const C = S.customer, H = C.house; S.line = lineOf(C); const { cw } = S.line; S.num = C.num;
@@ -314,6 +315,7 @@ function finishSolids(S) {
     for (const it of q.items) if (it.solid) box(q.x + it.x, q.z + it.z, it.solid[0], it.solid[1], it.rot || 0, 4.5, it.t);
     for (const f of q.fences) wall(S, q.x + f.a[0], q.z + f.a[1], q.x + f.b[0], q.z + f.b[1], 0.25, 4, 'fence');
   }
+  for (const q of S.lookout?.solids || []) S.solids.push(q);
   for (const c of S.cars) { box(c.u, c.v, 3.2, 8, c.rot, 5.5, 'car'); is(c); }
   for (const t of S.trees) if (t.near) S.solids.push({ x: t.x, z: t.z, r: 0.9 * t.s, top: 30, tag: 'tree' });
   for (const p of S.poles) S.solids.push({ x: p.u, z: p.v, r: 0.7, top: 35, tag: 'pole' });
