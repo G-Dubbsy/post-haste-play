@@ -47,6 +47,8 @@ export const LOOK = {
 export const AIM = {
   /** ahead: how far in front of you the circle is. push: with a wheelbarrow in your hands. size: middle to edge. early: a press this many seconds too soon still counts. */
   ahead: 3.5, push: 6.4, size: 0.6, early: 0.25,
+  /** under: how far in he reaches for material that lies under the truck, the trailer or a machine. */
+  under: 6,
   /** round: a thing can be pointed at this far outside its own outline. half: how much of a thing's place other kinds may cover. level: this close in height counts as side by side. stay: seconds the lit one is kept where two meet. */
   round: 0.5, half: 0.5, level: 0.08, stay: 0.14,
   /** see: from how far the faint edges show. gap: two spots of work are this far apart at least. pile: with the key held down, the same things this close come along. */

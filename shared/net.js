@@ -5,11 +5,14 @@
 // two players swap two codes — the host's INVITE, then the helper's REPLY —
 // by text message or anything else. A public STUN server tells each browser
 // its own internet address; the game itself goes straight between the two.
-// Some phone networks block direct links: then both should try on Wi-Fi.
+// Some networks block direct links: then it goes through a relay, if
+// shared/relay.js names one. Without one, both should try on home Wi-Fi.
 //
 // Messages are JSON. Big ones (the job itself) go in chunks.
 
-const STUN = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }];
+import { RELAY } from './relay.js';
+
+const STUN = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
 const CHUNK = 15000;
 const TAG = { offer: 'PHI1.', answer: 'PHR1.' };
 
@@ -21,20 +24,40 @@ const GRACE_MS = 8000;
 // host has the reply, so no two people at two homes were ever fast enough (found
 // 2026-12-23, the first try from two homes). Until the link opens the friend's page
 // hands the browser the host's addresses again under a new label: it tries again, and
-// the friend's own router stays open to the host.
-const WAIT_MS = 10 * 60000, KNOCK_MS = 5000;
-let knock = null, waitTill = 0, knocks = 0;
-const holding = (p) => pc === p && role === 'guest' && state !== 'open' && performance.now() < waitTill;
+// the friend's own router stays open to the host. The host does the same from Connect
+// on, for ACCEPT_MS: its browser would give up after the same 15 s.
+const WAIT_MS = 10 * 60000, ACCEPT_MS = 40000, KNOCK_MS = 4000;
+let stopKnock = () => {}, waitTill = 0, knocks = 0;
+const holding = (p) => pc === p && state !== 'open' && performance.now() < waitTill;
 function keepKnocking(p, sdp) {
   const mid = (sdp.match(/^a=mid:(.*)$/m) || [])[1]?.trim() || '0', lines = sdp.split(/\r?\n/).filter((l) => l.startsWith('a=candidate:')).map((l) => l.slice(2));
-  clearInterval(knock);
-  knock = setInterval(() => {
-    if (pc !== p || state === 'open') { clearInterval(knock); knock = null; return; }
-    if (performance.now() >= waitTill) { clearInterval(knock); knock = null; if (p.connectionState !== 'connected') setState('failed'); return; }
+  stopKnock();
+  const again = () => {
+    if (pc !== p || state === 'open') return stopKnock();
+    if (performance.now() >= waitTill) { stopKnock(); if (p.connectionState !== 'connected') setState('failed'); return; }
     if (p.connectionState === 'connected') return;
     knocks++;
     for (const l of lines) p.addIceCandidate({ candidate: l.replace(/^candidate:\S+/, 'candidate:' + (7000000 + knocks)), sdpMid: mid }).catch(() => {});
-  }, KNOCK_MS);
+  };
+  // The clock runs in a worker: a page that is out of sight for five minutes gets its own timers once a minute only.
+  let own = null; const plain = () => { own ||= setInterval(again, KNOCK_MS); };
+  try {
+    const at = URL.createObjectURL(new Blob([`setInterval(() => postMessage(0), ${KNOCK_MS})`], { type: 'text/javascript' })), w = new Worker(at);
+    w.onmessage = again; w.onerror = plain;
+    stopKnock = () => { stopKnock = () => {}; w.terminate(); URL.revokeObjectURL(at); clearInterval(own); };
+  } catch { plain(); stopKnock = () => { stopKnock = () => {}; clearInterval(own); }; }
+}
+let found = null;
+/** What this computer found out about itself for the last code it made: { local, public, relay }. Null before that. */
+export const netFound = () => found;
+const INSIDE = /\.local$|^(10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.|^(::1$|f[cde])/i;
+function look(sdp) {
+  found = { local: false, public: false, relay: false };
+  for (const [, ip, typ] of sdp.matchAll(/^a=candidate:\S+ \d+ \S+ \d+ (\S+) \d+ typ (\w+)/gm)) {
+    if (typ === 'relay') found.relay = true;
+    else if (typ === 'srflx' || !INSIDE.test(ip)) found.public = true;
+    else found.local = true;
+  }
 }
 let state = 'off';                                   // off | waiting | open | closed | failed
 
@@ -70,11 +93,11 @@ async function unpack(want, code) {
   if (d.type !== want) throw new Error('That code is the wrong way round.');
   return d;
 }
-// Wait until the browser has found its addresses (or 4 s — enough for STUN).
+// Wait until the browser has found its addresses (or 4 s — enough for STUN; a relay can take longer).
 function gathered(p) {
   return new Promise((res) => {
     if (p.iceGatheringState === 'complete') return res();
-    const t = setTimeout(res, 4000);
+    const t = setTimeout(res, RELAY.length ? 8000 : 4000);
     p.addEventListener('icegatheringstatechange', () => { if (p.iceGatheringState === 'complete') { clearTimeout(t); res(); } });
   });
 }
@@ -103,14 +126,14 @@ function wire(channel) {
 function deliver(m) { try { onMsg(m); } catch (e) { console.error('net message', m?.t, e); } }
 function newPeer() {
   close();
-  const p = new RTCPeerConnection({ iceServers: STUN });
-  pc = p;
+  const p = new RTCPeerConnection({ iceServers: [...STUN, ...RELAY] });
+  pc = p; found = null; waitTill = 0;
   let blip = null;
   p.onconnectionstatechange = () => {
     if (pc !== p) return;                              // an old link closing
     const cs = p.connectionState;
     if (cs !== 'disconnected') { clearTimeout(blip); blip = null; }
-    if (cs === 'failed') { if (!holding(p)) setState('failed'); }   // a friend still waiting for the host: not the end, see keepKnocking
+    if (cs === 'failed') { if (!holding(p)) setState('failed'); }   // still waiting for the other one: not the end, see keepKnocking
     else if (cs === 'closed') setState('closed');
     // 'disconnected' often comes back on its own within a few seconds (Wi-Fi
     // hiccup): give it GRACE_MS before calling it gone.
@@ -125,7 +148,7 @@ export async function hostInvite() {
   const p = newPeer(); role = 'host';
   wire(p.createDataChannel('posthaste', { ordered: true }));
   await p.setLocalDescription(await p.createOffer());
-  await gathered(p);
+  await gathered(p); look(p.localDescription.sdp);
   setState('waiting');
   return pack(TAG.offer, p.localDescription);
 }
@@ -133,7 +156,9 @@ export async function hostInvite() {
 export async function hostAccept(reply) {
   if (!pc || role !== 'host') throw new Error('Make an invite first.');
   const d = await unpack('answer', reply);
-  await pc.setRemoteDescription(d);
+  const p = pc; await p.setRemoteDescription(d);
+  if (pc !== p || state === 'open') return;
+  waitTill = performance.now() + ACCEPT_MS; keepKnocking(p, d.sdp);
 }
 /** Helper: the host's invite → my reply code. */
 export async function guestJoin(invite) {
@@ -142,9 +167,9 @@ export async function guestJoin(invite) {
   p.ondatachannel = (e) => wire(e.channel);
   await p.setRemoteDescription(d);
   await p.setLocalDescription(await p.createAnswer());
-  await gathered(p);
+  keepKnocking(p, d.sdp);                              // before the wait for addresses: Firefox gives up after about 8 s and can not be revived, only kept from giving up
+  await gathered(p); look(p.localDescription.sdp);
   setState('waiting');
-  keepKnocking(p, d.sdp);
   return pack(TAG.answer, p.localDescription);
 }
 let msgId = 0;
@@ -160,7 +185,7 @@ export function send(m) {
 /** How much is queued and not yet sent (to skip a snapshot when the link is slow). */
 export const backlog = () => dc?.bufferedAmount || 0;
 export function close() {
-  clearInterval(knock); knock = null;
+  stopKnock();
   try { dc?.close(); } catch { /* already */ }
   try { pc?.close(); } catch { /* already */ }
   dc = null; pc = null; parts.clear();

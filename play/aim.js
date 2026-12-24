@@ -12,6 +12,7 @@ import { makeGlow } from './glow.js';
 import { nameOf } from './grabs.js';
 import { size } from './outline.js';
 import { makeKeepOff } from './keepoff.js';
+import { PAST } from './fallen.js';
 import { dress } from './keys.js';
 
 const { sin, cos, hypot, min, max, PI } = Math, H = 1 / 60, NO = [], HOLD = 0.35, EACH = 0.13, WHY = { full: 'Hands full', none: 'None left', other: 'Put that down first' };
@@ -19,6 +20,8 @@ const { sin, cos, hypot, min, max, PI } = Math, H = 1 / 60, NO = [], HOLD = 0.35
 export function makeAim({ scene, cam, me, y = () => 0, world, free, grabs, load, kit, work, parent = document.body }) {
   const st = me.state; let L = NO, now = null, near = NO, t = 0, eT = -9, sT = -9, hold = null, note = null, on = false, reach = AIM.ahead, at = [0, 0], shown = null, put = '', putAt = null, putT = 0, fullT = 0, fullSay = '', stayT = 0, putK = '', putW = -9, walk = null;
   const wall = (x, z) => !world.free(x, z, 0.05);
+  /** Nothing in reach, and the truck, the trailer or a machine in the way: what rolled under it he can still get, as far in as AIM.under. Else the work could wait for something nobody can pick up. */
+  function below(P, r) { let A = null; for (let d = r + 0.2; d <= AIM.under; d += 0.2) { if (!world.free(...P(d), 0.05, PAST)) break; A ||= L.filter((o) => o.key.startsWith('pile:')); if (!A.length) break; const c = grabs.under(A, ...P(d), now?.key); if (c) return [c, d]; } return [null, r]; }
   const no = (why) => { if (!WHY[why]) return; fullT = AIM.full.secs; fullSay = WHY[why]; hold = null; emit('handsFull', { x: st.x, y: 4, z: st.z, q: 0.3 }); };
   /** What E puts down when there is nothing under the circle to pick up. */
   const inHands = () => { const a = load()?.arm; if (st.carry === 'barrow') return ''; if (load()?.flying) return 'Let it fly'; if (a) return `Put the ${nameOf(a.k, a.n)} down`; return st.carry ? 'Put it down' : st.tool ? `Put ${kit().nameOf(st.tool)} down` : ''; };
@@ -46,7 +49,7 @@ export function makeAim({ scene, cam, me, y = () => 0, world, free, grabs, load,
       const fx = -sin(st.heading), fz = -cos(st.heading), P = (d) => [st.x + fx * d, st.z + fz * d], far = push || st.tool === 'mixbarrow' ? AIM.push : AIM.ahead; L = grabs.all(push); let r = 0.4; for (let d = 0.6; d <= far + 0.001; d += 0.2) { if (!push && wall(...P(d))) break; r = d; }
       const tow = grabs.holding; if (tow) { for (const o of L) o.e = o.s = null; if (input.use.pressed) { input.use.pressed = false; tow.drop(); } reach = r; at = P(r); now = hold = putAt = null; near = NO; E.put = null; eT = sT = -9; put = tow.say; ld?.closeMenu?.(); return; }      // the hose is in his hand: E lets go of it, and nothing else is taken with it
       if (walk && goRound(input)) { near = L.filter((o) => (o.e || o.s) && grabs.from(o, st.x, st.z) < AIM.see); return; }
-      let c = null, d = r, hose = null; for (; d >= 0.5 && !c; d -= 0.2) { c = grabs.under(L, ...P(d), now?.key); if (c?.area && d < r) c = null; if (c?.line) { hose ||= { c, d, x: c.x, z: c.z }; c = null; } if (c) break; } if (!c && hose) { ({ c, d } = hose); c.x = c.line.x = hose.x; c.z = c.line.z = hose.z; } if (fly) c = null; const was = now && c && c.key !== now.key && !c.moving && stayT < AIM.stay ? L.find((o) => o.key === now.key && (o.e || o.s) && grabs.on(o, ...P(d))) : null; if (was) { stayT += H; was.tag = c.tag; c = was; } else stayT = 0; reach = c ? d : r; at = P(reach); now = c; near = L.filter((o) => (o.e || o.s) && grabs.from(o, st.x, st.z) < AIM.see);
+      let c = null, d = r, hose = null; for (; d >= 0.5 && !c; d -= 0.2) { c = grabs.under(L, ...P(d), now?.key); if (c?.area && d < r) c = null; if (c?.line) { hose ||= { c, d, x: c.x, z: c.z }; c = null; } if (c) break; } if (!c && hose) { ({ c, d } = hose); c.x = c.line.x = hose.x; c.z = c.line.z = hose.z; } if (!c && !push && r < far) [c, d] = below(P, r); if (fly) c = null; const was = now && c && c.key !== now.key && !c.moving && stayT < AIM.stay ? L.find((o) => o.key === now.key && (o.e || o.s) && grabs.on(o, ...P(d))) : null; if (was) { stayT += H; was.tag = c.tag; c = was; } else stayT = 0; reach = c ? d : r; at = P(reach); now = c; near = L.filter((o) => (o.e || o.s) && grabs.from(o, st.x, st.z) < AIM.see);
       if (c?.more) c.n = grabs.here(c.k, ...at);
 
       const U = input.use, A = input.act;

@@ -2,6 +2,8 @@
 // neighbourhood. The codes are swapped here, one step at a time; then the game opens in a frame that fills the window.
 import { makeLink } from './link.js';
 import { VERSION } from '../shared/version.js';
+import { netFound } from '../shared/net.js';
+import { RELAY } from '../shared/relay.js';
 
 const $ = (id) => document.getElementById(id), Q = new URLSearchParams(location.search), esc = (s) => String(s).replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const link = makeLink({ lag: Number(Q.get('lag')) || 0, late: Number(Q.get('late')) || 0 }), keep = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { return null; } };
@@ -17,6 +19,9 @@ function plain(e, what) {
   const m = String(e?.message || e); if (/PHI1|PHR1|wrong way/.test(m)) return what === 'invite' ? 'That is not an invite code. It starts with PHI1. Ask for the whole code and paste it again.' : 'That is not a reply code. It starts with PHR1. Ask for the whole code and paste it again.';
   if (/state|stable|fingerprint|ufrag|set remote/i.test(m)) return 'That reply goes with an older invite. Make a new invite and start again.'; return 'That code is cut short or mixed up. Copy all of it and paste it again.';
 }
+// What this computer found out about its own way to the internet: a line under a code only when something is in the way, and one on the card when it did not work
+const BLOCKED = 'This computer could not find its internet address. A VPN, a work network or a strict firewall is in the way: turn it off, or try another network.', blocked = () => { const f = netFound(); return !!f && !f.public && !f.relay; }, under = () => (blocked() ? `<p class="small" id="net">${BLOCKED}</p>` : '');
+const why = () => (!netFound() ? '' : `<p class="small" id="net">${blocked() ? BLOCKED : 'This computer is fine. The other one’s network, or the pairing of the two routers, refuses a direct link.'}${RELAY.length && !netFound().relay ? ' The relay server did not answer.' : ''}</p>`);
 async function copy(box, button) { let ok = false; try { await navigator.clipboard.writeText(box.value); ok = true; } catch { box.select(); try { ok = document.execCommand('copy'); } catch { /* by hand */ } } button.textContent = ok ? 'Copied' : 'Press Ctrl + C'; }
 
 // ── The first card ──
@@ -27,22 +32,22 @@ function first() {
 async function host() {
   if (busy) return; busy = true; const mine = ++tries, back = frame ? '<button id="close">Keep playing</button>' : '';
   card(`<h1>POST HASTE</h1><p>Making your invite…</p>`); let code; try { code = await link.invite(); } catch (e) { busy = false; console.warn(e); return failed(); } busy = false; if (mine !== tries) return; role = 'host';
-  card(`<span class="step">Step 1 of 2</span><h2>Send this invite to ${esc(palName())}</h2><textarea id="code" readonly></textarea><div class="row"><button class="go" id="copy">Copy the invite</button>${back}</div><p>Paste it into a text, an email or a chat. They pick “Join a game”.</p><div id="two" hidden><span class="step">Step 2 of 2</span><h2>Paste the reply you get back</h2><textarea id="reply" placeholder="PHR1…"></textarea><div class="row"><button class="go" id="link">Connect</button></div></div><p id="msg"></p>`);
+  card(`<span class="step">Step 1 of 2</span><h2>Send this invite to ${esc(palName())}</h2><textarea id="code" readonly></textarea><div class="row"><button class="go" id="copy">Copy the invite</button>${back}</div><p>Paste it into a text, an email or a chat. They pick “Join a game”.</p>${under()}<div id="two" hidden><span class="step">Step 2 of 2</span><h2>Paste the reply you get back</h2><textarea id="reply" placeholder="PHR1…"></textarea><div class="row"><button class="go" id="link">Connect</button></div></div><p id="msg"></p>`);
   $('code').value = code; $('copy').onclick = async () => { await copy($('code'), $('copy')); $('two').hidden = false; }; if (back) $('close').onclick = hide;
   $('link').onclick = async () => {
     const reply = $('reply').value.trim(); if (!reply) return say('Paste the reply code first.'); $('link').disabled = true; say('Connecting…', true);
     try { await link.accept(reply); } catch (e) { console.warn(e); $('link').disabled = false; return say(plain(e, 'reply')); }
-    clearTimeout(late); late = setTimeout(() => { if (mine === tries && !link.open) failed(); }, 22000);
+    clearTimeout(late); late = setTimeout(() => { if (mine === tries && !link.open) failed(); }, 42000);      // shared/net.js says so itself after 40 s
   };
 }
 function join() {
   card(`<span class="step">Step 1 of 2</span><h2>Paste the invite ${esc(palName())} sent you</h2><textarea id="inv" placeholder="PHI1…"></textarea><div class="row"><button class="go" id="next">Next</button></div><p id="msg"></p>`); $('inv').focus();
   $('next').onclick = async () => {
     const inv = $('inv').value.trim(); if (!inv) return say('Paste the invite code first.'); const mine = ++tries; $('next').disabled = true; say('Making your reply…', true); let code; try { code = await link.join(inv); } catch (e) { console.warn(e); $('next').disabled = false; return say(plain(e, 'invite')); } if (mine !== tries) return; role = 'guest';
-    card(`<span class="step">Step 2 of 2</span><h2>Send this reply back</h2><textarea id="code" readonly></textarea><div class="row"><button class="go" id="copy">Copy the reply</button></div><p id="msg">Keep this page open. The game opens by itself once they paste it.</p>`); $('code').value = code; $('copy').onclick = () => copy($('code'), $('copy'));
+    card(`<span class="step">Step 2 of 2</span><h2>Send this reply back</h2><textarea id="code" readonly></textarea><div class="row"><button class="go" id="copy">Copy the reply</button><button id="again">Start again</button></div><p id="msg">Keep this page open. The game opens by itself once they paste it.</p>${under()}`); $('again').onclick = () => { tries++; link.close(); if (frame) join(); else first(); }; $('code').value = code; $('copy').onclick = () => copy($('code'), $('copy'));
   };
 }
-function failed() { link.close(); card(`<h2>The two computers can’t reach each other</h2><p>Try both on home Wi-Fi, not a phone or office network. Then start again with a new code.</p><div class="row"><button class="go" id="again">Start again</button>${frame && role === 'host' ? '<button id="close">Keep playing</button>' : ''}</div>`); $('again').onclick = () => (frame ? (role === 'host' ? host() : join()) : first()); if ($('close')) $('close').onclick = hide; }
+function failed() { clearTimeout(late); link.close(); card(`<h2>The two computers can’t reach each other</h2><p>Try both on home Wi-Fi, not a phone or office network. Then start again with a new code.</p>${why()}<div class="row"><button class="go" id="again">Start again</button>${frame && role === 'host' ? '<button id="close">Keep playing</button>' : ''}</div>`); $('again').onclick = () => (frame ? (role === 'host' ? host() : join()) : first()); if ($('close')) $('close').onclick = hide; }
 
 // ── The link is up ──
 function onState(s) {

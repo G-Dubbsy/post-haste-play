@@ -13,7 +13,7 @@ export const PIECE = {
   mesh: { R: 0.74, L: 5, round: true, slow: 2.2, more: 0.3, drag: 24 }, concrete: { R: 0.2, L: 1.9, round: false, slow: 24, more: 0, drag: 24 },
 };
 /** What it never bumps into: the truck it fell off and what stands on the trailer, cars driving by (a parked one it does hit), thin lights. They move on, it stays. */
-const PAST = (s) => s.light || /truck|trailer|auger|loader|^ex|traffic/.test(s.tag || '');
+export const PAST = (s) => s.light || /truck|trailer|auger|loader|^ex|traffic/.test(s.tag || '');
 
 export function fall(k, o, rnd = Math.random) {
   const K = PIECE[k], r = (a) => (rnd() - 0.5) * 2 * a;
