@@ -21,10 +21,17 @@ const THING = {
 };
 const TOOL = { mixbarrow: [-1.15, 1.15, -0.8, 4.69, 2.9], winch: [-1.33, 1.5, -2.42, 2.42, 0.34], bandsaw: [-0.41, 0.18, -1.69, 0.17, 0.93], nailer: [-0.16, 0.16, -0.65, 0.37, 1], saw: [-0.3, 0.26, -0.97, 0.33, 0.5], drill: [-0.13, 0.49, -2.08, 0.11, 0.7], clamshell: [-0.56, 0.3, -4.42, 0.44, 0.5], pounder: [-1.51, 0.07, -0.42, 0.38, 1.7] };
 const HELD = { rail: 'pipe', sticks: 'pipe', bag: 'sack', mesh: 'roll', posts: 'post' }, ODD = [-0.5, 0.5, -0.5, 0.5, 0.5];
-const boxOf = (w) => (w.k ? PILE[w.k]?.(w.n || 1) : w.tool ? TOOL[w.tool] : THING[w.t || HELD[w.c] || w.c]?.(w)) || ODD;
+/** A piece of the old fence (play/scrapup.js): a rail and a roll across, the middle at zero. A post away from him, its foot at zero. */
+const OLD = ({ k, len, r = 0.1, ball, br = 0.4 }) => (k === 'rail' || k === 'roll' ? [-len / 2, len / 2, -r, r, r * 2] : [-(ball ? br * 0.7 : r), ball ? br * 0.7 : r, -len, ball ? br * 0.4 : 0, ball ? br * 1.6 : r * 2]);
+/** Not chain link: other posts, panels, boards and brace rails under the same names. play/load.js measures the real pile then. by(k, n): the same five numbers as in PILE, or null. */
+export const real = { by: null };
+/** Big piles stand in layers, four at the most (the shop's, play/shopload.js): per: how many in one, up: how far the next one is above it, of: how many layers. */
+export const TIER = { per: (k) => (k === 'mesh' ? 4 : 9), up: (k) => ({ mesh: 1.4, concrete: 1.1, posts: 0.6 })[k] || 0.32, of: (k, n) => max(1, min(4, ceil(n / TIER.per(k)))) };
+const heap = (k, n) => { const b = PILE[k]?.(n); if (b && TIER.of(k, n) > 1) b[4] += (TIER.of(k, n) - 1) * TIER.up(k); return b; };
+const boxOf = (w) => (w.scrap ? OLD(w.scrap) : w.k ? real.by?.(w.k, w.n || 1) || heap(w.k, w.n || 1) : w.tool ? TOOL[w.tool] : THING[w.t || HELD[w.c] || w.c]?.(w)) || ODD;
 /** The same kind may lie on top of itself: any post is as good as the next one. */
 const SAME = { post: 'posts', pipe: 'pipe', sack: 'concrete', roll: 'mesh', bag: 'concrete', rail: 'pipe', sticks: 'pipe' };
-export const kindOf = (w) => w.k || (w.tool ? `tool:${w.tool}` : SAME[w.t || w.c] || w.t || w.c);
+export const kindOf = (w) => (w.scrap ? `scrap:${w.scrap.ball ? 'post' : w.scrap.k}` : '') || w.k || (w.tool ? `tool:${w.tool}` : SAME[w.t || w.c] || w.t || w.c);
 
 const put = ([x0, x1, z0, z1, top], x, z, h) => { const c = cos(h), s = sin(h), u = (x0 + x1) / 2, v = (z0 + z1) / 2; return { x: x + u * c + v * s, z: z - u * s + v * c, h, c, s, a: (x1 - x0) / 2, b: (z1 - z0) / 2, top, p: AIM.round }; };
 export const lay = (w, x, z, h = 0) => put(boxOf(w), x, z, h);

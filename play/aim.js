@@ -24,9 +24,9 @@ export function makeAim({ scene, cam, me, y = () => 0, world, free, grabs, load,
   function below(P, r) { let A = null; for (let d = r + 0.2; d <= AIM.under; d += 0.2) { if (!world.free(...P(d), 0.05, PAST)) break; A ||= L.filter((o) => o.key.startsWith('pile:')); if (!A.length) break; const c = grabs.under(A, ...P(d), now?.key); if (c) return [c, d]; } return [null, r]; }
   const no = (why) => { if (!WHY[why]) return; fullT = AIM.full.secs; fullSay = WHY[why]; hold = null; emit('handsFull', { x: st.x, y: 4, z: st.z, q: 0.3 }); };
   /** What E puts down when there is nothing under the circle to pick up. */
-  const inHands = () => { const a = load()?.arm; if (st.carry === 'barrow') return ''; if (load()?.flying) return 'Let it fly'; if (load()?.onIt) return `Put the ${nameOf(a.k, a.n)} on the truck`; if (st.tool && kit()?.stowAt?.()) return `Put ${kit().nameOf(st.tool)} on the truck`; if (a) return `Put the ${nameOf(a.k, a.n)} down`; return st.carry ? 'Put it down' : st.tool ? `Put ${kit().nameOf(st.tool)} down` : st.driver ? 'Put the hand driver away' : ''; };
+  const inHands = () => { const a = load()?.arm; if (st.carry === 'barrow') return ''; if (load()?.flying) return 'Let it fly'; { const o = grabs.scrap?.say; if (o) return o; } if (load()?.onIt) return `Put the ${nameOf(a.k, a.n)} on the truck`; if (st.tool && kit()?.stowAt?.()) return `Put ${kit().nameOf(st.tool)} on the truck`; if (a) return `Put the ${nameOf(a.k, a.n)} down`; return st.carry ? 'Put it down' : st.tool ? `Put ${kit().nameOf(st.tool)} down` : st.driver ? 'Put the hand driver away' : ''; };
   /** The same as play/outline.js has it, for how much ground it takes. A wheelbarrow stays where its wheel is. */
-  const what = () => { const a = load()?.arm; return a ? { k: a.k, n: a.n } : st.carry ? { c: st.carry } : st.tool && st.tool !== 'mixbarrow' ? { tool: st.tool } : null; };
+  const what = () => { const a = load()?.arm, o = grabs.scrap?.what; return o ? o : a ? { k: a.k, n: a.n } : st.carry ? { c: st.carry } : st.tool && st.tool !== 'mixbarrow' ? { tool: st.tool } : null; };
   const off = (hush) => { E.on = hush; E.key = E.at = E.job = E.put = null; now = hold = putAt = null; putK = ''; near = NO; put = ''; on = false; walk = null; eT = sT = -9; load()?.closeMenu?.(); };
   E.fit = (...v) => grabs.fit(...v);
   /** The way he goes, and how long it may take him. */
@@ -54,7 +54,7 @@ export function makeAim({ scene, cam, me, y = () => 0, world, free, grabs, load,
 
       const U = input.use, A = input.act;
       if (ld?.menu) { if (now?.key !== ld.menu.key) ld.closeMenu(); else { const w = ld.menuStep(input); if (w && w !== true) no(w); put = ''; return; } }
-      put = c?.e ? '' : inHands(); if (put && (putT -= H) <= 0) { putT = 0.1; const w = what(), q = P(max(1.6, r)), k = w && [q[0].toFixed(1), q[1].toFixed(1), st.heading.toFixed(1), w.k || w.c || w.tool, w.n].join(); if (k !== putK || t - putW > 0.5) { putK = k; putW = t; putAt = w && grabs.fit(w, ...q, st.heading, false, true); } }      /* worked out again when he moves, or twice a second */ if (!put) { putAt = null; putT = 0; putK = ''; } E.put = putAt;
+      put = c?.e ? '' : inHands(); if (put && (putT -= H) <= 0) { putT = 0.1; const w = what(), q = P(max(1.6, r)), k = w && [q[0].toFixed(1), q[1].toFixed(1), st.heading.toFixed(1), w.k || w.c || w.tool || w.scrap?.id, w.n].join(); if (k !== putK || t - putW > 0.5) { putK = k; putW = t; putAt = w && grabs.fit(w, ...q, st.heading, false, true); } }      /* worked out again when he moves, or twice a second */ if (!put) { putAt = null; putT = 0; putK = ''; } E.put = putAt;
       // ── E ──
       if (U.pressed && !push) { if (c?.e || !put) { eT = t; U.pressed = false; } else { eT = -9; if ((st.tool || st.driver) && !st.carry) E.key = 'toolDown'; } }
       if (c?.e && t - eT < AIM.early && !push) { eT = -9; if (c.via) { E.key = c.key; U.pressed = true; } else { const P1 = c.stand ? grabs.way(c) : NO; if (P1.length) { walk = going(c, P1); if (goRound(input)) return; } const w = c.e(); if (w && w !== true) no(w); else hold = c.more ? { k: c.k, t: -HOLD } : null; } }
@@ -105,7 +105,7 @@ export function makeAim({ scene, cam, me, y = () => 0, world, free, grabs, load,
   const screen = (x, up, z) => { V.set(x, y(x, z) + up, z).applyMatrix4(cam.matrixWorldInverse); const back = V.z > -0.5, f = 1 / Math.tan(cam.fov * PI / 360), d = max(0.5, -V.z); return [((back ? (V.x < 0 ? -1 : 1) : V.x * f / cam.aspect / d) + 1) / 2 * innerWidth, (1 - (back ? -0.3 : V.y * f / d)) / 2 * innerHeight]; };
   function rows(c, touch) {
     const K = (k, s) => `<div>${touch ? '' : `<b>${k}</b>`}${s}</div>`; let j = '', dim = false; if (c.s === 'job') { const S = work(c.id); if (!S) return null; dim = !!S.dead; j = S.dead ? `<div style="margin-left:4px">${S.say}</div>` : K('Space', S.say); }
-    const a = load()?.arm, small = c.more ? [c.n > 1 ? `${c.n} here${!c.eSay || touch ? '' : '. Hold E for more'}` : '', a && a.k === c.k ? `${a.n} in your arms` : ''].filter(Boolean).join(', ') : ''; return { html: (c.e && c.eSay ? K('E', c.eSay) : '') + (c.s && c.sSay ? K('Space', c.sSay) : '') + j + (small ? `<small>${small}</small>` : ''), dim };
+    const a = load()?.arm, small = c.more ? [c.n > 1 ? `${c.n} here${!c.eSay || c.single || touch ? '' : '. Hold E for more'}` : '', a && a.k === c.k ? `${a.n} in your arms` : c.have ? `${c.have} in your arms` : ''].filter(Boolean).join(', ') : ''; return { html: (c.e && c.eSay ? K('E', c.eSay) : '') + (c.s && c.sSay ? K('Space', c.sSay) : '') + j + (small ? `<small>${small}</small>` : ''), dim };
   }
   function label(touch) {
     const c = on && !load()?.menu ? now : null, n = note ? { html: `<div style="margin-left:4px">${note.say}</div>`, dim: false } : c && rows(c, touch), o = note || c;

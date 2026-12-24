@@ -21,8 +21,8 @@ import { theme, box, heap, beside, lay as kitMesh, showN } from './cargo.js';
 import { whenKit } from '../shared/kit.js';
 import { makeOnHand, PILE, BED } from './onhand.js';
 import { AIM } from '../fence/look.js';
-import { nameOf, outside } from './grabs.js';
-import { middle } from './outline.js';
+import { nameAs, nameOf, outside } from './grabs.js';
+import { middle, real, TIER } from './outline.js';
 
 const { hypot, sin, cos, abs, min, max, ceil, sign, PI } = Math;
 export { KINDS };
@@ -135,8 +135,27 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
   const takeOff = (k, n) => { n = min(n, onTruck[k]); onTruck[k] -= n; carrying(); if (n) tell({ t: k, n: -n }); return n; };
   function drop(sp, k, n, who = 'you') { const wanted = left(sp, k) > 0; sp.have[k] += n; show(sp); tell({ s: spots.indexOf(sp), k, n }); emit('stack', { x: sp.x, y: 1, z: sp.z, kind: k, n, who }); if (who === 'you') { trips.me++; const back = sp.out > 0; if (back) sp.out = max(0, sp.out - n); if (wanted && !back) { /* out: taken from this box a moment ago, no money for putting it back */ yard.build.money += 5; emit('money', { amount: 5, x: sp.x, y: 2, z: sp.z }); } } else trips.helper++; }
   /** A pile on the grass that E picks up again. Both players see the same ones: the host keeps the list. */
+  function heapOf(k, n) {
+    const g = new THREE.Group(), list = min(n, 9), km = kitMesh(heap(k)), per = TIER.per(k); if (km) { showN(km, list); g.add(km); for (let i = 1; i < TIER.of(k, n); i++) { const m = kitMesh(heap(k)); showN(m, min(per, n - per * i)); m.position.y = i * TIER.up(k); g.add(m); } /* the shop's piles (play/shopload.js) */ } else for (let i = 0; i < (k === 'concrete' ? ceil(list / 2) : list); i++) { const m = new THREE.Mesh(pile[k], look[k]), row = k === 'posts' ? 4 : k === 'pipe' ? 3 : 2; m.castShadow = true; if (k === 'posts') m.position.set(0, 0.13 + Math.floor(i / row) * 0.22, (i % row) * 0.26 - 0.4); else if (k === 'pipe') m.position.set(0, 0.1 + Math.floor(i / row) * 0.16, (i % row) * 0.18 - 0.2); else if (k === 'concrete') { m.position.set((i % 2) * 1.1 - 0.5, 0.2 + Math.floor(i / 2) * 0.37, (i % 2) * 0.3); m.rotation.y = i * 1.3; } else if (k === 'mesh') { m.position.set(0, 0.63, i * 1.3); m.rotation.z = PI / 2; } else { m.position.y = 0.12; m.rotation.x = -PI / 2; } g.add(m); }
+    return g;
+  }
+  /** Pointing: how much ground a pile takes, measured off the pile itself (play/outline.js knows the ones of a chain link fence). */
+  const sizes = new Map(), box3 = new THREE.Box3(), at3 = new THREE.Vector3();
+  function measure(k, n) {
+    n = min(n, 4 * TIER.per(k)); const id = `${k}${n}${kitMesh(heap(k)) ? 'k' : ''}`; if (sizes.has(id)) return sizes.get(id); const g = heapOf(k, n); g.updateMatrixWorld(true); box3.makeEmpty();
+    g.traverse((m) => { const P = m.geometry?.attributes.position, I = m.geometry?.index, R = m.geometry?.drawRange; if (!P) return; const all = I ? I.count : P.count, to = min(all, R.start + R.count); for (let i = R.start; i < to; i++) box3.expandByPoint(at3.fromBufferAttribute(P, I ? I.getX(i) : i).applyMatrix4(m.matrixWorld)); });
+    const o = box3.isEmpty() ? null : [box3.min.x, box3.max.x, box3.min.z, box3.max.z, max(0.12, box3.max.y)]; sizes.set(id, o); return o;
+  }
+  /** A pile you see through, all thin wires or bars (page wire, iron panels), gets one thin box round it to light, not every wire: play/glow.js takes the edges of this when there is one. */
+  const stick = new THREE.BoxGeometry(1, 1, 1), unseen = new THREE.MeshBasicMaterial({ visible: false });
+  function cage(k, n) {
+    const o = EP.point && ((fence.spec.farm && k === 'mesh') || (real.by && !fence.spec.farm && !fence.spec.wood && k === 'panel')) ? measure(k, n) : null; if (!o) return null; const m = new THREE.InstancedMesh(stick, unseen, 12), M = new THREE.Matrix4(), [x0, x1, z0, z1, top] = o, y0 = 0.05, X = (x0 + x1) / 2, Z = (z0 + z1) / 2, w = 0.03; let i = 0;
+    const bar = (x, y, z, a, b, c) => m.setMatrixAt(i++, M.makeScale(a, b, c).setPosition(x, y, z)); for (const y of [y0, top]) { for (const z of [z0, z1]) bar(X, y, z, x1 - x0, w, w); for (const x of [x0, x1]) bar(x, y, Z, w, w, z1 - z0); } for (const x of [x0, x1]) for (const z of [z0, z1]) bar(x, (y0 + top) / 2, z, w, top - y0, w);
+    m.userData.cage = true; m.castShadow = false; return m;
+  }
+  { const s = fence.spec, kind = s.wood ? 'wood' : s.farm ? 'farm' : ''; nameAs(kind); real.by = kind || s.panel || s.kind === 'panel' ? measure : null; }
   function lay(k, n, x, z, h, id = ++gid) {
-    const g = new THREE.Group(), list = min(n, 9), km = kitMesh(heap(k)), per = k === 'mesh' ? 4 : 9; if (km) { showN(km, list); g.add(km); for (let i = 1; i < min(4, ceil(n / per)); i++) { const m = kitMesh(heap(k)); showN(m, min(per, n - per * i)); m.position.y = i * (k === 'mesh' ? 1.4 : k === 'concrete' ? 1.1 : k === 'posts' ? 0.6 : 0.32); g.add(m); } /* the shop's piles (play/shopload.js) */ } else for (let i = 0; i < (k === 'concrete' ? ceil(list / 2) : list); i++) { const m = new THREE.Mesh(pile[k], look[k]), row = k === 'posts' ? 4 : k === 'pipe' ? 3 : 2; m.castShadow = true; if (k === 'posts') m.position.set(0, 0.13 + Math.floor(i / row) * 0.22, (i % row) * 0.26 - 0.4); else if (k === 'pipe') m.position.set(0, 0.1 + Math.floor(i / row) * 0.16, (i % row) * 0.18 - 0.2); else if (k === 'concrete') { m.position.set((i % 2) * 1.1 - 0.5, 0.2 + Math.floor(i / 2) * 0.37, (i % 2) * 0.3); m.rotation.y = i * 1.3; } else if (k === 'mesh') { m.position.set(0, 0.63, i * 1.3); m.rotation.z = PI / 2; } else { m.position.y = 0.12; m.rotation.x = -PI / 2; } g.add(m); }
+    const g = heapOf(k, n), c = cage(k, n); if (c) { g.userData.cage = true; g.add(c); }
     g.position.set(x, EP.point ? world.y?.(x, z) || 0 : 0, z); g.rotation.y = h; scene.add(g); const q = { id, k, n, g, x, z, h }; loose.push(q); return q;
   }
   // ── Point at it (?point=1, play/aim.js and play/grabs.js) ── one piece at a time off the grass, and a menu at the storage places: the orange boxes, and one orange pad beside the trailer
@@ -199,6 +218,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
     // ── Point at it ── what play/grabs.js and play/aim.js ask for
     get ready() { return (helperOn || L.road) && !still; }, get menu() { return menu; },
     /** Can he take one more of these? true, 'full', or 'other': there is something else in his hands. */
+    /** How many of a kind one man carries at the most. */ most(k) { return ARM[k][1]; },
     room(k) { return arm ? (arm.k !== k ? 'other' : arm.n < ARM[k][1] || 'full') : st.carry ? 'other' : true; },
     /** Still on the way: he may get out, pick up what fell off and put it back (play/haul.js sets it). */ road: false, by,
     /** One that fell off lies still, its middle here (play/shed.js). */

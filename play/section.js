@@ -6,17 +6,18 @@
 //   sectionOf(fence, q, pt) -> { key, pts: [[x, z], ...], h, w } | { key, spot: [x, z] } | null
 import * as THREE from 'three';
 import { AIM } from '../fence/look.js';
+import { plugAt } from '../fence/farm.js';
 
-const { hypot, atan2, min, max } = Math, MOST = 160;
+const { hypot, atan2, min, max } = Math, MOST = 480;
 /** What somebody has hold of, from its number (duo/points.js): a post, a bay by 1000 and its id, a brace by 2000, an old post by 3000. */
 export function ptOf(f, cp) { if (!(cp >= 0)) return null; if (cp >= 3000) return { post: f.old?.posts[cp - 3000] }; if (cp >= 2000) return { brace: f.braces?.[cp - 2000] }; if (cp >= 1000) return { bay: f.bays[cp - 1000] }; return { post: f.posts[cp] }; }
 export function sectionOf(f, q, pt = null) {
   if (!q || q.kind === 'dig' || q.kind === 'drivem' || q.kind === 'scrap') return null; const O = q.tear && f.old ? f.old : f, H = O.spec?.height || f.spec.height, sd = q.side, r = q.run;
   if (pt?.brace) { const a = f.posts[pt.brace.a], b = f.posts[pt.brace.b]; return { key: `b${a.id}`, pts: [[a.x, a.z], [b.x, b.z]], h: H }; }
   if (pt?.post) { const p = pt.post; return p.state === 'mark' || p.state === 'hole' || p.state === 'pad' || p.state === 'stub' ? { key: `p${p.id}`, spot: [p.mx ?? p.x, p.mz ?? p.z] } : { key: `p${p.id}`, pts: [[p.x - sd.ux * 0.35, p.z - sd.uz * 0.35], [p.x + sd.ux * 0.35, p.z + sd.uz * 0.35]], h: H + 0.3 }; }
-  if (!r || q.kind === 'fplug' || q.kind === 'funplug') return pt?.x !== undefined ? { key: q.id, spot: [pt.x, pt.z] } : null; let A = [...new Set([0, ...(r.at || []), r.len])].sort((a, b) => a - b);
-  if (pt?.bay) { const j = r.bays.findIndex((i) => O.bays[i] === pt.bay); if (j >= 0) A = [r.at[j], r.at[j + 1]]; }
-  return { key: `r${r.id}:${A.length > 2 ? '' : A[0]}`, pts: A.map((s) => [sd.ax + sd.ux * (r.s0 + s), sd.az + sd.uz * (r.s0 + s)]), h: H };
+  if (!r || q.kind === 'fplug' || q.kind === 'funplug') { const at = pt?.x !== undefined ? pt : r ? null : plugAt(f); return at ? { key: q.id, spot: [at.x, at.z] } : null; } let A = [...new Set([0, ...(r.at || []), r.len])].sort((a, b) => a - b);
+  if (pt?.bay) { const j = r.bays.findIndex((i) => O.bays[i] === pt.bay); if (j >= 0) A = [r.at[j], r.at[j + 1]]; } else if (q.to > 0 && r.at?.length > q.to) A = r.at.slice(q.from || 0, q.to + 1);      // boards: his half of the stretch
+  return { key: `r${r.id}:${q.to > 0 && !pt?.bay ? `h${q.from || 0}` : A.length > 2 ? '' : A[0]}`, pts: A.map((s) => [sd.ax + sd.ux * (r.s0 + s), sd.az + sd.uz * (r.s0 + s)]), h: H };
 }
 
 export function makeSections({ scene, y = () => 0 }) {

@@ -102,7 +102,7 @@ export function makeMarks({ scene, S, place, surface, yard = null, fence = null,
     for (const r of F.runs) { const M = r.mesh; if (!M || M.state !== 'rolling') continue; let p = rolls.get(r); if (!p) rolls.set(r, p = pen()); const sd = F.sides[r.side], k = r.s0 + (M.from === 1 ? r.len - M.rolled : M.rolled), out = F.old ? 0.6 : -0.6, x = sd.ax + sd.ux * k + sd.nx * out, z = sd.az + sd.uz * k + sd.nz * out; const on = surface(x, z); lay(p, x, z, 1.5, SOFT.has(on) ? 0.46 : 0, DRAG, soilAt(x, z).dirt, high(on, x, z) + 0.004); }
   }
   function heavy(old) {
-    let a = 0; for (const p of old.scrap) { if (p.st !== 'held' || !p.ball || p.helped || a > 1) continue; const who = p.by === mine ? me?.state : pal()?.state; if (!who) continue; const n = -sin(who.heading), c = -cos(who.heading), L = 0.6 + p.len * 0.95, x = who.x + n * L, z = who.z + c * L, on = surface(x, z); lay(hauled[a++], x, z, 0.95, SOFT.has(on) ? 0.8 : 0, DRAG, soilAt(x, z).dirt, high(on, x, z) + 0.004); }
+    let a = 0; for (const p of old.scrap) { if (p.st !== 'held' || !p.ball || p.helped || a > 1) continue; const who = p.by === mine ? me?.state : pal()?.state; if (!who) continue; const n = -sin(who.heading), c = -cos(who.heading), L = 0.6 + p.len * 0.95, x = p.ex ? p.ex[0] : who.x + n * L, z = p.ex ? p.ex[1] : who.z + c * L, on = surface(x, z); lay(hauled[a++], x, z, 0.95, SOFT.has(on) ? 0.8 : 0, DRAG, soilAt(x, z).dirt, high(on, x, z) + 0.004); }
     while (a < 2) hauled[a++].on = false;
   }
   function update(dt) {

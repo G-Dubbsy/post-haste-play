@@ -3,8 +3,8 @@
 import * as THREE from 'three';
 import { AIM } from '../fence/look.js';
 
-/** Mesh by mesh, everything in a thing that can have an edge. */
-const solids = (all, most, put) => { let n = 0; for (const o of all) o.traverse((m) => { if (m.isMesh && n < most && !m.material?.transparent && m.geometry?.attributes.normal) { n++; put(m); } }); };
+/** Mesh by mesh, everything in a thing that can have an edge. A pile you see through has a box round it for that (cage, play/load.js). put(mesh, edge?, glow?) */
+const solids = (all, most, put) => { let n = 0; for (const o of all) o.traverse((m) => { const box = !!o.userData.cage, it = !!m.userData.cage; if (m.isMesh && n < most && !m.material?.transparent && m.geometry?.attributes.normal) { n++; put(m, box === it, !it); } }); };
 const RIM = (near, far) => (s) => { s.vertexShader = s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
     vec3 nE = normal;
     #ifdef USE_INSTANCING
@@ -30,7 +30,7 @@ export function makeGlow(scene, wide = false) {
   return {
     /** c: the lit one, or null. y: how high the ground is. */
     set(dt, c, y) {
-      const all = [].concat(c?.obj || []).filter((o) => o?.parent), id = all.map((o) => o.id).join(); if (id !== on) { clear(); on = id; if (id) { warm.forEach((q) => q.removeFromParent()); solids(all, 80, (m) => parts.push(twin(m, edge), twin(m, glow))); } }
+      const all = [].concat(c?.obj || []).filter((o) => o?.parent), id = all.map((o) => o.id).join(); if (id !== on) { clear(); on = id; if (id) { warm.forEach((q) => q.removeFromParent()); solids(all, 80, (m, a, b) => { if (a) parts.push(twin(m, edge)); if (b) parts.push(twin(m, glow)); }); } }
       t += dt; if (c) { edge.color.set(AIM.color[c.sort]); glow.color.set(AIM.color[c.sort]); } glow.opacity = AIM.glow * (0.7 + 0.3 * Math.sin(t * 5)) * (c?.soft ? 0.4 : 1); if (c?.beat) { edge.color.multiplyScalar(0.7 + 0.3 * Math.sin(t * 4)); if (c.flash) { edge.color.set('#ffffff'); glow.opacity = 0.2 + 0.7 * c.flash; } }      // beat: the edge breathes. flash: 1 to 0, once
       parts.forEach(follow);
       const F = c?.frame; frame.forEach((m, i) => { m.visible = !!F; if (!F) return; const [ax, az, bx, bz, h] = F, L = Math.hypot(bx - ax, bz - az), g = y(ax, az); m.material.color.set(AIM.color[c.sort]); m.rotation.y = -Math.atan2(bz - az, bx - ax); if (i < 2) { m.position.set(i ? bx : ax, g + h / 2, i ? bz : az); m.scale.set(0.12, h, 0.12); } else { m.position.set((ax + bx) / 2, g + (i === 2 ? 0.15 : h), (az + bz) / 2); m.scale.set(L, 0.12, 0.12); } });
@@ -39,7 +39,7 @@ export function makeGlow(scene, wide = false) {
     faint(list, lit, how) {
       const now = new Set(); let n = 0; for (const o of list) {
         if (o === lit || o.soft || o.moving || o.line || o.area || !o.obj || n >= 20) continue; const all = [].concat(o.obj).filter((q) => q?.parent); if (!all.length) continue; n++; const id = o.key, as = all.map((q) => q.id).join(); now.add(id);
-        let e = thin.get(id); if (e && e.as !== as) { drop(id); e = null; } if (!e) { const mat = spare.pop() || paper(); mat.color.set(AIM.color[o.sort]); e = { as, mat, parts: [] }; solids(all, 24, (m) => e.parts.push(twin(m, mat))); thin.set(id, e); } e.mat.opacity = how(o); e.parts.forEach(follow);
+        let e = thin.get(id); if (e && e.as !== as) { drop(id); e = null; } if (!e) { const mat = spare.pop() || paper(); mat.color.set(AIM.color[o.sort]); e = { as, mat, parts: [] }; solids(all, 24, (m, a) => { if (a) e.parts.push(twin(m, mat)); }); thin.set(id, e); } e.mat.opacity = how(o); e.parts.forEach(follow);
       }
       for (const id of [...thin.keys()]) if (!now.has(id)) drop(id);
     },
