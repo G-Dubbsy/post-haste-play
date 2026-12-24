@@ -17,6 +17,8 @@ import { oldOn } from '../fence/old.js';
 import { stepFor } from '../fence/passes/drive.js';
 import { plugAt } from '../fence/farm.js';
 import { isUp as runUp, between } from '../fence/passes/down.js';
+import { isLong, cures } from './site.js';
+import { makeFenceSync } from '../duo/fencesync.js';
 
 const { hypot, atan2 } = Math, NAMES = { house: 'the house', tree: 'a tree', yardfence: 'your own fence', yardgate: 'the gate', truck: 'your truck', pole: 'a pole', deck: 'the deck', shed: 'the shed', pool: 'the pool', hedge: 'the hedge', fence: "the neighbour's fence" };
 /** ?shape= ?height= ?colour= ?weight= ?kind= ?style= ?stain= ?old= ?posts= on the link force what the Project rolls. */
@@ -32,6 +34,7 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
   const C = S.customer, at = (x, z) => lotToWorld(C, x, z), J = project || makeProject(S, seed, ask()), { points, inside } = J; void at;
   const trees = S.trees.filter((t) => hypot(t.x - inside[0], t.z - inside[1]) < 55 && t.near).map((t) => ({ x: t.x, z: t.z, r: 10 * t.s }));
   const ground = makeGround({ seed, along: points, trees, from: S.customer.from }), fence = oldOn(makeFence({ points, ground, inside, gates: J.gates, closed: J.closed, pads: J.pads || [], spec: J.spec, house: J.house, gaps: J.gaps, pads: J.pads || [] }), J, { ground, inside, seed }), free = (x, z) => world.free(x, z, 1, (s) => /^yard|traffic/.test(s.tag || '')), st = me.state;
+  if (keep && isLong(J)) { fence.cure = cures(J); fence.book = makeFenceSync(fence, { boss: true }); }      // Career: one of several days (play/site.js)
   S.cut = fence.posts.map((p) => [p.x, p.z]);      // where a post goes through the front path the path is sawn out (play/place.js)
   fence.freeAt = (x, z) => world.free(x, z, 0.8, (s) => /^yard|traffic|auger/.test(s.tag || ''));      // nobody pulls mesh from inside the house
   fence.wallTo = (ax, az, bx, bz) => !!world.cross?.(ax, az, bx, bz);      // somebody's fence, ours, or the house between two places
@@ -42,7 +45,7 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
   fence.parked = () => [...rigs.filter((m) => me.on !== m), ...(fence.rig && !fence.rig.on ? [{ state: { x: fence.rig.x, z: fence.rig.z, heading: fence.rig.h }, solid: { hx: 3.1, hz: 4 } }] : [])];      // the machine stays where it was left: the work goes round it. fence.rig: the one with the post pounder on it (fence/passes/drive.js)
   /** One person: the same work list as for two (duo/work.js), with nobody at the other end. */
   const alone = () => { const hand = { st, get onAuger() { return onRig(); }, rig, get hopping() { return me.hopping; }, get full() { return !B.pass && (!!st.carry || !!st.busy); } }, B = makeWork({ fence, hand, auger, pal: { on: false, c: '', w: 0, cp: -1, ph: '', hp: 0, tk: '', ta: 0, mode: 'walk', name: '' }, boss: true, shout: emit, free }); return B; };
-  const build = duo ? duo.work(fence, me, auger, free, ex) : alone(), walled = new Map(); let clock = 0, warned = false, outing = null, tallyT = 0;
+  const build = duo ? duo.work(fence, me, auger, free, ex) : alone(), walled = new Map(); let clock = 0, cold = false, warned = false, outing = null, tallyT = 0;
   /** Beside side i, s feet along it and r feet in, facing down it. */
   const spot = (i, s, r) => { const q = fence.sides[i]; return [q.ax + q.ux * s + q.nx * r, q.az + q.uz * s + q.nz * r, atan2(-q.ux, -q.uz)]; };
   /** Where the auger waits for a side: lined up on the first post still to dig, clear of the corner behind it. */
@@ -51,7 +54,7 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
   const room = makeRoom({ S, fence, world, shape: J.shape, inside }), lay = layout(fence, needs(fence).need, spot, room.free, room, S.truck ? [S.truck.x, S.truck.z] : null);      // where everything else goes: decided before anybody is put anywhere
   dropOff({ fence, world, lay, auger, keep }); if (fence.spec.hot) plugAt(fence, (x, z) => lay.spots.every((q) => hypot(q.x - x, q.z - z) > 10));      // the energizer, not under a pile
   const G = {
-    room, lay, onWall: null, fence, build, rig, /** Career: this is the machine the work waits for now. */ digWith(m) { if (digs(m)) lastRig = m; }, ground, points, inside, spot, ahead, project: J, feet: fence.sides.reduce((a, s) => a + s.len, 0), par: J.par || fence.sides.reduce((a, s) => a + s.len, 0) * 2.6, get clock() { return clock; },
+    room, lay, onWall: null, fence, build, rig, /** Career: this is the machine the work waits for now. */ digWith(m) { if (digs(m)) lastRig = m; }, ground, points, inside, spot, ahead, project: J, feet: fence.sides.reduce((a, s) => a + s.len, 0), par: J.par || fence.sides.reduce((a, s) => a + s.len, 0) * 2.6, get clock() { return clock; }, /** Back at a yard of several days: the clock goes on where it was, once somebody works. */ wind(t) { clock = t; cold = true; },
     /** The next thing it would suggest is digging, and nobody is on the machine yet. */
     get waiting() { return !build.pass && !build.done && !build.hands && build.plan?.kind === 'dig' && !build.cut?.has(build.plan.side.i); },
     get working() { return build.working && !build.done; },
@@ -92,7 +95,7 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
     /** The machine is a drive away from the marks it is wanted at (for the pretend players: they are put there). */
     get far() { const a = rig().state, q = build.pass || build.plan; let d = 1e9; for (const p of q?.kind === 'dig' ? q.side.posts.map((i) => fence.posts[i]) : fence.posts) if (p.state === 'mark') d = Math.min(d, hypot(a.x - p.mx, a.z - p.mz)); return d > 27; }, /** Set by the page: he is on the ground, or getting up. */ down: null,
     step(dt, input) {
-      if (!build.pass && !duo) build.hands = !!G.byHand?.() && !onRig(); if (!build.done && (clock > 0 || build.pass)) clock += dt;
+      if (!build.pass && !duo) build.hands = !!G.byHand?.() && !onRig(); if (!build.done && ((clock > 0 && !cold) || build.pass)) { cold = false; clock += dt; }
       build.update(dt, input, { down: !!G.down?.() }); if (build.pass?.kind !== 'dig' && !build.pass?.free) G.warn();
       if ((tallyT -= dt) > 0) return; tallyT = 0.25; const all = build.tally(); solid();      // a run at a time, in whatever order they go up
       if (all && !build.done) { build.finish(); G.getOut(); const p = fence.posts[0]; emit('fenceDone', { x: p.x, y: 3, z: p.z, q: build.quality, money: build.money }); }
@@ -152,5 +155,7 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
   const offs = [on('twang', (d) => { if (d.far && fence.sides[d.side]) fence.sides[d.side].down = 9; }), on('bump', (d) => { if (d.far || !(d.v > 3) || !me.on || me.on.kind !== d.who || !rides() || me.hopping || sore > 0 || build.done || /gnome|traffic|auger|loader|^ex$/.test(d.tag || '')) return; sore = 2; const off = Math.min(Math.round(build.money), Math.round(4 + d.v * 2.5)); build.money -= off; build.streak = Math.floor(build.streak * 0.35); emit('digNote', { text: `You hit ${NAMES[d.tag] || 'something'}${off ? `. That is $${off} off` : ''}` }); })];
   /** Career: this Project is put away, the next one is here. Its fence stays standing. */
   yard.dispose = () => { for (const f of offs) f(); };
+  /** It stays as it is for now: what was solid here goes with its picture (play/standing.js). */
+  yard.clear = () => { for (const o of walled.values()) if (o) world.remove(o); walled.clear(); for (const r of gateOn) if (r.wall) world.remove(r.wall); gateOn.clear(); };
   return yard;
 }

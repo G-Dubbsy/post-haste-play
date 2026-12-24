@@ -12,8 +12,9 @@ export const SKILL = {
   sloppy: { lag: 0.30, hand: 0.09, steer: 0.75, dead: 1.9, shy: 1.2, late: 0.04, pour: 0.12 },
   bad: { lag: 0.42, hand: 0.18, steer: 0.4, dead: 4.0, shy: 9, late: 0.1, pour: 0.3 },
 };
-export function makeBot(level = 'good', seed = 7) {
-  const K = SKILL[level], R = makeRng(seed), seen = [];
+/** own: hands of his own, for a hired man (fence/hired.js). */
+export function makeBot(level = 'good', seed = 7, own = null) {
+  const K = own || SKILL[level], R = makeRng(seed), seen = [];
   const temp = makeTempBot(level, K, R);      // temp fence panels: fence/tempbots.js
   const farm = makeFarmBot(level, K, R);      // farm fence: fence/farmbots.js
   const tear = makeTearBot(K, R, level); let wm = null, t = 0, ease = 0, goal = null, lineT = 0, aim = null, target = null, hit = false, tap = 0, was = null, stood = null, cutTo = null;

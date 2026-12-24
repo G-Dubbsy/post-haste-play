@@ -14,6 +14,7 @@
 //   the plug                        once some hot wire is up. While it is in, nobody works on the fence (digging and machines go on): unplug it first
 // Going back: where the new fence shuts the machine out of holes that are left, one finished stretch may come down again (fence/passes/down.js). Its work is then simply open again, here and on the board.
 // duo/work.js asks the fence whether a piece is ready (ready). This says why not (why), and counts (part, board).
+import { cureWait } from '../fence/cure.js';
 import { bayFull } from '../fence/passes/board.js';
 import { rowsAt } from '../fence/wood.js';
 import { bracesOf, openBrace, shocks } from '../fence/farm.js';
@@ -43,6 +44,7 @@ export function why(f, q, at = null) {
     const m = q.kind === 'dig' ? sd.posts.map((i) => f.posts[i]).filter((p) => p.state === 'mark').map((p) => ({ w: inWay(f.old, p.mx, p.mz), d: at ? Math.hypot(p.mx - at.x, p.mz - at.z) : 0 })).filter((o) => o.w).sort((a, b) => a.d - b.d)[0] : null;
     if (m) return IN_WAY_SAY[m.w]; if (q.kind !== 'set') return 'Take the old fence out of this side first';
   }
+  { const c = r && cureWait(f, r); if (c) return c; }      // a Project of several days
   /** So many of these posts are not standing yet. */
   const stand = (ids) => {
     const a = ids.map((i) => f.posts[i]).filter((p) => p.state !== 'set'), n = a.length, gate = q.kind === 'gate' || q.kind === 'tgate', what = f.spec.temp ? 'base' : gate ? 'gate post' : a.every((p) => p.driven) ? (a.some((p) => p.terminal) ? 'post' : 'line post') : 'post'; if (!n) return '';

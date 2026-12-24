@@ -103,7 +103,8 @@ function lotGround(b, S, l) {
     if (l.field) { const g = S.field.gap, dirt = C('#8a7452'); for (const [x, z, rx, rz, t] of [[g.x, g.z, 9, 4.4, 0], [g.x, g.z, 5.5, 5.4, 0.006], [...S.field.trough, 6, 4.2, 0]]) b.poly(Array.from({ length: 14 }, (_, i) => { const a = -i / 14 * 6.2832, k = 0.86 + 0.14 * Math.sin(i * 2.4 + x); return [x + Math.cos(a) * rx * k, 0.022 + t, z + Math.sin(a) * rz * k]; }), dirt, SKIN.dirt); }
     const s = l.side > 0 ? -1 : 1, d = l.house.drive, [dc, dk] = DRIVE[d.mat], ua = l.u + s * d.x0, ub = l.u + s * d.x1, vz = (z) => l.v - l.side * z;
     strip(b, Math.min(ua, ub), Math.max(ua, ub), Math.min(vz(0), vz(d.z0)), Math.max(vz(0), vz(d.z0)), 0.06, C(dc), dk, undefined, 0.08);
-    for (const p of l.house.pads || []) { const [pc, pk] = DRIVE[p.mat], a = l.u + s * p.x0, e = l.u + s * p.x1; strip(b, Math.min(a, e), Math.max(a, e), Math.min(vz(p.z0), vz(p.z1)), Math.max(vz(p.z0), vz(p.z1)), /gravel|sand|clay/.test(p.mat) ? 0.035 : 0.055, C(pc), pk, undefined, 0.08); }
+    const piece = (p, y, col, skin, o) => b.out(p.pts.map(([x, z]) => [l.u + s * x, y, vz(z)]), [0, 1, 0], col, skin, o); if (l.mow) { const c = lawnTint(S, l); for (const p of l.mow) piece(p, 0.02, [c.r * p.k, c.g * p.k, c.b * p.k], SKIN.lawn, { uv: p.pts.map(() => [0, 0]) }); }
+    for (const p of l.house.pads || []) { const [pc, pk] = DRIVE[p.mat]; if (p.pts) { piece(p, 0.035, C(pc), pk); continue; } const a = l.u + s * p.x0, e = l.u + s * p.x1; strip(b, Math.min(a, e), Math.max(a, e), Math.min(vz(p.z0), vz(p.z1)), Math.max(vz(p.z0), vz(p.z1)), /gravel|sand|clay/.test(p.mat) ? 0.035 : 0.055, C(pc), pk, undefined, 0.08); }
 }
 
 /** Front path from the porch steps to the sidewalk or the driveway. In lot feet. */
@@ -131,11 +132,13 @@ export class GrassMap {
       if (!l.inner || !seen(l.u - l.w, l.v - l.depth - 20, l.u + l.w, l.v + l.depth + 20)) continue;
       g.fillStyle = style(lawnTint(S, l)); rect(l.u - l.w / 2, l.v, l.u + l.w / 2, l.v + l.side * l.depth); if (l.field) for (const [x0, z0, x1, z1, K] of fieldRects(l)) { g.fillStyle = style(pasture(S, l, K)); rect(x0, z0, x1, z1); } g.fillStyle = '#000'; if (l.field) for (const [x, z] of [[S.field.gap.x, S.field.gap.z], S.field.trough]) rect(x - 5, z - 3.6, x + 5, z + 3.6);
       const R = (x0, x1, z0, z1, m = 0.4) => { const a = lotToWorld(l, x0 - m, z0 - m), c = lotToWorld(l, x1 + m, z1 + m); rect(a[0], a[1], c[0], c[1]); };
-      const H = l.house; for (const v of H.vols) R(v.x0, v.x1, v.z0, v.z1); R(H.drive.x0, H.drive.x1, H.drive.z0, 12); for (const p of H.pads || []) R(p.x0, p.x1, p.z0, p.z1); for (const p of H.aprons || []) R(p.x0, p.x1, 0, 12); R(H.porch.x0, H.porch.x1, H.porch.z0, H.porch.z1); R(H.porch.stair - 2.4, H.porch.stair + 2.4, H.porch.z1, H.porch.z1 + 2.4);
+      const H = l.house; for (const v of H.vols) R(v.x0, v.x1, v.z0, v.z1); R(H.drive.x0, H.drive.x1, H.drive.z0, 12); for (const p of H.pads || []) if (!p.pts) R(p.x0, p.x1, p.z0, p.z1); for (const p of H.aprons || []) R(p.x0, p.x1, 0, 12); R(H.porch.x0, H.porch.x1, H.porch.z0, H.porch.z1); R(H.porch.stair - 2.4, H.porch.stair + 2.4, H.porch.z1, H.porch.z1 + 2.4);
       if (H.detGarage) R(H.detGarage.x - 7, H.detGarage.x + 7, H.detGarage.z1 - H.detGarage.d, H.detGarage.z1);
       if (H.deck) R(H.deck.x0, H.deck.x1, H.deck.z0, H.deck.z1); for (const q of l.beds || []) R(q.x0, q.x1, q.z0, q.z1);
       for (const it of l.items) { const r = { apron: [it.hw, it.hd], pool: [(it.wx || 14) + 3, (it.wz || 8) + 3], roundPool: [9.5, 9.5], shed: [5, 5], workshop: [8, 7], garden: [10.5, 7.5], beds: [5, 2.4], firepit: [6.8, 6.8], gazebo: [6.8, 6.8], kidpool: [3, 3], ring: [it.r, it.r], ac: [1.5, 1.5], doghouse: [2, 2] }[it.t]; if (r) R(it.x - r[0], it.x + r[0], it.z - r[1], it.z + r[1]); if (it.t === 'path') R(it.x0, it.x1, it.z0, 0); }
     }
+    // ground with an outline of its own, over every lot it reaches (gen/places.js)
+    for (const l of S.lots) if (l.mow && seen(l.u - 300, l.v - 300, l.u + 300, l.v + 300)) { const c = lawnTint(S, l), fill = (p, w) => { g.beginPath(); p.pts.forEach(([x, z], i) => { const q = lotToWorld(l, x, z); g[i ? 'lineTo' : 'moveTo']((q[0] - X) * PX, (q[1] - Z) * PX); }); g.closePath(); g.fill(); if (w) { g.lineWidth = w; g.stroke(); } }; for (const p of l.mow) { g.fillStyle = style(c.clone().multiplyScalar(p.k)); fill(p); } g.fillStyle = g.strokeStyle = '#000'; for (const p of l.house.pads) if (p.pts) fill(p, 0.8 * PX); }
     this.tex.value.needsUpdate = true;
   }
 }

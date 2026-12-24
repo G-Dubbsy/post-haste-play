@@ -106,10 +106,10 @@ export function makeLeap({ st, world, emit, surface = () => 'grass' }) {
 /** The truck and the trailer as places to stand. full(): is there a pallet in the box? Then, or when the box has a cover on it, he goes up on top. */
 export function rigDecks({ truck, trailer, full = () => false }) {
   const local = (x, z) => { const s = truck.state, dx = x - s.x, dz = z - s.z, S = sin(s.heading), C = cos(s.heading); return [dx * C - dz * S, dx * S + dz * C]; }, rack = () => truck.spec.rack + 0.45, open = () => !truck.spec.shut && !full();
-  const mine = (s) => s === truck.solid, tow = (s) => !!s.tow;
+  const mine = (s) => s === truck.solid, tow = (s) => !!s.tow, on = ([front, back, half], x, z) => { const [a, b] = local(x, z); return abs(a) < half && b > front && b < back; }, floor = () => truck.spec.floor || [4.6, 9.9, 2.75], rails = () => truck.spec.rails || [-3.1, 9.9, 2.9], T = () => trailer.spec || { front: -8.6, back: 7.4, deck: 2 };      // each truck and trailer its own (actors/trucks.js, trailers.js)
   return [
-    { kind: 'bed', low: true, front: 4.6, get over() { return rack(); }, state: truck.state, owns: mine, at(x, z) { if (!open()) return null; const [a, b] = local(x, z); return abs(a) < 2.75 && b > 4.6 && b < 9.9 ? truck.spec.bed : null; } },
-    { kind: 'truck', get over() { return rack(); }, state: truck.state, owns: mine, at(x, z) { const [a, b] = local(x, z); return abs(a) < 2.9 && b > -3.1 && b < 9.9 ? rack() : null; } },
-    { kind: 'trailer', front: -5.6, over: 2, state: trailer.state, owns: tow, at(x, z) { const { lz } = trailer.local(x, z); return lz > -5.6 && lz < 7.5 ? trailer.lift(x, z) : null; } },
+    { kind: 'bed', low: true, get front() { return floor()[0]; }, get over() { return rack(); }, state: truck.state, owns: mine, at(x, z) { return open() && on(floor(), x, z) ? truck.spec.bed : null; } },
+    { kind: 'truck', get over() { return rack(); }, state: truck.state, owns: mine, at(x, z) { return on(rails(), x, z) ? rack() : null; } },
+    { kind: 'trailer', get front() { return T().front + 3; }, get over() { return T().deck; }, state: trailer.state, owns: tow, at(x, z) { const { lz } = trailer.local(x, z); return lz > T().front + 3 && lz < T().back + 0.1 ? trailer.lift(x, z) : null; } },
   ];
 }

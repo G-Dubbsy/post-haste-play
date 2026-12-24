@@ -62,6 +62,7 @@ export function makePeople(T, seed, { emit = () => {} } = {}) {
     const l = p.mow, M = l?.mower;
     if (p.mode === 'toMower') { if (stroll(p, dt, W, 4.6, { stop: 0.7 })) { set(p, 'cord'); p.pulls = 0; } p.pose = gaitPose(p); }
     else if (p.mode === 'cord') { p.x += (behind(M)[0] - p.x) * Math.min(1, dt * 3); p.z += (behind(M)[1] - p.z) * Math.min(1, dt * 3); p.h = toward(p.h, M.h, dt * 5); p.v = 0; p.pose = 'pull'; if (p.mt > 0.9 + p.pulls * 0.9 && p.pulls < 2) { p.pulls++; emit('starter', { x: M.x, z: M.z, gain: 0.5, rate: 1.5 }); } if (p.mt > 3) { M.on = 1; set(p, 'mow', { turn: 0 }); p.free = true; } }
+    else if (p.mode === 'mow' && W.wet) { M.on = 0; M.load = 0; l.state = 'left'; set(p, 'wipe'); }      // rain: he leaves it as it is
     else if (p.mode === 'mow') {
       const z = l.z1 - (l.row + 0.5) * (l.z1 - l.z0) / l.rows, from = l.dir > 0 ? l.x0 : l.x1, to = l.dir > 0 ? l.x1 : l.x0; p.pose = 'mow';
       if (p.turn > 0) {                               // swing it round at the end of the row

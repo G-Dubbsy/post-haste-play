@@ -7,6 +7,7 @@
 //   loadOf(co, machine)     feet of fence the crew gets on for one trip      fill(total, feet, room, bulk)   which pieces that is
 //   lines: every dollar in and out today, { k, t, m }: k is one of KINDS, t the words, m dollars (in +, out -). The day sheet adds them up
 // The company never goes broke. Buying and renting stop at what is there; wages, the shop and a fine can put it under $0, and then he earns it back.
+import { wages } from './hire.js';
 import { TRUCKS, TRAILERS, RIGS, EXTRAS, COST, PERK, BULK } from './prices.js';
 
 export const GOODS = [...TRUCKS, ...TRAILERS, ...RIGS, ...EXTRAS], START = ['old', 'small', 'auger'];
@@ -65,11 +66,11 @@ export function topOff(on, want, room, w) { const n = { ...on }, out = {}; for (
 /** What it all takes, in feet of fence. */
 export const bulk = (n, w) => ORDER.reduce((a, k) => a + (n[k] || 0) * w[k], 0);
 
-// ── The day's costs ──
+// ── The day's costs ── wages: play/hire.js
 /** What today will still cost at the end of it: wages for whoever worked beside him, and the shop. */
-export const due = (co) => ({ wages: co.today.crew * COST.wage, shop: COST.shop });
+export const due = (co) => ({ wages: wages(co).sum, shop: COST.shop });
 /** The end of the day: wages and the shop are paid. */
-export function closeDay(co) { const d = due(co), n = co.today.crew; if (d.wages) pay(co, 'wages', `${n} ${n === 1 ? 'helper' : 'helpers'}, $${COST.wage} each`, d.wages); pay(co, 'shop', 'The shop, a day', d.shop); }
+export function closeDay(co) { const d = due(co), W = wages(co), n = W.day; for (const m of W.men) pay(co, 'wages', `${m.name}, a day`, m.wage); if (n) pay(co, 'wages', `${n} ${n === 1 ? 'helper' : 'helpers'} for the day, $${COST.wage} each`, n * COST.wage); pay(co, 'shop', 'The shop, a day', d.shop); }
 /** What fixing the lawn costs for this many feet of ruts. */
 export const lawnBill = (feet) => min(COST.rutMost, round(max(0, feet) * COST.rut));
 /** The lawn is put right after a Project. Gives back what it cost. */

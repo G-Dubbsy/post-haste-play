@@ -35,7 +35,7 @@ const CELL = 230;                                     // feet of street per cell
 const REACH = { high: [165, 480, 340], low: [80, 260, 190] };   // up close within, down the street within, shadows within
 const KEEP = 34;                                      // built cells held on to after he has moved away
 const PARTS = ['paint', 'leaves', 'net', 'contact'];
-const FAR_ITEMS = new Set(['shed', 'workshop', 'pool', 'car', 'boat', 'gazebo', 'container', 'trailer', 'rig', 'boxtruck', 'tanker', 'tank', 'silo', 'driveshed', 'heap', 'playset', 'schoolbus', 'scaffold', 'bleachers', 'scoreboard']), MID_SKIP = new Set(['table', 'ball', 'planter', 'birdbath', 'wheelbarrow', 'bike', 'lounger', 'bbq', 'chairs', 'ring', 'path', 'rainbarrel', 'woodpile', 'trashcan', 'bouncer', 'bikerack']);
+const FAR_ITEMS = new Set(['shed', 'workshop', 'pool', 'car', 'boat', 'gazebo', 'container', 'trailer', 'rig', 'boxtruck', 'tanker', 'tank', 'silo', 'driveshed', 'heap', 'playset', 'schoolbus', 'scaffold', 'bleachers', 'scoreboard']), MID_SKIP = new Set(['table', 'ball', 'planter', 'birdbath', 'wheelbarrow', 'bike', 'lounger', 'bbq', 'chairs', 'ring', 'path', 'rainbarrel', 'woodpile', 'trashcan', 'bouncer', 'bikerack', 'batter', 'batrack']);
 const DARK = { trailer: [4.2, 24], rig: [4.2, 33.5], boxtruck: [4.2, 13], tanker: [4.2, 22], flat: [4.2, 22], driveshed: [19, 27], tractor: [3.6, 7.4], loaderbig: [4.6, 10], bale: [2.2, 2.2], trough: [3.4, 1.2], container: [10, 4], dumpster: [2.2, 3.9], pallets: [2.1, 2.1], piperack: [1.9, 5.2], drums: [2, 2], shed: [5, 4], workshop: [8, 6], car: [3, 7.6], bins: [2, 1.2], boat: [2.5, 8], roundPool: [8, 8], doghouse: [1.5, 2], bench: [2.7, 0.9], picnic: [3, 2.6], trashcan: [0.8, 0.8], playset: [4.8, 1.8], schoolbus: [4, 17.2], scaffold: [9.8, 2.2], bricks: [1.9, 1.9], bleachers: [8.8, 3.6], scoreboard: [8.5, 0.5] };
 
 /** Many copies of one plant in one draw. Refilled when the cells up close change. */
@@ -98,10 +98,10 @@ export class World {
     for (const s of S.signs) cellAt(s.u, s.v).signs.push(s);
     for (const q of S.plots) cellAt(q.x, q.z).plots.push(q);
     for (const q of S.crops) { const nx = Math.max(1, Math.round((q.x1 - q.x0) / 110)), nz = Math.max(1, Math.round((q.z1 - q.z0) / 110)); for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const p = { kind: q.kind, x0: q.x0 + (q.x1 - q.x0) * i / nx, x1: q.x0 + (q.x1 - q.x0) * (i + 1) / nx, z0: q.z0 + (q.z1 - q.z0) * j / nz, z1: q.z0 + (q.z1 - q.z0) * (j + 1) / nz, edge: [!i, !j, i === nx - 1, j === nz - 1] }; cellAt((p.x0 + p.x1) / 2, (p.z0 + p.z1) / 2).crops.push(p); } }      // a field in pieces, each with the cell it stands in
-    for (const t of S.bushes) if (reach(t.x, t.z)) cellAt(t.x, t.z).bushes.push(t);
+    for (const t of S.bushes) if (S.seasonName === 'winter' && t.kind === 'flower') continue; else if (reach(t.x, t.z)) cellAt(t.x, t.z).bushes.push(t);
     const out = [0, 1, 2, 3].map(() => ({ b: new Builder(), L: new Leaves() })); for (const o of out) o.b.warp = drape;
-    const side = (x, z) => out[x < I.u0 - 30 ? 0 : x > I.u1 + 30 ? 1 : z < 0 ? 2 : 3], FR = stream(S.seed, 'far trees');
-    for (const t of S.trees) { t.sy = 0.92 + ((t.rot * 10) % 1) * 0.16; if (reach(t.x, t.z)) cellAt(t.x, t.z).trees.push(t); else { const { L } = side(t.x, t.z); L.at(t.x, land.height(t.x, t.z), t.z, t.s, t.rot, C(t.tint), t.sy); growTree(L, t.kind, FR, 0); } }
+    const side = (x, z) => out[x < I.u0 - 30 ? 0 : x > I.u1 + 30 ? 1 : z < 0 ? 2 : 3], FR = stream(S.seed, 'far trees'), bare = S.seasonName === 'winter';
+    for (const t of S.trees) { t.sy = 0.92 + ((t.rot * 10) % 1) * 0.16; if (reach(t.x, t.z)) cellAt(t.x, t.z).trees.push(t); else { const { L } = side(t.x, t.z); L.at(t.x, land.height(t.x, t.z), t.z, t.s, t.rot, C(t.tint), t.sy); growTree(L, t.kind, FR, 0, bare); } }
 
     // ── Far blocks, and what closes each side of town ──
     for (const l of S.lots) if (!l.inner) { const o = side(l.x, l.z), ctx = { b: o.b, net: null, L: o.L, lod: 0, bush() {} }; onto(o.b, l); drawHouse(o.b, l.house, 0); for (const it of l.items) if (FAR_ITEMS.has(it.t)) drawItem(ctx, { ...it, lite: true }); if (l.side > 0) for (const f of l.fences || []) drawFence(ctx, f, 0, FR); o.b.pop(); }
@@ -110,7 +110,7 @@ export class World {
       const b = new Builder(), net = new Builder(); b.later = later;
       drawEdge({ b, net, words: (x, y, z, w, h, text, style) => { const f = b.f; words.plate(f.x + x * f.c + z * f.s, f.y + y, f.z - x * f.s + z * f.c, w, h, e.rot + Math.PI, text, style); } }, e, lawn);
       const m = add(b.mesh(M.paint), true), o = out['WENS'.indexOf(e.side)]; m.userData.edge = e; this.sides.push(m); if (net.tris) { const q = net.mesh(M.net); q.renderOrder = 2; add(q, false); }
-      for (let x = e.run[0] + 30; x < e.run[1] - 30; x += FR.range(26, 60)) { if (Math.abs(x) < 46) continue; const [tx, tz] = lotToWorld(e, x, FR.range(222, 240)), k = FR.pick(['maple', 'oak', 'birch', 'spruce', 'spruce']); o.L.at(tx, land.height(tx, tz), tz, FR.range(0.8, 1.15), FR.range(0, 6), C(FR.pick(k === 'spruce' ? S.season.conifer : S.season.leaf))); growTree(o.L, k, FR, 0); }
+      for (let x = e.run[0] + 30; x < e.run[1] - 30; x += FR.range(26, 60)) { if (Math.abs(x) < 46) continue; const [tx, tz] = lotToWorld(e, x, FR.range(222, 240)), k = FR.pick(['maple', 'oak', 'birch', 'spruce', 'spruce']); o.L.at(tx, land.height(tx, tz), tz, FR.range(0.8, 1.15), FR.range(0, 6), C(FR.pick(k === 'spruce' ? S.season.conifer : S.season.leaf))); growTree(o.L, k, FR, 0, bare); }
     }
     if (later.length) { const shut = () => { const b = new Builder(); drawLater(b, later); return add(b.mesh(M.paint), true); }; let m = shut(); whenKit(() => { if (this.over) return; const n = shut(); m.removeFromParent(); m.geometry.dispose(); m = n; }); }      // the barricades and cones, by themselves
     whenKit(() => { if (this.over) return; if (this.work) { while (!this.work.next().done); this.work = null; } for (const c of this.cells) if (c.made[2]) { if (c.shown === 2) c.stale = true; else this.unmake(c, 2); } });      // the kit is in: what stands in the yards is drawn again, a bit a frame, the old one staying up until then
@@ -129,7 +129,7 @@ export class World {
 
     // ── Plants up close, drawn many at once ──
     this.plants = {};
-    for (const k of ['maple', 'oak', 'birch', 'small', 'spruce', 'cedar']) { const L = new Leaves(); growTree(L, k, stream(S.seed, `shape/${k}`), 2); this.plants[k] = new Plants(L.geometry(), M, this.root); }
+    for (const k of ['maple', 'oak', 'birch', 'small', 'spruce', 'cedar']) { const L = new Leaves(); growTree(L, k, stream(S.seed, `shape/${k}`), 2, bare); this.plants[k] = new Plants(L.geometry(), M, this.root); }
     for (const k of ['round', 'loose', 'flower']) { const L = new Leaves(); growBush(L, k, stream(3, `bush/${k}`)); this.plants[k] = new Plants(L.geometry(), M, this.root); }
 
     this.country(S, M, add); this.grass(S, M, add); if (birds) this.birds(S, M, add);
@@ -169,7 +169,7 @@ export class World {
     if (lod) for (const s of c.signs) { const at = mark(); drawSign(b, s, s.u, 0, s.v); part(s, at); }
     for (const t of c.trees) {
       if (lod) contact.disc(t.x, t.z, 0.6, 5.5 * t.s, 0.4); if (lod === 2) continue;
-      L.at(t.x, 0, t.z, t.s, t.rot, C(t.tint), t.sy); growTree(L, t.kind, stream(S.seed, `shape/${t.kind}`), lod); if (lod) yield;
+      L.at(t.x, 0, t.z, t.s, t.rot, C(t.tint), t.sy); growTree(L, t.kind, stream(S.seed, `shape/${t.kind}`), lod, S.seasonName === 'winter'); if (lod) yield;
     }
     if (!lod) { c.made[0] = g; return; }
     if (lod === 1) for (const t of c.bushes) if (t.kind !== 'flower') { L.at(t.x, t.y || 0, t.z, t.s, t.rot, C(t.tint)); growBush(L, t.kind, stream(3, `bush/${t.kind}`), 1); }
@@ -279,7 +279,7 @@ export class World {
     this.map = new GrassMap(S); this.uCam = { value: new THREE.Vector3() };
     const m = new THREE.MeshLambertMaterial({ map: M.map, alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }), far = 42;
     dress(m, {
-      vertPars: `attribute vec4 aOff; attribute float aSway; uniform sampler2D uMask; uniform vec3 uCam, uMaskAt; uniform vec4 uField; uniform float uTime; varying vec3 vTint; varying float vH;`,
+      out: true, vertPars: `attribute vec4 aOff; attribute float aSway; uniform sampler2D uMask; uniform vec3 uCam, uMaskAt; uniform vec4 uField; uniform float uTime; varying vec3 vTint; varying float vH;`,
       vertNormal: 'objectNormal = vec3(0.,1.,0.);',
       vert: /* glsl */`
         { vec2 c = aOff.xy*${(far * 2).toFixed(1)}; vec2 w = uCam.xz + mod(c - uCam.xz, ${(far * 2).toFixed(1)}) - ${far.toFixed(1)};
@@ -310,7 +310,7 @@ export class World {
   quality(high) { this.reach = high ? REACH.high : REACH.low; this.tufts.geometry.instanceCount = high ? this.tuftCount : 0; this.tufts.visible = high; for (const f of this.forest) f.count = Math.floor(f.userData.full * (high ? 1 : 0.5)); }
   update(cam) {
     const p = cam.position; this.uCam.value.copy(p); this.look(p.x, p.z, 2);
-    this.tufts.visible = p.y < 26 && this.tufts.geometry.instanceCount > 0; if (this.tufts.visible) this.map.follow(p.x, p.z);
+    this.tufts.visible = p.y < 26 && U.uSnow.value < 0.3 && this.tufts.geometry.instanceCount > 0; if (this.tufts.visible) this.map.follow(p.x, p.z);
   }
   dispose() { this.over = true; this.root.removeFromParent(); for (const c of this.cells) for (const l of [0, 1, 2]) this.unmake(c, l); for (const k in this.plants) { this.plants[k].drop(); this.plants[k].geo.dispose(); } for (const g of this.disposables) g.dispose(); for (const m of this.own) m.dispose(); this.root.traverse((o) => { if (o.isInstancedMesh) o.dispose(); }); }
 }

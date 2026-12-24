@@ -54,6 +54,8 @@ export function makeHelp({ S, yard, world, truck, auger, seed }) {
     crew, pile, tap, roam, hauler, tidy, hauling: false, take() { lent = true; }, free() { if (lent) { lent = false; tidy.give(chores || [{ do: 'idle', secs: 5 }]); } },
     /** Some Projects get a third man, with a length of pipe on his shoulder (play/cast.js). */
     third() { pipe = man(3, apart(), 4.6); return pipe; },
+    /** One of the hired crew (play/gang.js): i, the number on the list. */
+    hire(i) { return man(20 + i * 3, roam(1.6, 9), 5.2); },
     /** What's lying around. mh.add does nothing on Calm. */
     scatter(mh0, full, clutter = 1) {
       // pointing (?point=1): everything lies where it always did. Only what would lie half over another kind of thing, or over the work on the fence, moves a little (play/grabs.js)

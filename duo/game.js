@@ -25,7 +25,7 @@ const gradesOf = (B) => [Math.round(B.cost || 0), B.bads || 0, B.awfuls || 0, Ma
 export function makeDuo(role) {
   const up = parent.PHLINK, link = up.link, boss = role === 'host', out = OUT[role], inn = IN[role], me0 = boss ? 'h' : 'g', you0 = boss ? 'g' : 'h', clock = makeClock(), guides = new Map(), now = {}, queue = [], told = [];
   const pal = { on: false, c: '', w: 0, cp: -1, ph: '', h: 0, T: 0, hp: 0, mode: 'walk', x: 0, z: 0, get name() { return up.pal || (boss ? 'Your friend' : 'The host'); } };
-  let N = up.yard.n, turning = 0, told2 = false, chain = Promise.resolve(), folk = [], P = null, mh = null, you = null, rec = null, level = 0, playing = false, mateReady = false, tick = 0, sent = {}, known = {}, lastK = '', replay = false, grab = 0, hold = false, down = false, held = null, asked = 0, full = false, ended = null, idle = 0, secs = 0, parked = -1, sayLeft = 0, tellT = 0, frozen = false, back = null, wasOn = false, idled = false; const offAt = {}, stat = { pulls: 0, holes: 0 };
+  let N = up.yard.n, turning = 0, told2 = false, chain = Promise.resolve(), folk = [], P = null, mh = null, you = null, rec = null, level = 0, playing = false, mateReady = false, tick = 0, sent = {}, known = {}, lastK = '', replay = false, grab = 0, hold = false, down = false, held = null, asked = 0, full = false, ended = null, idle = 0, secs = 0, parked = -1, sayLeft = 0, tellT = 0, frozen = false, back = null, wasOn = false, idled = false, cold = false; const offAt = {}, stat = { pulls: 0, holes: 0 };
   const track = (k) => { let g = guides.get(k); if (!g) guides.set(k, g = makeGuide(trackFor[k[0]] || {})); return g; };
   const send = (m) => link.send({ ...m, n: N }), T = () => round(performance.now()) / 1000, time = () => clock.t;
   const D = { ask: (w, v) => send({ t: 'do', w, v }), boss, guest: !boss, pal, link, get now() { return now; }, get playing() { return playing; }, get mateReady() { return mateReady; }, get delay() { return clock.delay; }, onGo: null, /** Career: what play/careerplay.js gives and takes (null in Quick Build), and what to do when the host took a call. */ career: null, onCall: null, onDay: null, had: false, get ended() { return ended; }, /** Dollars the friend has earned on this Project. */ get earned() { return now.me?.d ?? D.lastMe?.d ?? 0; }, get name() { return up.name || 'You'; }, next: (at, seed, from) => up.next(at, seed, from), look: LOOKS[role] };
@@ -54,6 +54,8 @@ export function makeDuo(role) {
     on('meshSnap', (d) => { if (d.two > 0.3) { if (!d.far) stat.pulls++; tipOver(d); } });
     tag = document.createElement('div'); tag.className = 'soft off'; tag.style.cssText = 'position:fixed;left:0;top:0;font-weight:800;font-size:16px;pointer-events:none;white-space:nowrap;transition:opacity .25s'; document.body.append(tag);
   };
+  /** Not the host: everybody on the crew, the third man and the hired ones too, as bodies the host moves. */
+  D.crew = (list) => { folk.splice(0, folk.length, ...list); return D.mirror.crew(); };
   let tag = null;
 
   // ── Career: the next Project in the same page ──
@@ -62,7 +64,7 @@ export function makeDuo(role) {
   function hush() { turning++; playing = false; queue.length = 0; told.length = 0; guides.clear(); for (const k in now) delete now[k]; }
   /** The new yard is here. */
   D.retarget = ({ yard, build, fence, help }) => {
-    Object.assign(P, { yard, build, fence, help }); ended = null; secs = 0; stat.pulls = stat.holes = 0; sent = {}; known = {}; lastK = ''; if (boss) back = null; D.lastMe = null; asked = 0; held = null; hold = down = false; D.had = pal.on; Object.assign(pal, { c: '', w: 0, cp: -1, ph: '', hp: 0, tk: '', ta: 0 }); if (D.body) D.body.state.carry = null;
+    Object.assign(P, { yard, build, fence, help }); ended = null; secs = 0; cold = false; stat.pulls = stat.holes = 0; sent = {}; known = {}; lastK = ''; if (boss) back = null; D.lastMe = null; asked = 0; held = null; hold = down = false; D.had = pal.on; Object.assign(pal, { c: '', w: 0, cp: -1, ph: '', hp: 0, tk: '', ta: 0 }); if (D.body) D.body.state.carry = null;
     if (!boss) { folk.splice(0, folk.length, ...help.crew); D.mirror.reset(); }
   };
 
@@ -86,7 +88,7 @@ export function makeDuo(role) {
     const st = P.me.state, B = P.build, tr = {}, meta = {}, o = { meta, track(k, a) { if (all || !same(sent[k], a)) tr[k] = sent[k] = a; } }, w = B.working ? 1 : 0, long = !w && you?.pipe && st.carry;
     meta.me = { m: st.mode, p: st.pose || 'idle', c: st.carry || '', t: st.prop || '', n: P.haul?.load?.arm?.n, w, l: long ? 1 : 0, d: round(B.money), b: round(B.best), h: B.hits || 0, q: round((B.sumQ || 0) * 100) / 100, u: stat.pulls, v: stat.holes, x: gradesOf(B) }; o.track(`p${me0}`, [...standing(st), boss ? round((you?.y || 0) * 100) / 100 : 0, round((st.fly || 0) * 100) / 100, round((st.tip || 0) * 100) / 100, round((st.gas || 0) * 100) / 100, round((st.up || 0) * 100) / 100, round((st.back || 0) * 100) / 100]); if (long) o.track(`l${me0}`, sayPipe(you.pipe));
     for (const m of P.machines) if (boss ? D.body.machine !== m : P.me.on === m) o.track(`m${m.kind[0]}`, sayMachine(m));
-    if (boss) { meta.own = Object.fromEntries(P.machines.map((m) => [m.kind, P.me.on === m ? 'h' : D.body.machine === m ? 'g' : ''])); meta.gr = grab; meta.lo = held || ''; meta.ck = Math.floor(secs); if (P.haul) Object.assign(meta, P.haul.pack()); if (P.folks) Object.assign(meta, P.folks.pack()); if (B.kit) Object.assign(meta, B.kit.pack()); if (P.wrap?.own) Object.assign(meta, P.wrap.pack()); if (P.ready) Object.assign(meta, P.ready.pack()); if (D.career) Object.assign(meta, D.career.pack()); teller?.(o, all || tick % 2 === 0); } else { meta.g = D.ack; if (D.career) meta.fz = D.career.fined; }
+    if (boss) { meta.own = Object.fromEntries(P.machines.map((m) => [m.kind, P.me.on === m ? 'h' : D.body.machine === m ? 'g' : ''])); meta.gr = grab; meta.lo = held || ''; meta.ck = Math.floor(secs); if (P.haul) Object.assign(meta, P.haul.pack()); if (P.folks) Object.assign(meta, P.folks.pack()); if (B.kit) Object.assign(meta, B.kit.pack()); if (P.wrap?.own) Object.assign(meta, P.wrap.pack()); if (P.ready) Object.assign(meta, P.ready.pack()); if (P.weather) Object.assign(meta, P.weather.pack()); if (D.career) Object.assign(meta, D.career.pack()); teller?.(o, all || tick % 2 === 0); } else { meta.g = D.ack; if (D.career) meta.fz = D.career.fined; }
     if (all) known = {}; const m = { t: 's', T: T() }, d = diff(known, meta), f = all ? D.sync.all() : D.sync.take(), k = JSON.stringify(B.wire); if (Object.keys(tr).length) m.m = tr; if (d) m.d = d; if (f) m.f = f; const ot = D.tsync && (all ? D.tsync.all() : D.tsync.take()); if (ot) m.o = ot; if (told.length) m.e = told.splice(0); if (k !== lastK || all) { lastK = k; m.k = B.wire; } send(m); tick++;
   }
   /** Somebody has just come in: tell them everything. */
@@ -147,10 +149,10 @@ export function makeDuo(role) {
   /** play/yard.js, for two: same names, other rules. */
   D.yard = (G, { solid, parking }) => {
     const { build, fence } = G; let last = null, lone = 0; const duo = {
-      get clock() { return secs; }, choices: () => build.choices(), get lacking() { return build.lacking || null; }, get waiting() { return false; }, get working() { return build.working && !build.done; }, get aim() { const m = build.tell((k, w) => w)?.mark, s = P.me.state; return m && hypot(m[0] - s.x, m[2] - s.z) > 4 ? Math.atan2(-(m[0] - s.x), -(m[2] - s.z)) : null; }, get far() { return false; }, get ready() { return null; }, get atStart() { return !!build.atStart; },
+      get clock() { return secs; }, wind(t) { secs = t; cold = true; }, choices: () => build.choices(), get lacking() { return build.lacking || null; }, get waiting() { return false; }, get working() { return build.working && !build.done; }, get aim() { const m = build.tell((k, w) => w)?.mark, s = P.me.state; return m && hypot(m[0] - s.x, m[2] - s.z) > 4 ? Math.atan2(-(m[0] - s.x), -(m[2] - s.z)) : null; }, get far() { return false; }, get ready() { return null; }, get atStart() { return !!build.atStart; },
       tell: (K) => build.tell(K),
       step(dt, input) {
-        D.sync.step(dt); D.tsync?.step(dt); if (!build.pass && G.byHand) build.hands = !!G.byHand() && !P.me.on?.digs; if (!build.done && (secs > 0 || build.pass || pal.w)) { secs += dt; if (!boss && now.ck !== undefined && Math.abs(secs - now.ck - 0.5) > 1.2) secs = now.ck + 0.5; } build.update(dt, input, { down: !!you && you.mode !== 'free' });
+        D.sync.step(dt); D.tsync?.step(dt); if (!build.pass && G.byHand) build.hands = !!G.byHand() && !P.me.on?.digs; if (!build.done && ((secs > 0 && !cold) || build.pass || pal.w)) { cold = false; secs += dt; if (!boss && now.ck !== undefined && Math.abs(secs - now.ck - 0.5) > 1.2) secs = now.ck + 0.5; } build.update(dt, input, { down: !!you && you.mode !== 'free' });
         if ((tellT -= dt) > 0) return; tellT = 0.25; const all = build.tally();
         solid();
         if (!boss) return; if (all && !build.done) finish();

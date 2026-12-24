@@ -7,7 +7,7 @@
 import { clamp, lerp, ramp, lane, brake, wob, handOn } from './common.js';
 import { leanRight, setLeanRight, missOf, lineQ, refit } from '../model.js';
 import { inches } from './dig.js'; import { standOn } from '../route.js';
-import { fallBands, note, row, tighten, capped } from '../grade.js';
+import { fallBands, note, row, tighten, capped } from '../grade.js'; import { WX, WEATHER } from '../../play/weather.js';
 
 const LANE = 2.1, BEFORE = 2.3, CLOSE = [1.15, 0.95], { abs } = Math;
 /** here: is there a wheelbarrow to draw? play/toolview.js says so once the models are in; with nobody drawing (the checks) there is. fill: how full the tool one looks, 0..1 (play/tools.js). */
@@ -49,7 +49,7 @@ export function makeSet(ctx, side, rev = true, live = null) {
   const start = (p, again = false) => {
     P.fix = ''; P.near = 9;
     P.fill = p.fill || 0; P.cure = 0; off = false; P.bias = leanRight(p, L.ux, L.uz) * 1.15; P.lean = again ? leanRight(p, L.ux, L.uz) : P.bias * 0.6 + p.ground.tilt; P.leanV = 0; P.grip = 0; away = 0; calm = 0;
-    F = FEEL[p.ground.soil] || FEEL.loam; way = p.ground.tilt < 0 ? -1 : 1; jolt = again ? 9 : 0; P.pail = ctx.water?.() === false; if (P.pail && !f.pails) { f.pails = 1; ctx.emit('digNote', { text: 'No water near: you carry it by the pail. Bring the end of the garden hose close and the mix goes faster', who: 'you' }); } P.note = F.note || ''; if (!again) P.bias += way * (F.back || 0);
+    F = FEEL[p.ground.soil] || FEEL.loam; way = p.ground.tilt < 0 ? -1 : 1; jolt = again ? 9 : 0; P.pail = ctx.water?.() === false; if (P.pail && !f.pails) { f.pails = 1; ctx.emit('digNote', { text: 'No water near: you carry it by the pail. Bring the end of the garden hose close and the mix goes faster', who: 'you' }); } P.note = F.note || (WX.wet * WX.slick > 0.15 ? 'Rain in the hole. The good mark is smaller' : ''); if (!again) P.bias += way * (F.back || 0);
     if (again) P.phase = P.fill < ENOUGH ? 'pour' : 'plumb'; else if (hollow && P.fill < ENOUGH) P.phase = 'pour'; else stand(p);
   };
   /** Into the hole with it: dry for a wood post, into the wet concrete for a hollow one. */
@@ -88,7 +88,7 @@ export function makeSet(ctx, side, rev = true, live = null) {
   /** Where it ends up if you let go now: a crooked hole pulls it back over. */
   const rests = () => (Math.abs(P.bias) > 3.2 ? P.lean + (P.bias - Math.sign(P.bias) * 3.2) * 0.75 : P.lean);
   /** What it is worth leaning like that and sitting that high. The live word and the pay both come from here. */
-  const full = () => tighten(FULL, HD.spot), worth = (lean, high) => capped(clamp(0.64 * (1 - ramp(Math.abs(lean), 0.6, 6)) + 0.22 * (P.fill <= 1 ? 1 - ramp(0.96 - P.fill, 0, 0.4) : 1 - ramp(P.fill - 1.09, 0, 0.3)) + 0.14 * (1 - ramp(Math.abs(high), 0.6, 5))), HD.spot < 1 ? P.fill - 1 : 0, full());
+  const spot = () => HD.spot * (1 - WEATHER.pour * WX.slick), full = () => tighten(FULL, spot()), worth = (lean, high) => capped(clamp(0.64 * (1 - ramp(Math.abs(lean), 0.6, 6)) + 0.22 * (P.fill <= 1 ? 1 - ramp(0.96 - P.fill, 0, 0.4) : 1 - ramp(P.fill - 1.09, 0, 0.3)) + 0.14 * (1 - ramp(Math.abs(high), 0.6, 5))), spot() < 1 ? P.fill - 1 : 0, full());
   const highOf = (p) => { const h = p.hole, want = f.spec.depth[p.terminal ? 'term' : 'line'], miss = missOf(p).d; return (miss > 0.6 ? (miss - 0.6) * 6 * (p.id % 2 ? 1 : -0.7) : 0) + clamp((want - h.depth) * 5 + Math.max(0, h.wide - 0.4) * 5, 0, 8) + (P.fill < 0.85 ? -1.2 * (1 - P.fill) * 3 : 0); };
   const finish = () => {
     const p = P.post; P.lean = rests(); setLeanRight(p, Math.abs(P.lean) < 0.25 ? 0 : P.lean, L.ux, L.uz);

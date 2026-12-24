@@ -9,7 +9,6 @@
 // Drive up to the one on the ground or on the trailer, or stand at it with the machine close by: one press, and the two change places.
 // Anybody may do it, however many there are: the seat goes first, and nothing is swapped under somebody who is digging.
 import * as THREE from 'three';
-import { DECK_Y } from '../actors/trailer.js';
 import { emit } from '../shared/bus.js';
 import { E as EP, mine as myE } from '../shared/press.js';
 
@@ -22,7 +21,7 @@ export function makeGear({ loader, trailer, me, scene, world, duo = null, onDeck
   const G = loader.gear, st = me.state, guest = !!duo && !duo.boss, off = { x: 0, z: 0, h: 0, deck: false, gone: false }, solid = { x: 0, z: 0, hx: 2.2, hz: 2.4, rot: 0, top: 1.3, tag: 'gear', light: true };
   let anim = null, moved = true, first = true, inWorld = false; for (const k of ['forks', 'auger']) if (k !== loader.tool) scene.add(G[k]);
   /** Where the one that is off the machine is: the middle of its back plate, which way it points, how high, and lying on its side or not. */
-  const spot = () => { if (!off.deck) return { x: off.x, z: off.z, h: off.h, y: world?.y ? world.y(off.x, off.z) : 0, side: 0 }; const S = SLOT[other(loader.tool)], p = trailer.at(S.lx, S.lz); return { x: p.x, z: p.z, h: trailer.state.heading, y: DECK_Y + (trailer.obj.position.y || 0), side: S.side }; };
+  const spot = () => { if (!off.deck) return { x: off.x, z: off.z, h: off.h, y: world?.y ? world.y(off.x, off.z) : 0, side: 0 }; const S = SLOT[other(loader.tool)], p = trailer.at(S.lx, S.lz); return { x: p.x, z: p.z, h: trailer.state.heading, y: trailer.deckY + (trailer.obj.position.y || 0), side: S.side }; };
   const middle = (p) => ({ x: p.x - sin(p.h) * (p.side ? 0.6 : 2.3), z: p.z - cos(p.h) * (p.side ? 0.6 : 2.3) });
   function wall() { if (inWorld) { world.remove(solid); inWorld = false; } if (off.gone || off.deck) return; const p = spot(), m = middle(p); Object.assign(solid, { x: m.x, z: m.z, rot: p.h }); world.add(solid); inWorld = true; }
   /** On the ground beside the machine, wherever there is room. */

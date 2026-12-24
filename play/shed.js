@@ -33,7 +33,7 @@ export function makeShed({ L, truck, trailer, world, scene, me, build, level = 1
   const lift = (q) => { down.splice(down.indexOf(q), 1); q.g.removeFromParent(); }, shape = (k) => { const g = new THREE.Group(), km = kitMesh(heap(k)); if (km) { showN(km, BIT[k]); km.position.y = k === 'mesh' ? -0.75 : -0.2; g.add(km); scene.add(g); return g; } for (let i = 0; i < (k === 'posts' ? 3 : k === 'pipe' ? 2 : 1); i++) { const m = new THREE.Mesh(geo[k], mat[k]); m.position.set(0, i * 0.22, (i - 0.5) * 0.3); m.castShadow = true; g.add(m); } scene.add(g); return g; };
   function piece(k, n) {
     const g = shape(k);
-    const side = -sign(T.speed * T.yawRate || 1), lz = (Math.random() - 0.3) * 10, p = trailer.at(side * 3.6, lz), h = T.heading, v = T.speed;
+    const side = -sign(T.speed * T.yawRate || 1), lz = (Math.random() - 0.3) * 10, p = trailer.at(side * (trailer.spec.half + 0.35), lz), h = T.heading, v = T.speed;
     const q = { id: ++ids, k, n, g, x: p.x, z: p.z, y: 2.6, vx: -sin(h) * v * 0.8 + cos(h) * side * 7, vz: -cos(h) * v * 0.8 - sin(h) * side * 7, vy: 5, spin: (Math.random() - 0.5) * 9, rest: false };
     g.position.set(q.x, q.y, q.z); g.rotation.y = h; down.push(q); return q;
   }
@@ -51,7 +51,7 @@ export function makeShed({ L, truck, trailer, world, scene, me, build, level = 1
   const set = (q) => { q.g.position.set(q.x, q.y, q.z); q.g.rotation.y = q.h; q.g.rotation.z = q.p; q.g.children[0].rotation.x = q.a; };
   function tumble(k, n) {
     const side = -sign(T.speed * T.yawRate || 1), h = T.heading, v = T.speed, lz = (Math.random() - 0.5) * 6, at = { x: trailer.state.x, z: trailer.state.z };
-    for (let i = 0; i < n; i++) { const p = trailer.at(side * 3.4, lz + i * 0.9), out = 6 + Math.random() * 4, on = 0.55 + Math.random() * 0.3; const q = Object.assign(fall(k, { x: p.x, z: p.z, y: (world.y?.(p.x, p.z) || 0) + 3.4 + i * 0.3, h: h + PI / 2 + (Math.random() - 0.5) * 0.7, vx: -sin(h) * v * on + cos(h) * side * out, vz: -cos(h) * v * on - sin(h) * side * out, vy: 4 + Math.random() * 3 }), { id: ++ids, n: 1, from: at, g: one(k) }); down.push(q); set(q); }
+    for (let i = 0; i < n; i++) { const p = trailer.at(side * (trailer.spec.half + 0.15), lz + i * 0.9), out = 6 + Math.random() * 4, on = 0.55 + Math.random() * 0.3; const q = Object.assign(fall(k, { x: p.x, z: p.z, y: (world.y?.(p.x, p.z) || 0) + 3.4 + i * 0.3, h: h + PI / 2 + (Math.random() - 0.5) * 0.7, vx: -sin(h) * v * on + cos(h) * side * out, vz: -cos(h) * v * on - sin(h) * side * out, vy: 4 + Math.random() * 3 }), { id: ++ids, n: 1, from: at, g: one(k) }); down.push(q); set(q); }
     emit('clang', { x: at.x, y: 2, z: at.z, q: 0.8 }); told(k, n);
   }
   /** Host: they roll. Lying still it is a pile like any other, or it is lost. Friend: they go where the host has them. */

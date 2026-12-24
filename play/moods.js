@@ -18,7 +18,7 @@ export const MOODS = {
     say: { hello: ['You are not charging me for the drive, are you? Come, it goes here'], good: ['Looks good. I hope that is included'], fair: ['For that money it could be straighter'], poor: ['I am paying for that?'], tip: ['Here. Do not spend it all at once'], none: ['No tip. The price was plenty'] } },
   chatty: { name: 'Chatty', note: 'walk the line with them and they are happy', odds: 12, weigh: { alone: 1, time: 0.6 }, more: 0, walked: 0.6, tip: 1.2, no: 0.15, asks: 0.8, looks: [0.15, 0.35, 0.55, 0.8],
     say: { hello: ['There you are! I have so much to tell you. Walk with me'], way: ['My first fence stood right here', 'Did I tell you about the last crew?', 'This is where the good soil starts'], end: ['That was nice. We should do this again'], alone: ['Oh. I will talk to the cat, then'], good: ['Beautiful! It looks like the one my uncle had, only his was blue'], fair: ['Lovely. Where was I?'], tip: ['It was so nice to talk. Here, this is for you'] } },
-  away: { name: 'Away', note: 'nobody home, no tip. Leave the yard as you found it', odds: 12, weigh: { left: 2, lawn: 1.6, fines: 1.4, time: 0.5 }, more: 0, tip: 0, no: 0.25, asks: 1, home: false, say: {} },
+  away: { name: 'Away', note: 'nobody home, no tip. Only the fence counts', odds: 12, weigh: { left: 0, lawn: 0, fines: 0, time: 0 }, more: 0, tip: 0, no: 0.25, asks: 1, home: false, say: {} },
 };
 /** The storage yard and the shop's own yard have nobody who wants a chat. */
 const quiet = (lot) => !!(lot.works || lot.shop);

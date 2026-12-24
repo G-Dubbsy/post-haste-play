@@ -16,10 +16,13 @@ export { lotToWorld, turn, choices, hidden, solidsAt, gapTo };
 
 export const DIM = { road: 15, walk0: 21, walk1: 26, depth: 110, pitch: 272, zoneV: 136, cross: 216, gap: 260, bar: 42, shut: 54 };   // gap: last street to the next one across; bar, shut: fence line and road closure, from the last street's middle
 
+/** How many towns are in winter: bare trees, snow on roofs and lawns, and it snows instead of raining (play/weather.js). */
+const WINTER = 0.16;
 const SEASONS = {
   summer: { leaf: ['#5f8f3a', '#4f7f35', '#6f9a3f', '#48753a', '#7da045'], conifer: ['#33573f', '#3a6145', '#2f5046'], grass: '#6c9a3f', fall: 0 },
   lateSummer: { leaf: ['#7b9a3c', '#6a8b36', '#8fa043', '#567d38', '#a3a045'], conifer: ['#37593c', '#2f5040'], grass: '#8a9d47', fall: 0 },
   fall: { leaf: ['#c8772b', '#b5462a', '#d9a233', '#8f9a3d', '#a83a2c', '#d48a2f', '#7d8f3c'], conifer: ['#38573c', '#2f4f42'], grass: '#849548', fall: 1 },
+  winter: { leaf: ['#7d6a56', '#6f5f50', '#8a7560', '#75685a'], conifer: ['#2f4f3a', '#355741', '#2b4a40'], grass: '#8b8659', fall: 0 },
   spring: { leaf: ['#8fb54a', '#7fa945', '#a3bf55', '#74a04a'], conifer: ['#3d6647', '#356048'], grass: '#72a83f', fall: 0, blossom: ['#f3c6d3', '#fbeef0', '#e79ab4'] },
 };
 
@@ -34,7 +37,7 @@ const SHOP = 118, roomy = (lot) => { const H = lot.house, L = lineOf(lot); retur
  *  field: false leaves the farmer's field out (dev/farm-site-check.mjs compares the two). */
 export function makeStreet(seed, at = null, { field = true } = {}) {
   const R = stream(seed, 'street');
-  const seasonName = R.pick(['summer', 'summer', 'lateSummer', 'fall', 'spring']);
+  let seasonName = R.pick(['summer', 'summer', 'lateSummer', 'fall', 'spring']); if (stream(seed, 'winter').chance(WINTER)) seasonName = 'winter';
   const season = SEASONS[seasonName];
   const age = R.pick(['old', 'mid', 'new']);                  // big trees and brick, or young trees and garages
   const taste = { layouts: age === 'old' ? ['detached', 'detached', 'storeyHalf', 'bungalow', 'doubleGable', 'sideGarage', 'detached'] : age === 'new' ? ['frontGarage', 'frontGarage', 'sideGarage', 'doubleGable', 'frontGarage', 'sideGarage', 'bungalow'] : undefined };

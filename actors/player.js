@@ -15,6 +15,7 @@ import { stool } from './poses.js';
 import { boarding, boxUp, go } from './aboard.js';
 import { wheeled, push, lean, barOf } from './handles.js';
 import { makeLeap } from './leap.js';
+import { WX, WEATHER } from '../play/weather.js';
 
 const { sin, cos, abs, min, max, hypot, PI, exp } = Math;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, near = (v, to, s) => v < to ? min(to, v + s) : max(to, v - s), lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => Math.atan2(sin(a), cos(a)), smooth = (t) => t * t * (3 - 2 * t);
@@ -23,6 +24,7 @@ const LOAD = { posts: 0.8, mesh: 0.72, bag: 0.82, rail: 0.85, sticks: 0.85, post
 const CARRIED = { mixbarrow: 'barrow', clamshell: 'carry', bandsaw: 'carry', winch: 'carry', pounder: 'carry', driver: 'carry' };      // a big tool in hand between two pieces of work (play/tools.js)
 const AUTO = new Set(['idle', 'walk', 'run', 'carry', null, undefined]);
 
+const SOFT = new Set(['grass', 'dirt', 'gravel']);      // where rain and snow make it slippery
 export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = () => 'grass', person, machines = [] } = {}) {
   const st = { x, z, heading, speed: 0, mode: 'walk', pose: 'idle', carry: null, path: null, facing: 0, near: null, busy: false, slow: 1, along: 0, vx: 0, vz: 0, up: 0, back: 0, rung: 0 };      // up, back: on a ladder, feet over the grass and feet behind where he works. rung: the work says so every step (fence/passes/drive.js)
   const prev = { x, z, heading, up: 0, back: 0, fly: 0 }, leap = makeLeap({ st, world, emit, surface }), find = (k) => machines.find((m) => m.kind === k) || null;
@@ -41,7 +43,7 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
     } else spinV = near(spinV, 0, 60 * dt);
     if (want !== null && spinV) st.heading = abs(off) < 0.01 ? want : st.heading;
     const face = max(0.12, cos(off * 0.62) ** 2), tv = mag * topV * (abs(off) > 0.5 ? face : 1), tx = mag > 0.05 ? dx / hypot(dx, dz) * tv : 0, tz = mag > 0.05 ? dz / hypot(dx, dz) * tv : 0;
-    const ex = tx - st.vx, ez = tz - st.vz, e = hypot(ex, ez), a = (mag > 0.05 ? (st.vx * tx + st.vz * tz < 0 ? 78 : 46) : 52) * dt, k = e > a ? a / e : 1; st.vx += ex * k; st.vz += ez * k;
+    const ex = tx - st.vx, ez = tz - st.vz, e = hypot(ex, ez), a = (mag > 0.05 ? (st.vx * tx + st.vz * tz < 0 ? 78 : 46) : 52) * dt * (WX.slick && SOFT.has(surface(st.x, st.z)) ? 1 - WEATHER.feet * WX.slick : 1), k = e > a ? a / e : 1; st.vx += ex * k; st.vz += ez * k;
     let nx = st.x + st.vx * dt, nz = st.z + st.vz * dt;
     if (world) {
       const past = leap.skip, r = world.slide(nx, nz, BODY, past), { hit, nx: hx, nz: hz } = r;

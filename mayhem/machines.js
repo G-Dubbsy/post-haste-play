@@ -8,9 +8,12 @@ import { tierOf, throwOf } from './knock.js';
 
 const { sin, cos, abs, min, max, hypot, sign, sqrt } = Math;
 export function makeMachines(M, machines) {
-  const F = M.folk, { W } = M, list = machines.map((m) => ({ m, kind: m.kind, post: W.machine(m.kind), hx: m.solid?.hx ?? 2, hz: m.solid?.hz ?? 4, front: m.kind === 'auger' ? 6.1 : m.kind === 'loader' ? 9.6 : m.kind === 'ex' ? 4.7 : 0, arm: m.whip ? W.machine('exarm') : null, beep: 0 }));
+  const F = M.folk, { W } = M, list = machines.map((m) => ({ m, kind: m.kind, id: m.id, post: W.machine(m.kind, m.spec), posts: new Map(), get hx() { return m.solid?.hx ?? 2; }, get hz() { return m.solid?.hz ?? 4; }, front: m.kind === 'auger' ? 6.1 : m.kind === 'loader' ? 9.6 : m.kind === 'ex' ? 4.7 : 0, arm: m.whip ? W.machine('exarm') : null, beep: 0 }));
+  /** Another truck in its place: the box things bounce off is that one's. */
+  function fit(q) { q.posts.set(q.id, q.post); q.post.off(); q.id = q.m.id; q.post = q.posts.get(q.id) || W.machine(q.kind, q.m.spec); }
   function step(only = null) {
     for (const q of only ? [only] : list) {
+      if (q.m.id !== q.id) fit(q);
       const s = q.m.state, sn = sin(s.heading), cs = cos(s.heading), v = s.speed, go = sign(v) || 1, quick = abs(v); q.post.set(s.x, W.gy(s.x, s.z), s.z, s.heading);
       for (const p of F.list) {
         if (F.driving(p)) continue; const dx = p.st.x - s.x, dz = p.st.z - s.z; if (hypot(dx, dz) > 45) continue;

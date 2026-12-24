@@ -12,23 +12,23 @@
 // other Project changes. Lot feet as everywhere: x across, z = 0 at the front lot line and negative going back.
 //   lot.plan = { shape, pts, closed, gates, house, inside, start, ring, line: { cw, front, back }, where, gate, corners }     ring: what the line closes in together with what stands there already
 //   lot.curb = where along the front the truck parks     lot.play = [{ x0, x1, z0, z1, n, role }] on the ground: who is there, kept inside that box (play/crowd.js)
-//   lot.plan.looks = where dev/place-look.mjs takes its pictures     lot.after = how many Projects a company has finished before they ring (play/career.js)
+//   lot.plan.looks = where dev/place-look.mjs takes its pictures     lvlOf(shape) = the company's level from which they ring (play/career.js needs, play/prices.js RANKS)
 import { stream } from './rand.js';
 import { lotToWorld } from './lot.js';
 import { specFor, makeFence } from '../fence/model.js';
 import { tempWords } from '../fence/temp.js';
 import { DRIVEN, drivenWords } from './project.js';
 
-const { min, max, abs, round, hypot, PI } = Math;
+const { min, max, abs, round, hypot, cos, sin, sqrt, PI } = Math;
 export const PLACE_SHAPES = ['park', 'playground', 'school', 'outfield', 'backstop'];      // the school's temp fence is a 'temp', like any other
-/** What each one asks for. after: see above. */
+/** What each one asks for. lvl: see above. */
 const ASKS = {
-  park: { heights: [4, 5, 5, 6], black: 0.6, after: 3 },
-  playground: { heights: [4, 4, 5], black: 0.6, after: 1 },
-  school: { heights: [5, 6, 6], black: 0.35, after: 6 },
-  temp: { kind: 'temp', after: 0 },
-  outfield: { heights: [4, 5, 5, 6], black: 0.3, after: 5 },
-  backstop: { heights: [8], black: 0.3, heavy: 1, after: 2 },
+  park: { heights: [4, 5, 5, 6], black: 0.6, lvl: 2 },
+  playground: { heights: [4, 4, 5], black: 0.6, lvl: 1 },
+  school: { heights: [5, 6, 6], black: 0.35, lvl: 3 },
+  temp: { kind: 'temp', lvl: 1 },
+  outfield: { heights: [4, 5, 5, 6], black: 0.3, lvl: 2 },
+  backstop: { heights: [8], black: 0.3, heavy: 1, lvl: 1 },
 };
 const BRICK = [['brick', '#a4553c'], ['brick', '#8a4333'], ['brick', '#b98a63'], ['stone', '#a79d8c']], LEAF = ['maple', 'oak', 'oak', 'birch'];
 
@@ -39,6 +39,32 @@ function building(R, { vols, door, drive, pads = [], sign = null, windows = [], 
     x0: min(...V.map((v) => v.x0)), x1: max(...V.map((v) => v.x1)), front: main.z1, back: main.z0, rear: main.z0, side: 1, base: 0, door: { x: dx, z: dz, y: 0 }, porch: { kind: 'none', x0: dx - 2, x1: dx + 2, z0: dz, z1: dz + 1.5, y: 0, stair: dx }, drive, pads };
 }
 
+/** A piece of ground with any outline that bulges outwards, in lot feet: a pad when it has a mat, a mown band when it has a k (how dark against the lawn). */
+const area = (pts, o) => ({ x0: min(...pts.map((p) => p[0])), x1: max(...pts.map((p) => p[0])), z0: min(...pts.map((p) => p[1])), z1: max(...pts.map((p) => p[1])), pts, ...o });
+/** P moved d feet to its inside, corners kept sharp. P: an open line round something on its left hand (turn 1) or right hand (-1). */
+function inset(P, d, turn) {
+  const N = P.slice(1).map((q, i) => { const p = P[i], l = hypot(q[0] - p[0], q[1] - p[1]); return [-(q[1] - p[1]) / l * turn, (q[0] - p[0]) / l * turn]; });
+  return P.map((p, i) => { const a = N[max(0, i - 1)], b = N[min(N.length - 1, i)], k = d / (1 + a[0] * b[0] + a[1] * b[1]); return [p[0] + (a[0] + b[0]) * k, p[1] + (a[1] + b[1]) * k]; });
+}
+/** What of the outline q lies inside the outline P, both bulging outwards. */
+function within(q, P) {
+  const s = Math.sign(P.reduce((a, p, i) => { const n = P[(i + 1) % P.length]; return a + p[0] * n[1] - n[0] * p[1]; }, 0)); let out = q;
+  for (let i = 0; i < P.length && out.length; i++) { const a = P[i], b = P[(i + 1) % P.length], side = (p) => s * ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])), was = out; out = [];
+    was.forEach((p, k) => { const n = was[(k + 1) % was.length], u = side(p), v = side(n); if (u >= 0) out.push(p); if ((u > 0 && v < 0) || (u < 0 && v > 0)) { const t = u / (u - v); out.push([p[0] + (n[0] - p[0]) * t, p[1] + (n[1] - p[1]) * t]); } }); }
+  return out;
+}
+/** The ground of a ball diamond in feet from home plate: a clay infield that ends in an arc, grass inside the bases, a warning track along the fence, arcs mown in the outfield. line: the fence, from bench to bench. */
+function fieldGround(line, BASE, off) {
+  const M = BASE / 2, ROUND = 49, clay = [], mow = [], on = (r, t) => [M + cos(t) * r, M + sin(t) * r], ray = (t, lo, hi) => min(...[[cos(t), 0], [sin(t), 1]].map(([c]) => (abs(c) < 1e-6 ? 1e9 : ((c > 0 ? hi : lo) - M) / c)));
+  // the infield, ray by ray round the mound: from the grass square out to the arc, or to 5 ft outside the foul lines
+  const T = []; for (let i = 0; i < 48; i++) T.push(i / 48 * 2 * PI); T.push(Math.atan2(-5 - M, sqrt(ROUND * ROUND - (M + 5) ** 2)) + 2 * PI, Math.atan2(sqrt(ROUND * ROUND - (M + 5) ** 2), -5 - M)); T.sort((a, b) => a - b);
+  T.forEach((t, i) => { const n = i + 1 < T.length ? T[i + 1] : 2 * PI, far = (q) => min(ROUND, ray(q, -5, 1e6)), near = (q) => ray(q, 5, BASE - 5); clay.push([on(near(t), t), on(far(t), t), on(far(n), n), on(near(n), n)]); });
+  const disc = (a, b, r) => Array.from({ length: 16 }, (_, i) => [a + cos(i / 16 * 2 * PI) * r, b + sin(i / 16 * 2 * PI) * r]); clay.push(disc(0, 0, 10), disc(M, M, 7));
+  // the track, 3 ft off the fence so every post still stands in grass
+  const o = inset(line, 3, 1), i = inset(line, 12, 1); for (let k = 0; k + 1 < line.length; k++) clay.push([o[k], o[k + 1], i[k + 1], i[k]]);
+  const grass = [...inset(line, 12.2, 1), [3 - off, 3 - off]]; for (let r = ROUND + 0.2, k = 0; r < 200; r += 12, k++) if (k % 2 === 0) for (let j = 0; j < 32; j++) { const t = -PI / 2 + j / 32 * 1.5 * PI, n = t + 1.5 * PI / 32 + 0.002, q = within([on(r, t), on(r + 12, t), on(r + 12, n), on(r, n)], grass); if (q.length > 2) mow.push(q); }
+  mow.push([[5, 5], [BASE - 5, 5], [BASE - 5, BASE - 5], [5, BASE - 5]]); return { clay, mow };
+}
 /** One block emptied, and what puts things on it. */
 function ground(S, dim, B, name) {
   const R = stream(S.seed, `place/${name}`), side = B.v0 === dim.road ? 1 : -1, W = dim.walk1 - dim.road, L0 = B.u0 + W, L1 = B.u1 - W, deep = B.v1 - B.v0 - 2 * W, face = side > 0 ? 'a' : 'b', k = side > 0 ? -1 : 1, gone = new Set(B.lots); let n = 0;
@@ -134,14 +160,15 @@ function diamond(S, dim, B) {
   const G = ground(S, dim, B, 'diamond'), { R, side, L0, L1 } = G, o = R.pick([1, -1]), east = (side > 0 ? -1 : 1) * o > 0, HD = 60, HZ = -44, wide = 142, OFF = 16, BASE = 50, far = round(R.range(120, 130)), cut = far - 68, skin = R.pick(BRICK);
   const Q = G.lot(east ? L0 : L1 - wide, east ? L0 + wide : L1, 'd2'), A = G.lot(east ? L0 + wide : L0, east ? L1 : L1 - wide, 'd1'), wA = A.w;
   // the field in feet from home plate: a along the street into the block, b towards the back. fq, fa: the same spot in lot feet of the lot with the plate and of the other one
-  const xq = (d) => o * (d - wide / 2), xa = (d) => o * (d - wA / 2), fq = (a, b) => [xq(HD + a), HZ - b], fa = (a, b) => [xa(HD + a - wide), HZ - b], box = (f, a0, a1, b0, b1, m) => { const [p, q] = f(a0, b0), [r, s] = f(a1, b1); return { x0: min(p, r), x1: max(p, r), z0: min(q, s), z1: max(q, s), ...m }; }, clay = { mat: 'clay' };
+  const xq = (d) => o * (d - wide / 2), xa = (d) => o * (d - wA / 2), fq = (a, b) => [xq(HD + a), HZ - b], fa = (a, b) => [xa(HD + a - wide), HZ - b], box = (f, a0, a1, b0, b1, m) => { const [p, q] = f(a0, b0), [r, s] = f(a1, b1); return { x0: min(p, r), x1: max(p, r), z0: min(q, s), z1: max(q, s), ...m }; }, field = fieldGround([[62, -OFF], [far, -OFF], [far, cut], [cut, far], [-OFF, far], [-OFF, 62]], BASE, OFF);
   {                                                        // home plate, the infield, the players' benches and the scorer's booth
     const pts = [fq(41.5, -OFF), fq(-4, -OFF), fq(-OFF, -4), fq(-OFF, 41.5)], roads = box(fq, 42, 60, -25, -15.5), backs = box(fq, -25, -15.5, 42, 60), cx = xq(17);
     Q.house = building(R, { vols: [[cx - 7, cx + 7, -90, -75, 10], [roads.x0, roads.x1, roads.z0, roads.z1, 8], [backs.x0, backs.x1, backs.z0, backs.z1, 8]], skin, door: [cx, -75], drive: { x0: cx - 2.5, x1: cx + 2.5, z0: -75, mat: 'concrete', walk: true },
-      pads: [box(fq, -9, 9, -9, 9, clay), box(fq, 9, BASE + 7, -5, 5, clay), box(fq, -5, 5, 9, BASE + 7, clay), box(fq, BASE - 5, BASE + 7, 5, BASE + 7, clay), box(fq, 5, BASE - 5, BASE - 5, BASE + 7, clay), box(fq, 20, 28, 20, 28, clay)] });
+      pads: field.clay.map((q) => area(q.map(([a, b]) => fq(a, b)), { mat: 'clay' })) }); Q.mow = field.mow.map((q) => area(q.map(([a, b]) => fq(a, b)), { k: 0.86 }));
     Q.house.vols[1].open = 'b'; Q.house.vols[2].open = o > 0 ? 'r' : 'l';
     Q.plan = { shape: 'backstop', pts, closed: false, gates: [{ side: 0, at: 26, width: 4 }], house: false, inside: fq(4, 4), start: fq(26, -5), ring: [...pts, fq(-OFF, 100), fq(100, 100), fq(100, -OFF)], line: { cw: max(abs(xq(HD - OFF)), abs(xq(HD + 41.5))), front: HZ + OFF, back: HZ - 41.5 }, where: 'behind home plate at the ball diamond', gate: "walk gate by the players' bench", corners: 2, looks: [['plate', [xq(HD + 34), 9, HZ - 40], [xq(HD), 4, HZ]], ['bench', [xq(HD + 20), 6, HZ - 14], [xq(HD + 51), 3, HZ + 20]]] };
-    for (const [x, z, t] of [[...fq(0, 0), 0], [...fq(BASE, 0), 1], [...fq(BASE, BASE), 1], [...fq(0, BASE), 1]]) G.put(Q, 'base', x, z, null, { home: !t }); G.put(Q, 'rubber', ...fq(24, 24), null, { rot: o * PI / 4 }); G.put(Q, 'chalk', ...fq(0, 0), null, { rot: 0, s: o, n: far - 6 });
+    for (const [x, z, t] of [[...fq(0, 0), 0], [...fq(BASE, 0), 1], [...fq(BASE, BASE), 1], [...fq(0, BASE), 1]]) G.put(Q, 'base', x, z, null, { home: !t }); G.put(Q, 'rubber', ...fq(BASE / 2, BASE / 2), null, { rot: -o * PI / 4 }); G.put(Q, 'chalk', ...fq(0, 0), null, { rot: 0, s: o, n: far - 1 });
+    for (const [t, a, b, rot] of [['batter', 0, 0, -o * PI / 4], ['foulpole', far + 1.6, 0, 0], ['foulpole', 0, far + 1.6, 0], ['batrack', 51, -23.6, PI], ['batrack', -23.6, 51, o * PI / 2]]) { const [x, z] = fq(a, b); Q.items.push({ t, x, z, rot, r: 0.5 }); }
     G.put(Q, 'bleachers', ...fq(17, -29), [9, 4], { rot: PI }); G.put(Q, 'bleachers', ...fq(-26, 17), [9, 4], { rot: o * PI / 2 }); G.put(Q, 'trashcan', xq(HD - 20), -24, [1.1]);
     Q.curb = max(-wide / 2 + 30, min(wide / 2 - 70, xq(HD + 26) - 6)); G.trees(Q, 3, LEAF, [box(fq, -44, 90, -30, far + 12)]);
     Q.play = [{ ...G.box(Q, min(xq(HD + 12), xq(HD + 78)), max(xq(HD + 12), xq(HD + 78)), HZ - 78, HZ - 12), n: 7, role: 'kid' }, { ...G.box(Q, min(xq(HD + 30), xq(HD + 44)), max(xq(HD + 30), xq(HD + 44)), HZ - 44, HZ - 30), n: 1, role: 'watch' }];
@@ -150,7 +177,7 @@ function diamond(S, dim, B) {
     const pts = [fa(60.5, -OFF), fa(far, -OFF), fa(far, cut), fa(cut, far), fa(-OFF, far), fa(-OFF, 60.5)], GATE = 12, gd = 33, free = HD + far - wide + 24, pc = free + 44, lane = G.dodge(A, xa(pc), 11), px = xa(pc), gx = fa(60.5 + gd, 0)[0];
     A.house = { ...building(R, { vols: [[px - 18, px + 18, -132, -108, 11]], skin, door: [px - 6, -108], drive: { x0: lane - 11, x1: lane + 11, z0: -30, mat: 'gravel' }, sign: { x: px + 6, y: 8.8, z: -107.7, w: 15, h: 1.6, text: 'BALL DIAMOND' }, windows: [{ face: 'f', x: px + 9, z: -108, y: 3.2, w: 6, h: 4, lit: R.next() }], pads: [{ x0: px - 30, x1: px + 30, z0: -86, z1: -30, mat: 'gravel' }, { x0: px - 18, x1: px + 18, z0: -108, z1: -100, mat: 'concrete' }, { x0: px - 9, x1: px - 3, z0: -100, z1: -86, mat: 'concrete' }] }) };
     G.mouth(A, lane - 11, lane + 11);
-    A.plan = { shape: 'outfield', pts, closed: false, gates: [{ side: 0, at: gd, width: GATE }], house: false, inside: fa(90, 40), start: fa(60.5 + gd, -3), ring: [...pts, fa(-OFF, -4), fa(-4, -OFF)], line: { cw: max(abs(fa(-OFF, 0)[0]), abs(fa(far, 0)[0])), front: HZ + OFF, back: HZ - far }, where: 'along both sides and round the outfield of the ball diamond', gate: `${GATE} ft double drive gate for the mower`, corners: 4, looks: [['field', fa(far + 40, -30).toSpliced(1, 0, 16), fa(50, 60).toSpliced(1, 0, 0)], ['club', [px + 34, 7, -52], [px, 4, -108]]] };
+    A.plan = { shape: 'outfield', pts, closed: false, gates: [{ side: 0, at: gd, width: GATE }], house: false, inside: fa(90, 40), start: fa(60.5 + gd, -3), ring: [...pts, fa(-OFF, -4), fa(-4, -OFF)], line: { cw: max(abs(fa(-OFF, 0)[0]), abs(fa(far, 0)[0])), front: HZ + OFF, back: HZ - far }, where: 'along both sides and round the outfield of the ball diamond', gate: `${GATE} ft double drive gate for the mower`, corners: 4, looks: [['air', fa(58, -95).toSpliced(1, 0, 105), fa(62, 48).toSpliced(1, 0, 0)], ['field', fa(far + 40, -30).toSpliced(1, 0, 16), fa(50, 60).toSpliced(1, 0, 0)], ['club', [px + 34, 7, -52], [px, 4, -108]]] };
     A.curb = max(-wA / 2 + 30, min(wA / 2 - 70, gx - 8)); G.put(A, 'scoreboard', ...fa(cut + 58, cut + 58), [8.6, 0.8], { rot: -o * PI / 4 });
     for (const z of [-38, -47, -56]) for (const s of [-1, 1]) if (R.chance(0.6)) G.put(A, 'car', px + s * 21, z, [3.2, 8], { kind: R.pick(['sedan', 'suv', 'pickup', 'van']), col: R.pick(['#7d1f1f', '#24405e', '#e9e9e4', '#3f5a48', '#8d9296']), rot: R.chance(0.5) ? PI / 2 : -PI / 2 });
     G.put(A, 'picnic', px + 26, -118, [3.1, 2.7]); G.put(A, 'picnic', px - 27, -122, [3.1, 2.7]); G.put(A, 'trashcan', px + 15, -103, [1.1]); G.put(A, 'bikerack', px - 13, -103, [3, 1]);
@@ -182,5 +209,5 @@ export function placeProject(S, seed, want = {}, k = 0) {
   const par = round(2.35 * feet + 14 * P.corners + 22 * P.gates.length + 25);
   return { shape: P.shape, points, lot: P.pts, closed: P.closed, pads: [], gates: P.gates, gaps: [], spec, house: P.house, inside: at(P.inside), start: P.start ? at(P.start) : null, words: `${round(feet)} ft of ${spec.height} ft ${spec.colour === 'black' ? 'black ' : ''}chain link${drivenWords(spec)}, ${P.where}, ${P.gate}`, feet, par, things: [], fences: [], colour: spec.colour, weight: spec.weight, key: { shape: P.shape, height: spec.height, colour: spec.colour, gate: P.gate } };
 }
-/** How many Projects a company has behind it before this address rings. */
-export const afterOf = (lot) => (lot.plan && ASKS[lot.plan.shape]?.after) || 0;
+/** The level a company has reached before a place with this shape rings. */
+export const lvlOf = (shape) => ASKS[shape]?.lvl || 0;

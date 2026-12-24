@@ -23,6 +23,7 @@ import { E } from '../shared/press.js';
 import { makeBring } from './bring.js';
 import { makeRoast, ROAST } from './roast.js';
 import { makeCrowd } from './crowd.js';
+import { makeGang, GANG_SAY } from './gang.js';
 
 const { hypot, min, max, round, sin, PI } = Math, clamp = (v, a, b) => max(a, min(b, v));
 /** Guesses, all of them. tip: of what the fence paid, at the very best. walk: extra for walking the line along. ball: for throwing it back, and for burying it. */
@@ -34,6 +35,7 @@ const SAY = {
   bare: ['There is nothing to see yet. Show me when a post is up'],
   chat: ['What does a fence like that cost?', 'I built one myself once. It fell over', 'Is this going to be loud?', 'You missed a spot. Only kidding', 'How deep are those holes?', 'My cousin does fences too', 'I give it ten years', 'Nice truck'], sorry: ['Oh! Sorry, I am in your way', 'Right, right. I will let you work'], bored: ['Well, I should get back'],
   fetch: ['On it', 'I will get it', 'Coming up'], here: ['Here you go', 'There you are', 'One of these?'],
+  ...GANG_SAY,
   ball: ['My ball! It went in your hole', 'Can I have my ball back?'], thanks: ['Thank you!', 'Nice throw!'], buried: ['My ball is in there...'],
 };
 /** What the customer makes of quality q, 0..1. */
@@ -46,9 +48,10 @@ export function makeFolks(X) {
   let fence = null, t = 0, tour = 0, looks = [], look = 0, walked = false, came = false, seen = 0, react = 0, paid = null, ends = false, given = false, luck = [1, 1], talk = null, talks = 0, next = 0, ball = null, balls = 0, ballAt = 0, line = null, showT = 0, shown = 0, tryT = 0, n = 0, text = '', heard = null, bubT = 0;
   const tab = { ball: 0 }, B = () => X.build, full = () => X.level >= 1, rate = () => (full() ? 'full' : 'some');
   const players = () => [st, ...(duo?.mates || []).map((m) => m.state)].filter((s) => s && s.x !== undefined), nearest = (x, z) => players().reduce((b, s) => { const d = hypot(s.x - x, s.z - z); return d < b.d ? { s, d } : b; }, { s: st, d: 1e9 });
-  const say = (p, k, secs = 3.6) => { line = { id: p === 'T' ? 'T' : p === A.customer ? 'C' : p === A.kid ? 'K' : p.id, t: R.pick((p.role === 'customer' && mood?.say[k]) || SAY[k] || [k]), n: ++n, secs }; }, who = (id) => (id === 'T' ? helper() : id === 'C' ? A.customer : id === 'K' ? A.kid : A.people.find((p) => p.id === id));
+  const say = (p, k, secs = 3.6) => { line = { id: p === 'T' ? 'T' : p.tag ? p.tag : p === A.customer ? 'C' : p === A.kid ? 'K' : p.id, t: R.pick((p.role === 'customer' && mood?.say[k]) || SAY[k] || [k]), n: ++n, secs }; }, who = (id) => (id === 'T' ? helper() : /^H\d/.test(id) ? gang.at(+id.slice(1)) : id === 'C' ? A.customer : id === 'K' ? A.kid : A.people.find((p) => p.id === id));
   const helper = () => { const o = X.help?.tidy?.person.obj; return o ? { x: o.position.x, z: o.position.z, y: o.position.y } : null; };
   const bring = makeBring(X, { say, ask: (v) => duo.ask('folk', v) });      // the helper brings the tool you need
+  const gang = makeGang(X, { say, ask: (v) => duo.ask('folk', v) });      // the hired crew does real work
   const roast = makeRoast(X.seed), jest = { arrive: false, more: false, luck: [1, 1, 1], later: 1e9, up: false, driver: null, at: null, atT: 0, shop: 0, shopT: 0 };
   const home = () => { const h = T.homeOf(S.customer); return h?.ok ? h : null; }, street = () => !S.customer.field && !S.customer.works && !S.customer.place, crowd = makeCrowd({ S, life: life.state, seed: X.seed }), tips = {}; let boss2 = null, mood = null;      // mood: Career's (play/moods.js), null in Quick Build      // Career: the next Project's customer is somebody else
   const customer = () => { const h = home(); if (!h || mood?.home === false) return null; if (h === T.customer) return A.customer; if (!boss2 || boss2.home0 !== h) { boss2 = A.hire('customer'); boss2.home0 = h; boss2.mode = 'inside'; boss2.hidden = true; } if (!A.people.includes(boss2)) A.people.push(boss2); return boss2; };
@@ -182,10 +185,10 @@ export function makeFolks(X) {
     if (ballAt && t > ballAt && !ball && P < 0.9) { if (balls >= FOLK.balls[rate()] || luck[1] >= FOLK.thrown[rate()]) ballAt = 1e9; else ballAt = t + (throwIn() ? R.range(110, 220) : 5); }
   }
   const F = {
-    tab, bring, tips, get luck() { return luck; }, get tip() { return paid || 0; }, get walked() { return walked; }, /** They came out to walk the line, and nobody came along or showed them anything. */ get ignored() { return came && !walked && !shown; }, get looks() { return looks; }, get ball() { return ball; }, get talk() { return talk; }, crowd, jest, inWay, standing,
+    tab, bring, gang, tips, get luck() { return luck; }, get tip() { return paid || 0; }, get walked() { return walked; }, /** They came out to walk the line, and nobody came along or showed them anything. */ get ignored() { return came && !walked && !shown; }, get looks() { return looks; }, get ball() { return ball; }, get talk() { return talk; }, crowd, jest, inWay, standing,
     /** For a check: bring one of them on now. */ now: (k) => (k === 'talk' ? visitor() : k === 'ball' ? throwIn() : 0),
     step(dt, input) {
-      if (X.fence !== fence) reset(); B().folk = inWay; if (boss) { crowd.step(life.state.opt.time); jest.atT -= dt; behindWheel(); shopTalk(dt); host(dt); } else listen(dt); bring.wish(input); bring.step(dt);
+      if (X.fence !== fence) reset(); B().folk = inWay; if (boss) { crowd.step(life.state.opt.time); jest.atT -= dt; behindWheel(); shopTalk(dt); host(dt); } else listen(dt); bring.wish(input); bring.step(dt); gang.pointed(X.pick?.now?.key, input); gang.step(dt);
       if (ball) { ball.t += dt; if (ball.t > ball.f) { if (ball.s === 'in') { ball.s = 'lie'; emit('postDrop', { x: ball.bx, y: 0, z: ball.bz, q: 0.3, far: 1 }); if (dist(ball.bx, ball.bz) < 120) hud.say("The kid's ball is in one of your holes. Get it out before the concrete goes in", 5); } else if (ball.s === 'back') ball = null; } if (boss && ball?.s === 'lie' && !still(holeOf(ball))) { ball = null; say(A.kid, 'buried', 5); pay(-FOLK.buried, `The ball is in there for good. $${FOLK.buried} for a new one`); } }
       if (input?.use?.pressed && E.on && !E.point && String(E.key).startsWith('folk:')) { input.use.pressed = false; F.choices().find((c) => c.key === E.key)?.do(); }
     },
@@ -195,15 +198,15 @@ export function makeFolks(X) {
       if (ball?.s === 'lie' && dist(ball.bx, ball.bz) < 8) L.push({ key: 'folk:ball', x: ball.bx, z: ball.bz, y: 2.6, r: 1, w: -2, say: 'Throw it back', do: DO.ball }); if (!E.point) return L;
       if (S.customer.field) (life.state.herd?.cows || []).forEach((c, i) => { if (c.out && dist(c.x, c.z) < 14) L.push({ key: `folk:cow${i}`, x: c.x, z: c.z, y: 5, round: 8, ring: 4.2, last: true, stops: (o) => inWay(o.pt.x, o.pt.z, o.q)?.name === 'cow', say: 'Walk her off', do: () => DO.cow(i) }); });      // she keeps her distance, so from a bit further away
       const c = boss ? idle() : heard?.c ? who(heard.c) : null; if (c && dist(c.x, c.z) < 9) L.push({ key: 'folk:show', x: c.x, z: c.z, y: 4, last: true, say: 'Show the work', do: DO.show });
-      const m = helper(), id = m && dist(m.x, m.z) < 9 && bring.offer(); if (id) L.push({ key: 'folk:bring', x: m.x, z: m.z, y: 4, last: true, say: `Bring me ${X.kit.nameOf(id)}`, do: () => bring.ask() }); return L;
+      const m = helper(), id = m && dist(m.x, m.z) < 9 && bring.offer(); if (id) L.push({ key: 'folk:bring', x: m.x, z: m.z, y: 4, last: true, say: `Bring me ${X.kit.nameOf(id)}`, do: () => bring.ask() }); L.push(...gang.choices()); return L;
     },
     /** The fence is done: what the customer adds. Shared out evenly among the players (duo/game.js); alone it is all his. Asked twice, paid once. */
     settle(all = B().money) {
       if (paid !== null) return paid; looks.push(liked(quality())); paid = customer() || S.customer.shop || S.customer.works ? round(tipOf(all, looks, walked, seen) * (mood?.tip ?? 1) / 5) * 5 : 0; tips[S.customer.key] = paid; return paid;
     },
     rows: () => [['Tip from the customer', paid && !duo && !X.career ? `$${paid}` : 0], ['Ball thrown back', tab.ball ? `$${tab.ball}` : 0]],
-    act(v, i = 1) { if (!boss) return; if (v?.ask && talk?.on) talk.asked = true; if (v?.call) bring.call(v.call, 'g'); if (v?.show) show((duo?.mates || [])[i - 1]?.state || st); if (v?.cow !== undefined) { const H = life.state.herd, c = H?.cows[v.cow]; if (c) H.shoo(c, 'pal'); } if (v?.ball) throwBack((duo?.mates || [])[i - 1]?.state || st); if (v?.g !== undefined) graded(v.g, v.x, v.z); },
-    pack() { const h = bring.pack(), o = { ...(h.length ? { h } : null), l: line && [line.id, line.t, line.n, line.secs], t: talk?.on ? talk.p.id : 0, c: ((p) => (!p ? 0 : p === A.customer ? 'C' : p.id))(idle()), b: ball && [ball.n, ball.p, ball.s, ...[ball.ax, ball.az, ball.ay, ball.bx, ball.bz, ball.by].map((q) => round(q * 10) / 10)] }; return { pf: JSON.stringify(o) }; },
+    act(v, i = 1) { if (!boss) return; if (v?.ask && talk?.on) talk.asked = true; if (v?.call) bring.call(v.call, 'g'); if (v?.man !== undefined) gang.order(v.man, v.o); if (v?.show) show((duo?.mates || [])[i - 1]?.state || st); if (v?.cow !== undefined) { const H = life.state.herd, c = H?.cows[v.cow]; if (c) H.shoo(c, 'pal'); } if (v?.ball) throwBack((duo?.mates || [])[i - 1]?.state || st); if (v?.g !== undefined) graded(v.g, v.x, v.z); },
+    pack() { const h = bring.pack(), g = gang.pack(), o = { ...(h.length ? { h } : null), ...(g.length ? { g } : null), l: line && [line.id, line.t, line.n, line.secs], t: talk?.on ? talk.p.id : 0, c: ((p) => (!p ? 0 : p === A.customer ? 'C' : p.id))(idle()), b: ball && [ball.n, ball.p, ball.s, ...[ball.ax, ball.az, ball.ay, ball.bx, ball.bz, ball.by].map((q) => round(q * 10) / 10)] }; return { pf: JSON.stringify(o) }; },
     draw(dt) {
       orb.visible = !!ball && ball.s !== 'gone'; if (orb.visible) { const k = min(1, ball.t / ball.f), g = (x, z) => X.y(x, z); orb.position.set(ball.ax + (ball.bx - ball.ax) * k, g(ball.ax, ball.az) * (1 - k) + g(ball.bx, ball.bz) * k + ball.ay * (1 - k) + ball.by * k + sin(PI * k) * 13, ball.az + (ball.bz - ball.az) * k); if (k < 1) orb.rotation.x += dt * 9; }
       if (line && line.n !== bubT) { bubT = line.n; tag.textContent = line.t; line.left = line.secs; } const p = line && line.left > 0 ? who(line.id) : null; if (line) line.left -= dt; const show = p && !p.hidden && v3.set(p.x, (p.y || 0) + (p.role === 'kid' ? 5.9 : 7.4), p.z).distanceTo(cam.position) < 150 && v3.project(cam).z < 1 && Math.abs(v3.x) < 1.05 && Math.abs(v3.y) < 1.05;
@@ -212,7 +215,7 @@ export function makeFolks(X) {
   };
   /** Not the host: what the host said last. */
   function listen() {
-    const s = duo.now.pf; if (!s || s === text) return; text = s; heard = JSON.parse(s); bring.unpack(heard.h); const l = heard.l, b = heard.b; if (l && l[2] !== line?.n) line = { id: l[0], t: l[1], n: l[2], secs: l[3] };
+    const s = duo.now.pf; if (!s || s === text) return; text = s; heard = JSON.parse(s); bring.unpack(heard.h); gang.unpack(heard.g); const l = heard.l, b = heard.b; if (l && l[2] !== line?.n) line = { id: l[0], t: l[1], n: l[2], secs: l[3] };
     if (!b) ball = ball?.s === 'back' ? ball : null; else if (b[0] !== ball?.n) { ball = fly({ n: b[0], p: b[1], s: b[2] }, b[3], b[4], b[5], b[6], b[7], b[8]); if (b[2] === 'lie') ball.t = 99; } else if (ball.s !== 'gone' || b[2] === 'back') ball.s = b[2];
   }
   const v3 = new THREE.Vector3(), tag = document.createElement('div'); tag.className = 'folk'; tag.style.cssText = 'position:fixed;left:0;top:0;opacity:0;pointer-events:none;z-index:3;transition:opacity .2s;max-width:260px;padding:7px 12px;border-radius:12px;background:rgba(251,247,236,.95);color:#23303a;font-weight:600;font-size:15px;line-height:1.25;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.25)'; document.body.append(tag);

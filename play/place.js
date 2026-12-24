@@ -3,6 +3,7 @@
 //   'road'  'concrete' (sidewalks, curbs, driveways, paths, a shop's asphalt)  'gravel' (hard packed)  'grass' (soft: the only thing that ruts)
 import { lotToWorld } from '../gen/lot.js';
 import { pavedOf } from '../gen/paved.js';
+import { inPoly } from '../fence/model.js';
 import { DIM } from '../gen/street.js';
 import { roadOf, SHOULDER, BANK } from '../gen/ways.js';
 
@@ -16,7 +17,7 @@ export function makePlace(S) {
   // everything hard on the lots, in squares
   const tiles = new Map();
   for (const l of S.lots) if (l.inner) for (const p of pavedOf(l)) {
-    const [ax, az] = lotToWorld(l, p.x0, p.z1), [bx, bz] = lotToWorld(l, p.x1, p.z0), q = { x0: min(ax, bx), x1: max(ax, bx), z0: min(az, bz), z1: max(az, bz), mat: p.mat, path: p.what === 'path' };
+    const [ax, az] = lotToWorld(l, p.x0, p.z1), [bx, bz] = lotToWorld(l, p.x1, p.z0), q = { x0: min(ax, bx), x1: max(ax, bx), z0: min(az, bz), z1: max(az, bz), mat: p.mat, path: p.what === 'path', pts: p.pts?.map(([x, z]) => lotToWorld(l, x, z)) };
     for (let i = floor(q.x0 / K); i <= floor(q.x1 / K); i++) for (let j = floor(q.z0 / K); j <= floor(q.z1 / K); j++) { const k = i * 4096 + j; (tiles.get(k) || tiles.set(k, []).get(k)).push(q); }
   }
   /** Past the last street: only the through road goes on, to where it is closed off, and the sidewalk runs along. */
@@ -25,7 +26,7 @@ export function makePlace(S) {
     return out;
   }
   const surface = (x, z) => {
-    for (const q of tiles.get(floor(x / K) * 4096 + floor(z / K)) || []) if (x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1 && !(q.path && S.cut?.some(([a, b]) => abs(a - x) < 2 && abs(b - z) < 2))) return q.mat;      // a front path is sawn out where a fence post goes through it (S.cut, play/yard.js), or nobody could dig there
+    for (const q of tiles.get(floor(x / K) * 4096 + floor(z / K)) || []) if (x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1 && (!q.pts || inPoly(q.pts, x, z)) && !(q.path && S.cut?.some(([a, b]) => abs(a - x) < 2 && abs(b - z) < 2))) return q.mat;      // a front path is sawn out where a fence post goes through it (S.cut, play/yard.js), or nobody could dig there
     if (!on(x, z)) return beyond(x, z);
     const c = ways.country(x), d = road(x, z), a = near(U.xs, x), b = near(c ? [U.v0, 0, U.v1] : U.zs, z); const edge = c && ((x < I.u0 - SHOULDER && abs(z) > ROAD) || abs(z) > U.v1 + SHOULDER); if (d < (c ? SHOULDER : ROAD) && !edge) return 'road';      // the outside of the last bend is shoulder too
     if (c) return (edge ? max(I.u0 - x, abs(z) - U.v1) : d) < BANK ? 'gravel' : !edge && x > U.u0 - W1 && (a < CURB || (a > W0 && b > W0) || (a < W0 && b < W0)) ? 'concrete' : 'grass';      // out of town: gravel shoulders; only the last street has a walk on its far side

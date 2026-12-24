@@ -6,7 +6,6 @@
 import * as THREE from 'three';
 import { createFenceView } from '../fence/view.js';
 import { slotOn, slotKind, TEAR_KINDS } from '../fence/old.js';
-import { DECK_Y } from '../actors/trailer.js';
 import { postPoint } from '../fence/shape.js';
 import { on } from '../shared/bus.js';
 import { E } from '../shared/press.js';
@@ -31,7 +30,7 @@ export function makeTear({ scene, gl, fence, dress, env = null, seed = 1, me, tr
   const walls = new Map();
   function solid() { for (const r of O.runs) { if (r.gate) continue; const up = r.mesh.state !== 'none', w = walls.get(r); if (up && !w) { const sd = O.sides[r.side], m = r.s0 + r.len / 2, o = { x: sd.ax + sd.ux * m, z: sd.az + sd.uz * m, hx: r.len / 2, hz: 0.12, rot: -atan2(sd.uz, sd.ux), top: 5, tall: O.spec?.height || 5, tag: 'yardold' }; world.add(o); walls.set(r, o); } else if (!up && w) { world.remove(w); walls.delete(r); } } }
   // ── the trailer, for fence/passes/scrap.js ──
-  O.bed = () => ({ at: (lx, lz) => { const w = trailer.at(lx, lz); return [w.x, w.z]; }, h: trailer.state.heading, y: trailer.obj.position.y + DECK_Y });
+  O.bed = () => ({ at: (lx, lz) => { const w = trailer.spot(lx, lz); return [w.x, w.z]; }, h: trailer.state.heading, y: trailer.obj.position.y + trailer.deckY });
   const mine = duo ? (duo.guest ? 1 : 0) : 0;
   O.down = (who) => { const y = you(); return who === mine && !!y && !!y.mode && y.mode !== 'free'; };
   // ── a post landing on somebody, a rail dropped on whoever is under it: the host (or one player) knocks them down ──

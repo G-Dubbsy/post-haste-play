@@ -46,23 +46,29 @@ export const FAME = { start: 0.72, full: 100, points: [-2, 1, 3, 5, 7] };
 export const ASK = { low: { name: 'Low', x: 0.85, star: 0.4 }, fair: { name: 'Fair', x: 1, star: 0 }, high: { name: 'High', x: 1.2, star: -0.5 } };
 /** Word of mouth (play/career.js spread). odds: how likely a customer with this many stars sends a neighbour, the next morning. again: how likely one from the last part of town rings on any morning. next, back: what they pay on top, as a share of the going price. */
 export const WORD = { odds: { 5: 0.8, 4: 0.4 }, most: 2, again: 0.35, next: 0.1, back: 0.15, near: 420 };
-/** The levels: from this much of a name on. opens: the kinds of Projects that start to ring (play/career.js needs). A level once reached stays. */
+/** The levels: from this much of a name on. opens: the kinds of Projects that start to ring (play/career.js needs). crew: how many the company is, him with it, so one less to hire (play/hire.js). A level once reached stays. */
 export const RANKS = [
-  { name: 'One-man band', at: 0, opens: 'chain link' },
-  { name: 'Small crew', at: 12, opens: 'wood, tear-outs and temp fence' },
-  { name: 'Contractor', at: 30, opens: 'pools, ornamental and the farm' },
-  { name: 'Commercial', at: 55, opens: 'storage yards with barbed wire and drive gates' },
-  { name: 'Industrial', at: 85, opens: 'nothing new yet: the big ones over several days come later' },
+  { name: 'One-man band', crew: 1, at: 0, opens: 'chain link' },
+  { name: 'Small crew', crew: 2, at: 12, opens: 'wood, tear-outs, temp fence, the playground and the backstop' },
+  { name: 'Contractor', crew: 3, at: 30, opens: 'pools, ornamental, the farm, the park and the ball diamond' },
+  { name: 'Commercial', crew: 4, at: 55, opens: 'storage yards with barbed wire, and the school yard' },
+  { name: 'Industrial', crew: 5, at: 85, opens: 'the whole field at the farm: 600 ft and up' },
 ];
+/** Hiring (play/hire.js). n: how many stand at the shop, a new lot every so many days. A man's speed, accuracy and care lie round mid, up a bit with every level of the company, wide from the worst to the best. His wage a day: base, and skill on top for a man who is 1 at everything; haggle: he asks so much more or less. A middling man costs what a helper for the day does (COST.wage). */
+export const HIRE = { n: 4, days: 3, mid: 0.4, up: 0.07, wide: 0.7, base: 80, skill: 150, haggle: 12 };
 /** What the drive to a Project can bring in Career: quick, and nothing lost off the load. It is on top, not a living (play/drive.js; Quick Build has its own). */
 export const DRIVE = { quick: 40, clean: 20 };
 
 /** Money that goes out whatever you buy. wage: a day for each helper who works beside you. shop: a day. rut: a foot of rutted lawn. rutMost: the most for one Project. armful: what the yard crew asks for every armful you leave them to load (play/shopload.js). fetch: for coming out to a finished Project for what was left there, and the armfuls on top. */
 export const COST = { wage: 140, shop: 60, rut: 0.5, rutMost: 250, armful: 5, fetch: 40 };
 
-/** The concrete truck (play/ready.js). Place holders, all of them. holes: it comes to a Project with that many. order: what it costs, with so many seconds of waiting (free) in it. soon: seconds till it
+/** A Project of so many feet of fence or more takes several days (play/site.js): the yard stays as it stands overnight, and its concrete cures. Temp fence and tear-outs never do. */
+export const LONG = { feet: 300 };
+
+/** The concrete truck (play/ready.js). holes: it comes to a Project with that many. order: what it costs to come, with so many seconds of waiting (free) in it, and post: for each post still to be set. bag: what comes off the material bill
+ *  for every post set in its concrete, for no bags went in there. So with 20 holes it costs him $80 more than bags, with 40 the same, with more it is cheaper; and it is always quicker. soon: seconds till it
  *  shows up the road. late: dollars for every so many (every) seconds after that, and for no more than so many (most). load: posts out of one wheelbarrow. pace: how much faster a hole fills. */
-export const READY = { holes: 20, order: 180, soon: 25, free: 300, late: 20, every: 30, most: 300, load: 8, pace: 1.5 };
+export const READY = { holes: 20, order: 160, post: 5, bag: 9, soon: 25, free: 300, late: 20, every: 30, most: 300, load: 8, pace: 1.5 };
 
 /** How much room a foot of fence takes, against a foot of chain link. Temp fence is not in here: its panels stand on any trailer, all of them. */
 export const BULK = { farm: 0.5, over: 0.1 };      // over: how much too much the crew still squeezes on, so nobody drives back for three pieces

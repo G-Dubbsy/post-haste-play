@@ -8,6 +8,7 @@ export const U = {                                    // shared by every materia
   uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) },
   uTop: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uGlowCol: { value: new THREE.Color() },
   uHaze: { value: 1 / 4300 }, uWind: { value: 1 }, uCloud: { value: 0.5 },
+  uGrey: { value: 0 }, uWet: { value: 0 }, uSnow: { value: 0 },      // the weather (play/weather.js): how shut the sky is, how wet the ground, how much snow lies
 };
 
 /** Tiling soft noise: R and G are cloudy at two scales, B is fine grain, A is per-cell random. */
@@ -24,7 +25,7 @@ export function makeNoiseTexture(R) {
 }
 
 export const SKY_FN = /* glsl */`
-  uniform vec3 uSunDir, uTop, uHor, uGlowCol, uSunCol; uniform float uHaze, uTime, uGlow, uCloud; uniform sampler2D uNoise;
+  uniform vec3 uSunDir, uTop, uHor, uGlowCol, uSunCol; uniform float uHaze, uTime, uGlow, uCloud, uWet, uSnow; uniform sampler2D uNoise;
   vec3 hazeColor(vec3 d){                               // what the air looks like near the horizon, that way
     float s = max(dot(normalize(vec3(d.x, d.y*.35, d.z)), normalize(vec3(uSunDir.x, uSunDir.y*.35, uSunDir.z))), 0.);
     return uHor + uGlowCol * (pow(s, 3.)*.30 + pow(s, 14.)*.45);
@@ -41,9 +42,18 @@ const CLOUD_SHADE = /* glsl */`
   { vec2 cp = vRay.xz + cameraPosition.xz; float c = texture2D(uNoise, cp/2600. + uTime*vec2(.0022,.0009)).r;
     outgoingLight *= 1. - smoothstep(.52, .72, c) * .26 * uCloud; }`;
 
-/** Add haze, cloud shadows and the shared dials to one of three's materials. */
-export function dress(mat, { vertPars = '', vert = '', vertNormal = '', pars = '', color = '', normal = null, light = '', alpha = '' } = {}) {
-  const key = [vertPars, vert, vertNormal, pars, color, normal, light, alpha].join('\n'); mat.customProgramCacheKey = () => key;   // without this, two dressed materials of one kind share whichever shader was made first
+// What lies out in it. All of it is behind one test on two dials that are 0 on a dry day, so clear weather pays nothing. wxK: 0 for what stays as it is (water, glass), wxShine: how much a wet one mirrors the sky, wxLow: snow holds on something steeper.
+const WX_PARS = 'float wxK = 1., wxShine = 0., wxLow = 0.;\n';
+const WX_FRAG = /* glsl */`
+  if (wxK > 0. && uWet + uSnow > .001) {
+    vec3 wxN = normalize((vec4(normal, 0.) * viewMatrix).xyz); vec2 wxP = (vRay + cameraPosition).xz; float wxUp = smoothstep(.35, .85, wxN.y);
+    if (uWet > 0.) { diffuseColor.rgb *= 1. - uWet*(.08 + .32*wxUp); if (wxShine > 0.) { vec3 V = normalize(vRay), R = reflect(V, vec3(0., 1., 0.)); float fr = pow(1. - max(-V.y, 0.), 3.); totalEmissiveRadiance += pow(skyColor(vec3(R.x, abs(R.y), R.z)), vec3(2.2))*(.04 + .55*fr)*uWet*wxShine*wxUp*(.55 + .6*texture2D(uNoise, wxP/19.).r); } }
+    if (uSnow > 0.) { float a = texture2D(uNoise, wxP/29.).r, b = texture2D(uNoise, wxP/4.7).g; float k = uSnow*wxK*smoothstep(.40, .66, wxN.y + wxLow + (a - .5)*.22 + (b - .5)*.24); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.80, .845, .92)*(.93 + .1*b), k*.96); totalEmissiveRadiance *= 1. - k; }
+  }`;
+
+/** Add haze, cloud shadows and the shared dials to one of three's materials. out: it stands outside and does not move, so rain and snow lie on it. */
+export function dress(mat, { out = false, vertPars = '', vert = '', vertNormal = '', pars = '', color = '', normal = null, light = '', alpha = '' } = {}) {
+  const key = [vertPars, vert, vertNormal, pars, color, normal, light, alpha, out].join('\n'); mat.customProgramCacheKey = () => key;   // without this, two dressed materials of one kind share whichever shader was made first
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader
@@ -52,10 +62,11 @@ export function dress(mat, { vertPars = '', vert = '', vertNormal = '', pars = '
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${vert}`)
       .replace('#include <fog_vertex>', `vRay = transpose(mat3(viewMatrix)) * mvPosition.xyz;`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\n${HAZE_PARS}${SKY_FN}\n${pars}`)
+      .replace('#include <common>', `#include <common>\n${HAZE_PARS}${SKY_FN}\n${out ? WX_PARS : ''}${pars}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${color}`)
       .replace('#include <opaque_fragment>', `${light}\n${CLOUD_SHADE}\n#include <opaque_fragment>\n${alpha}`)
       .replace('#include <fog_fragment>', HAZE_FRAG);
+    if (out) sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${WX_FRAG}`);
     if (normal) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', normal);
   };
   return mat;
@@ -74,7 +85,7 @@ export const LAWN_FN = /* glsl */`
 export function makePaint() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   return dress(m, {
-    vertPars: 'attribute float aSkin; varying vec2 vF; varying float vS; varying vec3 vWN;',
+    out: true, vertPars: 'attribute float aSkin; varying vec2 vF; varying float vS; varying vec3 vWN;',
     vert: 'vF = uv; vS = aSkin; vWN = normal;',
     pars: /* glsl */`varying vec2 vF; varying float vS; varying vec3 vWN;
       ${LAWN_FN}
@@ -125,6 +136,7 @@ export function makePaint() {
       else if (sk == 23) { vec2 q = wp.xz; float fade = 1./(1.+dist*.004); vec2 w1 = texture2D(uNoise, q/61. + uTime*vec2(.006,.004)).rg - .5, w2 = texture2D(uNoise, q.yx/23. - uTime*vec2(.011,.007)).gr - .5; float nr = 1.-smoothstep(60.,420.,dist); vec2 w3 = (texture2D(uNoise, q/7.3 + uTime*vec2(.03,-.02)).gb - .5)*nr;
         vec3 N1 = normalize(vec3((w1.x+w2.x+w3.x*1.6)*.17*fade, 1., (w1.y+w2.y+w3.y*1.6)*.17*fade)); vec3 R = reflect(V, N1); R.y = abs(R.y)+.02; float fr = .04+.82*pow(1.-max(dot(-V,N1),0.),4.);
         totalEmissiveRadiance += pow(skyColor(normalize(R)),vec3(2.2))*fr*.85 + uSunCol*pow(max(dot(normalize(R),uSunDir),0.),220.)*1.4; col *= (.85+.35*(w1.x+w2.y)+.5*w3.x)*(1.-fr); }
+      if (sk == 5 || sk == 12 || sk == 17 || sk == 23) wxK = 0.; else if (sk == 7) { wxShine = 1.; wxK = clamp(-.05 + .75*nz.g + .4*(nf.g - .5), 0., 1.); } else if (sk == 6) { wxShine = .45; wxK = clamp(.25 + .8*nz.g, 0., 1.); }      // roads are driven on: the snow is thinner there
       diffuseColor.rgb = col;`,
   });
 }

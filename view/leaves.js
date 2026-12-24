@@ -57,8 +57,8 @@ export function makeLeafMats(R) {
       transformed += sway(position, position, aSway*uWind, uTime);
     #endif`;
   dress(m, {
-    vertPars, vert: move, pars: 'varying vec3 vTint; uniform vec4 uSeeAt, uSeeTail;',
-    color: /* glsl */`${THIN}
+    out: true, vertPars, vert: move, pars: 'varying vec3 vTint; uniform vec4 uSeeAt, uSeeTail;',
+    color: /* glsl */`${THIN} wxLow = .07;
       diffuseColor.rgb *= vTint; { vec2 px = vMapUv * ${GRID * PX}.; float lod = .5*log2(max(dot(dFdx(px),dFdx(px)), dot(dFdy(px),dFdy(px)))); diffuseColor.a *= 1. + max(0., lod)*.28;
       int tl = int(vMapUv.x*4.) + 4*int(vMapUv.y*4.); if (tl == 0 || tl == 1 || tl == 7 || tl == 9 || tl == 10) { vec3 gn = normalize(cross(dFdx(vRay), dFdy(vRay))); diffuseColor.a *= smoothstep(.15, .46, abs(dot(gn, normalize(vRay)))); } }`,
     normal: 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;',
@@ -111,8 +111,19 @@ const SHAPES = {                                      // height, trunk to first 
   small: { h: 17, trunk: 5, rx: 7.6, ry: 5.6, lobes: 8, r: 3.6, tile: T.fine, card: 4.2, tr: 0.35 },
 };
 
+/** A leafy tree in winter: the trunk, a limb to where each clump of leaves would be, and twigs off it. */
+function bareTree(L, S, cy, R, lod, bark) {
+  const lean = [R.range(-0.8, 0.8), R.range(-0.8, 0.8)], seg = lod > 1 ? 7 : 3, mid = [lean[0], S.trunk, lean[1]], top = [lean[0] * 0.4, cy + S.ry * 0.55, lean[1] * 0.4], twig = lod > 1 ? 5 : lod ? 2 : 0, n = lod ? S.lobes : Math.ceil(S.lobes / 2);
+  L.trunk([0, -0.6, 0], mid, S.tr * 1.25, S.tr * 0.8, seg, bark); L.trunk(mid, top, S.tr * 0.8, 0.1, seg > 5 ? 5 : 3, bark, 0.4);
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n, yy = 1 - 2 * t, rr = Math.sqrt(1 - yy * yy), a = i * 2.39996 + R.range(-0.3, 0.3), k = R.range(0.6, 0.85), c = [Math.cos(a) * rr * S.rx * k, cy + yy * S.ry * 0.7, Math.sin(a) * rr * S.rx * k], y0 = Math.min(c[1] - 1.5, S.trunk * 0.9 + (1 - t) * (cy - S.trunk) * 1.05), b = [lean[0] * 0.7, y0, lean[1] * 0.7];
+    L.trunk(b, c, S.tr * (lod ? 0.34 : 0.4), 0.09, lod > 1 ? 4 : 3, bark, 0.5);
+    for (let j = 0; j < twig; j++) { const g = 0.45 + 0.55 * (j + 1) / twig, w = a + R.range(-1.2, 1.2), s = S.r * R.range(0.7, 1.15), p = [0, 1, 2].map((m) => b[m] + (c[m] - b[m]) * g); L.trunk(p, [p[0] + Math.cos(w) * s, p[1] + s * R.range(0.35, 1), p[2] + Math.sin(w) * s], S.tr * 0.13 + 0.03, 0.03, 3, bark, 0.8); }
+  }
+}
+
 /** Build one tree standing at the origin. lod 2 close, 1 next street, 0 far. */
-export function growTree(L, kind, R, lod) {
+export function growTree(L, kind, R, lod, bare = false) {
   const bark = C(BARK[kind]);
   if (kind === 'spruce' || kind === 'cedar') {
     const h = kind === 'spruce' ? 40 : 19, rad = kind === 'spruce' ? 9.4 : 3;
@@ -137,6 +148,7 @@ export function growTree(L, kind, R, lod) {
     for (const s of [-1, 1]) L.card([s * S.rx * 0.1, cy + S.ry * 0.46, 0], S.rx * 1.25, S.rx * 1.25, [s * 0.75, 0.66, 0], [s * 0.2, 1, 0], T.blob, 0.98, 0.6);
     return;
   }
+  if (bare) { bareTree(L, S, cy, R, lod, bark); return; }
   const lean = [R.range(-0.8, 0.8), R.range(-0.8, 0.8)], seg = lod > 1 ? 8 : 4;
   const mid = [lean[0], S.trunk, lean[1]]; L.trunk([0, -0.6, 0], mid, S.tr * 1.25, S.tr * 0.8, seg, bark); L.trunk(mid, [lean[0] * 0.4, cy + S.ry * 0.4, lean[1] * 0.4], S.tr * 0.8, 0.12, lod > 1 ? 6 : 3, bark, 0.4);
   const n = S.lobes, per = lod > 1 ? (kind === 'small' ? 11 : 15) : 4, lobes = Array.from({ length: n }, () => [R.range(-0.3, 0.3), R.range(0.55, 0.78), R.range(0.85, 1.15)]);   // same crown at every level

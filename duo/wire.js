@@ -24,7 +24,7 @@ export function makeTeller({ mh, crew, life, pal, me }) {
     const o = out.meta.who[id] = { m: p?.mode || 'free' }; if (id !== 'h' && id !== 'g') { o.p = st.pose || 'idle'; o.c = st.carry || ''; } if (!p?.v) { if (id !== 'h' && id !== 'g') out.track(`p${id}`, sayBody(st)); return; }
     o.k = turnOf(p); o.hat = p.hat ? 1 : 0; if (p.dur && p.mode !== 'free') o.d = r2(p.dur); if (p.holding) o.hold = 1; if (p.mud.n) o.mud = { n: p.mud.n, f: r2(p.mud.front), b: r2(p.mud.back) }; if (p.mode === 'inHole') o.rk = r2(p.rock || 0); if (st.steer) o.st = r2(st.steer);
     if (p.mode === 'floppy' && p.doll) { const c = p.doll.cur, a = [r2(c[0]), r2(c[1]), r2(c[2])]; for (let i = 0; i < 11; i++) for (let j = 3; j < 7; j++) a.push(r2(c[i * 7 + j])); out.track(`d${id}`, a); if (id !== 'h') out.track(`p${id}`, [r2(st.x), r2(st.z), r3(st.heading), 0, 0]); return; }
-    if (p.mode === 'rise') o.up = p.faceUp ? 1 : 0; if (p.eye && p.mode !== 'free') o.eye = p.eye.map(r1); if (id === 'h' || (id === 'g' && p.mode === 'free')) return; out.track(`p${id}`, [...sayBody(st), r2(p.y || 0)]); if (id !== 'h' && p.pipe) out.track(`l${id}`, sayPipe(p.pipe));
+    if (p.mode === 'rise') o.up = p.faceUp ? 1 : 0; if (p.eye && p.mode !== 'free') o.eye = p.eye.map(r1); if (id === 'h' || (id === 'g' && p.mode === 'free')) return; out.track(`p${id}`, [...sayBody(st), r2((p.y || 0) + (id[0] === 'c' ? st.up || 0 : 0))]); if (id !== 'h' && p.pipe) out.track(`l${id}`, sayPipe(p.pipe));
   }
   return (out, slowly) => {
     out.meta.who = {}; const at = new Map((mh.people || []).map((p) => [p.id, p])); man(out, 'h', at.get('you'), me.state); if (at.get('pal')) man(out, 'g', at.get('pal'), at.get('pal').st); crew.forEach((c, i) => man(out, `c${i + 1}`, at.get(`crew${i + 1}`), c.state));
@@ -76,7 +76,7 @@ export function makeMirror({ track, now, ask, time, crew, y }) {
   function people(dt, F, you) {
     for (const b of bodies.values()) b.keep(); const who = now.who || {}; for (const p of F.list) {
       const id = p.id === 'you' ? 'g' : p.id === 'pal' ? 'h' : p.id.replace('crew', 'c'), o = who[id]; if (!o) continue; mode(p, o, id, dt); const s = p.st; if (p === you && p.mode === 'free') continue; const a = (p.id !== 'pal' || p.mode !== 'free') && track(`p${id}`)?.at(time(), dt);
-      if (a) { s.x = a[0]; s.z = a[1]; s.heading = a[2]; s.speed = a[3]; p.y = a[4] || 0; if (p === you) s.vx = s.vz = 0; } if (id[0] === 'c') { if (p.mode !== 'free' || o.p !== 'idle' || s.pose !== 'dust') s.pose = o.p; s.carry = o.c || null; const l = o.c === 'rail' && track(`l${id}`)?.T.at(time()); pipe(p, l ? hearPipe(l) : null); }
+      if (a) { s.x = a[0]; s.z = a[1]; s.heading = a[2]; s.speed = a[3]; p.y = a[4] || 0; if (p === you) s.vx = s.vz = 0; } if (id[0] === 'c') { if (a) s.up = p.mode === 'free' ? a[4] || 0 : 0; if (p.mode !== 'free' || o.p !== 'idle' || s.pose !== 'dust') s.pose = o.p; s.carry = o.c || null; const l = o.c === 'rail' && track(`l${id}`)?.T.at(time()); pipe(p, l ? hearPipe(l) : null); }
     }
   }
   /** Their long pipe, for the picture. */

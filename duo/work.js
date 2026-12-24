@@ -38,6 +38,7 @@ import { makeHandDig } from '../fence/passes/handdig.js';
 import { makeFix } from '../fence/passes/fix.js';
 import { makeDown, isUp, isDown, halfDown } from '../fence/passes/down.js';
 import { why, board, part, railWait } from './order.js';
+import { cureWait } from '../fence/cure.js';
 import { byMachine } from '../fence/driven.js';
 import { undriven } from '../fence/passes/drive.js';
 import { makePoints, PIECES, REACH, STAY } from './points.js';
@@ -58,6 +59,7 @@ Object.assign(THE, FARM_THE); Object.assign(WORDS, FARM_WORDS); Object.assign(DO
  * hand: { st, onAuger, hopping }   you.  auger: the machine.  pal: what the other one last said, { on, c, w, cp, ph, mode, x, z, hp, name }.
  * boss: the host. When both reach for the same thing, the host keeps it.
  */
+const NOBODY = [];
 export function makeWork({ fence, hand, auger: auger0, pal, boss, shout, free = null }) {
   // the machine that digs is whichever one somebody is on: the auger, the mini excavator, or the skid steer while it has its auger on
   const rig = () => hand.rig?.() || auger0, DIG = (m) => m === 'auger' || m === 'ex' || (m === 'loader' && !!fence.rigs?.().some((r) => r.kind === 'loader' && r.digs)), CALL = { auger: 'auger', ex: 'mini excavator', loader: 'skid steer' }, NM = () => CALL[DIG(hand.st.near) ? hand.st.near : rig().kind] || 'auger', NMB = () => NM()[0].toUpperCase() + NM().slice(1);
@@ -87,7 +89,7 @@ export function makeWork({ fence, hand, auger: auger0, pal, boss, shout, free = 
   const PT = makePoints({ fence, st, driving: () => tasks.filter((q) => q.kind === 'drivem' && ready(q)), rev: (q) => WD?.rev(q) ?? null, holes: (q) => holes(q), marks: (q) => posts(q.side.posts).filter((p) => p.state === 'mark' && open1(p)), clear: (p) => open1(p), quiet: (r) => !mates().some((m) => m.w && by.get(m.c)?.run === r) });
   const FT = (q) => !!q && foot() && !DG(q) && !!PT.kinds[kindOf(q)], piece = (q) => FT(q) && PIECES.has(kindOf(q));
   /** The spots of one piece of work that nobody else has hold of. */
-  let now = { t: -1, by: null }, keep = null, okay = null; const pts = (q) => { if (now.t !== t) now = { t, by: new Map() }; const m = now; if (!m.by.has(q)) m.by.set(q, PT.of(q, kindOf(q)).filter((o) => !(pal.on && !out && pal.w && o.cp !== undefined && pal.cp === o.cp))); return m.by.get(q); };
+  let now = { t: -1, by: null }, keep = null, okay = null; const pts = (q) => { if (now.t !== t) now = { t, by: new Map() }; const m = now; if (!m.by.has(q)) m.by.set(q, PT.of(q, kindOf(q)).filter((o) => !(pal.on && !out && pal.w && o.cp !== undefined && pal.cp === o.cp) && !(B.hired && o.cp >= 0 && B.hired.some((m) => m.cp === o.cp)))); return m.by.get(q); };
   const nearPt = (q, a = st) => { let b = null, bd = 1e9; for (const o of pts(q)) { const d = hypot(o.x - a.x, o.z - a.z); if (d < bd) { bd = d; b = o; } } return b; };
 
   const TW = fence.spec.temp ? makeTempWork({ fence, hand, pal, B, ctx, tasks, shout }) : null;      // temp fence: what is in your hands decides the job
@@ -95,12 +97,12 @@ export function makeWork({ fence, hand, auger: auger0, pal, boss, shout, free = 
   // ── What the fence says ──
   const done = (q) => { if (q.kind === 'fix') return !pts(q).length; if (q.kind === 'down') return !mayDown(q.run); if (q.tear) return q.tear.done(); if (wk(q)) return WD.done(q); const r = q.run; if (TEMP_KIND.has(q.kind)) return tDone(fence, q); if (FARM_KIND.has(q.kind)) return fDone(fence, q); switch (q.kind) { case 'dig': return posts(q.side.posts).every((p) => p.state !== 'mark'); case 'set': return posts(q.side.posts).every((p) => p.state === 'set' || p.driven); case 'drive': case 'drivem': return DW.done(q); case 'rail': return !!r.rail.fin; case 'mesh': return r.mesh.state === 'tight'; case 'ties': return !!r.tied; case 'rings': return !!r.ringed; case 'barb': return !!r.barb.fin; case 'plate': return posts(q.side.posts).every((p) => p.state !== 'pad'); case 'panel': return !!r.panel.fin; default: return r.leaf.state === 'shut'; } };
   /** Everybody else on this Project who is really at work, as a list. One of them today; the newer code (what can be done here, the board, the suggestions) only ever goes through this list. Each: { n, name, c: the piece, w: at it, mode } */
-  const mates = () => (pal.on && !out ? [Object.assign(pal, { n: 0 })] : []), nameOf = (m) => m.name || 'Your friend', atIt = (q) => mates().filter((m) => m.w && m.c === q.id), digger = () => mates().find((m) => DIG(m.mode));
+  const men = () => B.hired || NOBODY, mates = () => [...(pal.on && !out ? [Object.assign(pal, { n: 0 })] : []), ...men()], nameOf = (m) => m.name || 'Your friend', atIt = (q) => mates().filter((m) => m.w && m.c === q.id), digger = () => mates().find((m) => DIG(m.mode));
   /** Taking a stretch down and working on that same stretch don't go together: whoever is at it goes first. */
   const clash = (q) => mates().filter((m) => m.w && m.c !== q.id && (q.kind === 'down' || m.c?.startsWith('down')) && by.get(m.c)?.run === q.run);
   /** The hole somebody else is in: one player to a hole, by machine or by hand, and the next one along is free. */
   const inHole = (p) => (p && mates().find((m) => m.w && m.ho === p.id)) || null, holeOpt = { taken: (p) => { const m = inHole(p); return m ? nameOf(m) : ''; }, keeps: () => boss }, myHole = (P) => (P?.post && ((P.kind === 'dig' && (P.phase === 'drill' || P.phase === 'lift')) || (P.kind === 'handdig' && P.phase === 'dig')) ? P.post.id : -1);
-  const theirs = (q) => pal.on && !out && pal.c === q.id, digging = (q) => pal.on && !out && pal.c === `dig${q.side.i}` && pal.w, held = (p) => pal.on && !out && pal.cp === p.id;
+  const theirs = (q) => pal.on && !out && pal.c === q.id, digging = (q) => pal.on && !out && pal.c === `dig${q.side.i}` && pal.w, held = (p) => (pal.on && !out && pal.cp === p.id) || men().some((m) => m.cp === p.id), manned = (r) => !!r && men().some((m) => m.r === r.id);      // manned: a hired man is at that stretch (play/gang.js)
 
   // ── Nobody locks a step for good ──
   // What he is on is his for as long as it gets anywhere: the work moves, or he does. After STALL seconds of nothing it is
@@ -130,7 +132,7 @@ export function makeWork({ fence, hand, auger: auger0, pal, boss, shout, free = 
   const open1 = (p) => !fence.old || !inWay(fence.old, p.mx, p.mz), dg = { t: -1, a: [] }, digable = () => { if (dg.t !== t) { dg.t = t; dg.a = fence.posts.filter((p) => p.state === 'mark' && open1(p)); } else dg.a = dg.a.filter((p) => p.state === 'mark'); return dg.a; };
   const stood = (r) => posts(r.posts).every((p) => p.state === 'set');
   function ready(q) {
-    if (fence.live && shocks(q.kind)) return false; if (q.run && clash(q).length) return false; if (q.kind === 'fix') return foot() && !B.done && pts(q).length > 0; if (q.kind === 'down') return mayDown(q.run); if (TEMP_KIND.has(q.kind)) return tReady(fence, q, done); if (done(q)) return false; if (q.tear) return q.tear.ready(); if (q.kind === 'dig' && fence.old && !digable().some((p) => q.side.posts.includes(p.id))) return false; if (q.kind === 'drive' && fence.old && foot()) { if (!posts(q.side.posts).some((p) => undriven(p) && !byMachine(fence, p) && open1(p))) return false; } else if (q.kind !== 'dig' && q.kind !== 'set' && fence.old && !sideClear(fence.old, q.side.i)) return false; if (wk(q)) return WD.ready(q); if (FARM_KIND.has(q.kind)) return fReady(fence, q); const r = q.run;
+    if (fence.live && shocks(q.kind)) return false; if (q.run && (manned(q.run) || clash(q).length)) return false; if (q.kind === 'fix') return foot() && !B.done && pts(q).length > 0; if (q.kind === 'down') return mayDown(q.run); if (TEMP_KIND.has(q.kind)) return tReady(fence, q, done); if (done(q)) return false; if (q.run && cureWait(fence, q.run)) return false; if (q.tear) return q.tear.ready(); if (q.kind === 'dig' && fence.old && !digable().some((p) => q.side.posts.includes(p.id))) return false; if (q.kind === 'drive' && fence.old && foot()) { if (!posts(q.side.posts).some((p) => undriven(p) && !byMachine(fence, p) && open1(p))) return false; } else if (q.kind !== 'dig' && q.kind !== 'set' && fence.old && !sideClear(fence.old, q.side.i)) return false; if (wk(q)) return WD.ready(q); if (FARM_KIND.has(q.kind)) return fReady(fence, q); const r = q.run;
     switch (q.kind) {
       case 'dig': return !DG(q) || !(pal.on && DIG(pal.mode) && !out); case 'set': { const h = holes(q); if (foot()) return h.length > 0; return theirs(q) && pal.w ? h.length > 1 : (h.length > 0 && (digging(q) || !lone(q, h))) || digging(q) || (pal.on && !out && pal.c === `dig${q.side.i}` && !B.pass); }      // any side, any time. Behind the auger you can wait for the next hole
       case 'rail': return B.auto ? stood(r) : !railWait(fence, r); case 'mesh': return !!r.rail.fin && stood(r); case 'ties': return r.mesh.state === 'tight'; case 'rings': return !!r.tied; case 'barb': return !!r.ringed; case 'plate': return true; case 'drive': case 'drivem': return DW.ready(q) && !DW.taken(q, mates()); default: return posts(r.posts).every((p) => p.state === 'set');
@@ -269,6 +271,7 @@ export function makeWork({ fence, hand, auger: auger0, pal, boss, shout, free = 
     /** True while the fence has hold of you. */
     get working() { return (!!B.pass && !(TW && EP.point && B.pass.soft)) || B.help; }, /** An E-to-start prompt is up: E is for that, not for a gate. */ get what() { return seen; }, get atStart() { return !foot() && !!startable(); }, /** You walk, and Space starts the work at a spot. */ get foot() { return foot(); }, /** For a check: every spot there is, and whose work it is. */ get spotsNow() { const L = []; if (foot()) for (const q of EP.point ? listed() : PL && fence.live ? [...tasks, PL.pull] : tasks) if (FT(q) && ready(q) && (piece(q) || !atIt(q).length) && !(EP.point && q.kind === 'scrap')) for (const o of pts(q)) L.push({ q, ...o }); return L; },
     /** A gate taken off its latch to be hung again (play/gates.js): it is yours, and it starts now. */
+    /** Everything that can go in today is in, and the rest waits for the concrete (fence/cure.js). */ get overnight() { return !!fence.cure && !B.done && !B.pass && tasks.some((q) => q.run && !done(q) && cureWait(fence, q.run)) && !tasks.some((q) => !done(q) && ready(q)) && fence.posts.every((p) => p.state === 'set'); },
     take(run) { const q = tasks.find((k) => (k.kind === 'gate' || k.kind === 'tgate') && k.run === run); if (!q) return; if (TW) { Object.assign(run.leaf, { tg: 1, swing: 0, want: undefined }); B.reopen(); return; } if (B.pass || B.help || theirs(q) || done(q)) return; B.reopen(); if (fence.live) { shout('digNote', { text: 'The hot wire is live. Unplug it, then hang the gate', who: 'you' }); return; } B.plan = q; shy = null; { const o = FT(q) ? nearPt(q) : null; begin(q, o); B.onBegin?.(q, o); } }, /** Walking round to it: the camera goes along. */ get going() { return !!B.pass && walk.long; }, get shy() { return shy; }, done1: done, ready,
     /** Finished, and then something is taken up again: a gate hung badly, a panel that blew over. */
     reopen() { if (B.done) { B.done = fence.done = false; B.tally(); } },

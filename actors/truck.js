@@ -20,6 +20,7 @@ import { makeWear } from './wear.js';
 import { truckModel } from './bodywork.js';
 import { truckOf, words } from './trucks.js';
 import { has } from '../shared/models.js';
+import { WX, WEATHER } from '../play/weather.js';
 
 const { sin, cos, abs, min, max, hypot, PI, sign, exp } = Math;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, near = (v, to, s) => v < to ? min(to, v + s) : max(to, v - s), lerp = (a, b, t) => a + (b - a) * t;
@@ -143,24 +144,26 @@ export function makeTruck({ x = 0, z = 0, heading = 0, world = null, surface = (
     if (!built.has(own)) { const g = truckModel(P.decal === 'words' ? (words2.m ||= words2()) : ((logo.by ||= {})[P.id] ||= logo(P.decal)), P) || buildTruck(); g.obj.remove(g.body); g.all = [...g.obj.children, g.body]; built.set(own, g); }
     G = built.get(own); for (const o of G.all) (o === G.body ? body : obj).add(o); seat.position.set(...P.seat);
   }
-  dressAs(id); const wear = makeWear('truck'), st = { x, z, heading, speed: 0, steer: 0, side: 0, yawRate: 0, brake: false, reverse: false, rate: 0, surface: 'road', slip: 0, hit: 0, odo: 0, door: 0, on: false };
+  dressAs(id); const wear = makeWear('truck'), st = { x, z, heading, speed: 0, steer: 0, side: 0, yawRate: 0, brake: false, reverse: false, rate: 0, surface: 'road', slip: 0, hit: 0, odo: 0, door: 0, on: false, /** The trailer behind it: how far round it is, and where it stops (actors/trailer.js). */ tow: 0, knife: 9, /** What the trailer takes off how quickly it gets going. */ drag: 0 };
   const prev = { x, z, heading, odo: 0 }, solid = { x, z, hx: P.hx, hz: P.hz, rot: heading, top: P.top, tag: 'truck' }; if (world) world.add(solid);
-  let roll = 0, rollV = 0, pitch = 0, pitchV = 0, heave = 0, heaveV = 0, lat = 0, long = 0, t = 0, gf = 0, gb = 0, doorOpen = [0, 0], doorWant = [0, 0], shake = 0, back = 0, backWant = 0;
+  let roll = 0, rollV = 0, pitch = 0, pitchV = 0, heave = 0, heaveV = 0, lat = 0, long = 0, t = 0, gf = 0, gb = 0, doorOpen = [0, 0], doorWant = [0, 0], shake = 0, back = 0, backWant = 0, dusk = 0;
 
   function update(dt, input) {
     prev.x = st.x; prev.z = st.z; prev.heading = st.heading; prev.odo = st.odo;
     const drive = !!input, gas = drive ? input.my : 0, turn = drive ? input.mx : 0, hand = drive && input.act?.down, run = drive && input.run, v0 = st.speed; st.on = drive; st.hit = 0;
-    st.surface = surface(st.x, st.z); const soft = (GRIP[st.surface] ?? 0.8) < 0.8, grip = max(D.grip, GRIP[st.surface] ?? 0.8), top = D.top[run ? 1 : 0] * (soft ? D.off : 1);
+    st.surface = surface(st.x, st.z); const soft = (GRIP[st.surface] ?? 0.8) < 0.8, grip = max(D.grip, GRIP[st.surface] ?? 0.8) * (1 - (soft ? WEATHER.truck : WEATHER.road) * WX.slick), top = D.top[run ? 1 : 0] * (soft ? D.off : 1);
     let v = st.speed, brake = hand;
     if (hand) v = near(v, 0, 25 * dt);
     else if (gas > 0.02 && v < -0.5 || gas < -0.02 && v > 0.8) { v = near(v, 0, 38 * abs(gas) * dt); brake = true; }
-    else if (gas > 0.02) { const want = top * min(1, gas * 1.15); if (v < want) v = min(want, v + D.pull * (1.15 - max(0, v / top) ** 1.6) * grip ** 0.5 * gas * dt); else v = near(v, want, 12 * dt); }
+    else if (gas > 0.02) { const want = top * min(1, gas * 1.15); if (v < want) v = min(want, v + D.pull * (1 - st.drag) * (1.15 - max(0, v / top) ** 1.6) * grip ** 0.5 * gas * dt); else v = near(v, want, 12 * dt); }
     else if (gas < -0.02) v = max(-17 * -gas, v - 13 * -gas * dt);
     else v = near(v, 0, (drive ? 4 + abs(v) * 0.22 : 16) * dt);
     if (soft && abs(v) > 45 && abs(v) > top) v = near(v, max(45, top) * sign(v), 10 * dt);
     st.brake = brake || (drive && abs(v) < 0.4 && gas === 0); st.reverse = v < -0.3 || (gas < 0 && v <= 0.8);
     // steering: full lock at a crawl, gentle at speed so it never snaps round
-    const lim = min(D.lock, 27 * (D.hold || 1) * grip * BASE / max(1, v * v)), want = turn * lim, rate = abs(want) < abs(st.steer) || want * st.steer < 0 ? 4.6 : 2.5 * (D.quick || 1); st.steer = near(st.steer, want, rate * dt * (0.35 + 0.65 * min(1, lim / 0.3)));
+    // going forward with a trailer: the wheel eases off before the trailer comes right round against the truck. Backing up it does not: that is his to learn
+    const ease = v > 0.5 && turn * st.tow < 0 ? clamp((st.knife - 0.09 - abs(st.tow)) / 0.14, 0.25, 1) : 1;
+    const lim = ease * min(D.lock, 27 * (D.hold || 1) * grip * BASE / max(1, v * v)), want = turn * lim, rate = abs(want) < abs(st.steer) || want * st.steer < 0 ? 4.6 : 2.5 * (D.quick || 1); st.steer = near(st.steer, want, rate * dt * (0.35 + 0.65 * min(1, lim / 0.3)));
     const yaw = v * Math.tan(st.steer) / BASE * (hand && abs(v) > 12 ? 1.55 : 1); st.yawRate += (yaw - st.yawRate) * (1 - exp(-dt * 12)); st.heading -= st.yawRate * dt;
     // the back steps out a little when you push it
     const push = v * st.yawRate, hold = (hand ? 1.9 : 7.5) * grip; st.side += (push * 0.14 * (hand ? 3.2 : 1) - st.side * hold) * dt; st.side = clamp(st.side, -14, 14); st.slip = clamp((abs(st.side) - 1.6) / 4 + (brake && abs(v) > 22 ? 0.5 : 0) + (gas > 0.8 && v > 0 && v < 9 && grip < 0.9 ? 0.5 : 0), 0, 1);
@@ -207,7 +210,8 @@ export function makeTruck({ x = 0, z = 0, heading = 0, world = null, surface = (
     G.rim.rotation.z = -st.steer * 3.2;
     for (let i = 0; i < 2; i++) { doorOpen[i] += (doorWant[i] - doorOpen[i]) * (1 - exp(-dt * 13)); G.doors[i].rotation.y = (i ? 1 : -1) * doorOpen[i] * 1.12; }
     if (G.hatch) { back += (backWant - back) * (1 - exp(-dt * 6)); G.hatch.rotation.x = -1.5 * min(1, back * 1.5); G.gate.rotation.x = PI / 2 * clamp(back * 1.6 - 0.6, 0, 1); }
-    G.tail.emissiveIntensity = st.brake && st.on ? 3.2 : st.on ? 0.5 : 0.1; G.back.emissiveIntensity = st.reverse && st.on ? 2 : 0.1; G.heads.emissiveIntensity = st.on ? 1.3 : 0.35; G.beacon.emissiveIntensity = st.on && abs(v) < 8 ? max(0, sin(t * 7)) * 2.4 : 0.15; G.show?.(wear, dt);
+    else if (G.gate) { back += (backWant - back) * (1 - exp(-dt * 2.5)); G.gate.rotation.x = PI / 2 * min(1, back * 1.02); }      // the liftgate comes down flat, level with the deck
+    const dim = clamp(dusk * 1.6, 0, 1); G.tail.emissiveIntensity = st.brake && st.on ? 3.2 : st.on ? 0.5 + dim * 0.9 : 0.1; G.back.emissiveIntensity = st.reverse && st.on ? 2 : 0.1; G.heads.emissiveIntensity = st.on ? 1.3 + dim * 2.2 : 0.35; G.beacon.emissiveIntensity = st.on && abs(v) < 8 ? max(0, sin(t * 7)) * 2.4 : 0.15; G.show?.(wear, dt);
   }
   const world2 = (lx, lz) => { const s = sin(st.heading), c = cos(st.heading); return { x: st.x + lx * c + lz * s, z: st.z - lx * s + lz * c }; };
   /** Where you stand to get in: left door first, then the right. */
@@ -219,7 +223,7 @@ export function makeTruck({ x = 0, z = 0, heading = 0, world = null, surface = (
     /** Another truck, right where this one stands. Each keeps its own dents and mud for the day. */
     become(to) { if (truckOf(to) === P) return false; kept[P.id] = wear.state; dressAs(to); wear.set(kept[P.id]); if (world) world.remove(solid); Object.assign(solid, { hx: P.hx, hz: P.hz, top: P.top }); if (world) world.add(solid); draw(0); return true; },
     /** The tailgate and the glass over it, on a truck with a cover on its box. */
-    openBack(open) { backWant = open ? 1 : 0; },
+    openBack(open) { backWant = open ? 1 : 0; }, /** How dark it is, 0..1: its lamps shine brighter. */ set dusk(v) { dusk = v; },
     obj, body, state: st, solid, seat, update, follow, draw, at: world2, doorsAt, pose: 'drive', reach: 4.2,
     door(side, open) { doorWant[side < 0 ? 0 : 1] = open ? 1 : 0; }, wheels: () => G.wheels.map((w) => ({ ...world2(w.x * P.wx, w.z), rear: w.z === P.rear })),
     place(nx, nz, h) { st.x = prev.x = nx; st.z = prev.z = nz; st.heading = prev.heading = h ?? st.heading; st.speed = st.side = st.yawRate = 0; if (world) { world.remove(solid); solid.x = nx; solid.z = nz; solid.rot = st.heading; world.add(solid); } draw(0); },

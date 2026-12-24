@@ -220,7 +220,7 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
     for (const p of F.list) if (p.mode === 'haul') hauling(p); else F.step(p);
     for (const p of F.list) { p.vx = (p.st.x - p.prev.x) / H; p.vz = (p.st.z - p.prev.z) / H; if (hypot(p.vx, p.vz) > 60) p.vx = p.vz = 0; }
     holesSys.step(you, inp); barrows.step(you, inp); carries.step(); troubles.step();
-    for (const p of F.list) if (LONG[p.st.carry] || p.pipe) { if (p === you) { if (!M.busy) pipes.step(p, want, swing, dir); else p.pipe = null; } else if (p.puppet) { if (p.working) p.pipe = null; else pipes.follow(p, p.puppet.pipe()); } else pipes.step(p, hypot(p.vx, p.vz) > 1 ? Math.atan2(-p.vx, -p.vz) : p.st.heading, false, 0); }
+    for (const p of F.list) if (LONG[p.st.carry] || p.pipe) { if (p === you) { if (!M.busy) pipes.step(p, want, swing, dir); else p.pipe = null; } else if (p.puppet) { if (p.working) p.pipe = null; else pipes.follow(p, p.puppet.pipe()); } else if (p.working) p.pipe = null; else pipes.step(p, hypot(p.vx, p.vz) > 1 ? Math.atan2(-p.vx, -p.vz) : p.st.heading, false, 0); }
     bumps(); trips(); flying(); notice(); mach.step(); rolls.step();
     for (const p of F.list) if (F.standing(p) && p.mode !== 'inHole' && !(p.flung && M.time - p.flung < 0.7)) p.post.set(p.st.x, W.gy(p.st.x, p.st.z) + p.y, p.st.z, 0); else p.post.off();
     W.step(); breakage();

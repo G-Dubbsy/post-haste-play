@@ -25,16 +25,17 @@ export class Sky {
     const mat = new THREE.ShaderMaterial({
       uniforms: { ...U, uOct: { value: 1 } }, side: THREE.BackSide, depthTest: false, depthWrite: false, toneMapped: false,
       vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); gl_Position = p; }',
-      fragmentShader: /* glsl */`varying vec3 vD; ${SKY_FN}
+      fragmentShader: /* glsl */`varying vec3 vD; uniform float uGrey; ${SKY_FN}
         float dens(vec2 p){ float n = texture2D(uNoise, p).r*.62 + texture2D(uNoise, p*2.7+.31).g*.26 + texture2D(uNoise, p*8.3+.7).g*.12; return n; }
         void main(){
           vec3 d = normalize(vD); vec3 c = skyColor(d);
           float s = max(dot(d, uSunDir), 0.); c += uGlowCol*(pow(s, 60.)*.35 + pow(s, 700.)*.6) + vec3(1.,.97,.88)*smoothstep(.99945,.99975,s);
           if (d.y > .0) {
             vec2 p = d.xz/(d.y+.10)*.105 + uTime*vec2(.00085,.00035);
-            float cov = mix(.58,.44,uCloud); float n = dens(p); float a = smoothstep(cov, cov+.17, n);
+            float cov = mix(.58,.44,uCloud) - uGrey*.62; float n = dens(p); float a = smoothstep(cov, cov+.17, n);
             vec2 toS = normalize(uSunDir.xz+.0001)*.018; float lit = clamp((n-dens(p+toS))*4.5+.62, 0., 1.);
             vec3 warm = mix(vec3(1.), uGlowCol, .35)*1.02; vec3 shade = mix(uTop, uHor, .62)*.93;
+            if (uGrey > 0.) { warm = mix(warm, uHor*1.03, uGrey); shade = mix(shade, mix(uTop, uHor, .35), uGrey); }
             vec3 cl = mix(shade, warm, lit*(1.-.35*smoothstep(cov+.12,cov+.34,n))); cl = mix(cl, cl+uGlowCol*.35, pow(s,5.)*.8);
             a *= smoothstep(.015,.17,d.y)*.94; c = mix(c, cl, a);
           }
@@ -46,14 +47,22 @@ export class Sky {
     const s = this.sun.shadow; this.sun.castShadow = on; s.mapSize.set(size, size); s.camera.near = 1; s.camera.far = far; s.radius = 2.4; s.bias = -0.0006; s.normalBias = 0.22; s.intensity = 1;
     if (s.map) { s.map.dispose(); s.map = null; }
   }
-  setHour(h, renderer) {
+  /** wx: the weather (play/weather.js), { grey, rain, snow, lying }. */
+  setHour(h, renderer, wx = null) {
     let i = 0; while (i < KEYS.length - 2 && KEYS[i + 1][0] < h) i++;
     const a = KEYS[i], b = KEYS[i + 1], t = Math.min(1, Math.max(0, (h - a[0]) / (b[0] - a[0]))), N = (k) => a[k] + (b[k] - a[k]) * t;
     const srgb = (k, out) => { A.set(a[k]).convertLinearToSRGB(); B.set(b[k]).convertLinearToSRGB(); out.copy(A).lerp(B, t); };   // screen-space colours for sky and haze
     const lin = (k, out) => out.copy(A.set(a[k])).lerp(B.set(b[k]), t);
     srgb(1, U.uTop.value); srgb(2, U.uHor.value); srgb(3, U.uGlowCol.value); U.uGlowCol.value.multiplyScalar(0.85).sub(A.setRGB(0.2, 0.2, 0.2)); for (const k of ['r', 'g', 'b']) U.uGlowCol.value[k] = Math.max(0, U.uGlowCol.value[k]);
     lin(4, this.sun.color); this.sun.intensity = N(5); lin(6, this.hemi.color); lin(7, this.hemi.groundColor); this.hemi.intensity = N(8) * 1.5; renderer.toneMappingExposure = N(9) * 1.34; U.uGlow.value = N(10);
-    U.uSunCol.value.copy(this.sun.color).multiplyScalar(Math.min(1.2, N(5) / 3));
+    const g = wx?.grey || 0, low = 1 - 0.2 * (wx?.rain || 0), lie = wx?.lying || 0; U.uGrey.value = g; U.uCloud.value = 0.5 * (1 - g); U.uHaze.value = (1 + (wx?.rain || 0) * 1.5 + (wx?.snow || 0) * 2.6) / 4300;
+    if (g > 0) {                                       // a shut sky: no colour in it, hardly a shadow, and the light comes from everywhere
+      const grey = (c, k, r, gr, b) => { const l = (c.r * 0.3 + c.g * 0.59 + c.b * 0.11) * k; c.lerp(A.setRGB(l * r, l * gr, l * b), g); }, hor = U.uHor.value, L = hor.r * 0.3 + hor.g * 0.59 + hor.b * 0.11;
+      grey(hor, 0.93 * low, 0.985, 1, 1.03); A.setRGB(L * 0.66 * low, L * 0.7 * low, L * 0.76 * low); U.uTop.value.lerp(A, g); U.uGlowCol.value.multiplyScalar(1 - g * 0.93); U.uGlow.value = Math.max(U.uGlow.value, g * 0.3);
+      this.sun.intensity *= 1 - g * 0.86; grey(this.sun.color, 1, 1, 1, 1); grey(this.hemi.color, 1.05, 0.97, 1, 1.05); grey(this.hemi.groundColor, 1.05, 1, 1, 0.98); this.hemi.intensity *= (1 + g * 0.42) * low;
+    }
+    if (lie) { this.hemi.groundColor.lerp(A.setRGB(0.62, 0.68, 0.78), lie * 0.7); renderer.toneMappingExposure *= 1 - 0.13 * lie; }      // snow throws the light back up
+    U.uSunCol.value.copy(this.sun.color).multiplyScalar(Math.min(1.2, this.sun.intensity / 3));
     // Up in the east end of the street, over the south side, down in the west end.
     const day = (h - 5.5) / 15.2, el = Math.sin(Math.PI * Math.min(0.99, Math.max(0.012, day))) * 1.0, az = this.S.land.sunYaw + (0.5 - day) * Math.PI * 1.12;
     const d = U.uSunDir.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize();

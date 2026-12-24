@@ -36,7 +36,7 @@ import { PILE } from './onhand.js';
 
 const { sin, cos, hypot, round, abs, max, PI } = Math, clamp = (v, a, b) => (v < a ? a : v > b ? b : v), AHEAD = 5, FLAT = new Set(['winch', 'clamshell']), WIDE = { mixbarrow: 3.6, winch: 3.4, clamshell: 2.6, pounder: 2.4 };
 /** Where each one rides on the truck, in the truck's own feet: x, y, z, then how it is turned (x, y, z). Only a company's own are shown there. The wheelbarrow lies upside down on the pallet of concrete, or in the empty box (low). */
-const RIDE = { mixbarrow: [0, 5.4, 7.3, 0, 0, PI], bandsaw: [-1.3, 5.42, 4.05], nailer: [-0.6, 5.42, 4.05], saw: [0.15, 5.42, 4.05], pounder: [0.85, 5.42, 4.05, 0, PI / 2], winch: [-3.12, 5.02, 7.4, PI / 2] }, rideOf = (T, id) => T?.spec?.ride?.[id] || RIDE[id];      // a truck with a closed box has its own places (actors/trucks.js)
+const RIDE = { mixbarrow: [0, 5.4, 7.3, 0, 0, PI], bandsaw: [-1.3, 5.42, 4.05], nailer: [-0.6, 5.42, 4.05], saw: [0.15, 5.42, 4.05], pounder: [0.85, 5.42, 4.05, 0, PI / 2], winch: [-2.35, 3.8, 5.9, 0, PI / 2, PI / 2] }, rideOf = (T, id) => T?.spec?.ride?.[id] || RIDE[id];      // a truck with a closed box has its own places (actors/trucks.js)
 
 export function makeTools({ scene, me, yard, haul, truck, place, duo = null, mix = null, loaded = null, levels = null, byHand = () => false, water = () => true, say = () => {}, down: felled = () => null }) {
   const st = me.state, { fence, build } = yard, kinds = kindsOf(fence), T = new Map(), root = new THREE.Group(), host = !duo?.guest, mine = host ? 'h' : 'g', told = new Set(), foot = { x: st.x, z: st.z, h: st.heading }; root.name = 'big tools'; scene.add(root);

@@ -91,11 +91,12 @@ export function truckModel(logo, spec) {
   return { obj, body, wheels, rackpipe: rack, gate: part.gate || null, hatch: part.hatch || null, doors: [part.door_L, part.door_R], rim: part.steer, tail: dial(g, ...TAIL, THIRD), back: dial(g, ...REV), heads: dial(g, ...HEAD), beacon: dial(g, ROOF), show, skin };
 }
 
-export function trailerModel({ axles, r, x: wx, hinge }) {
-  if (!has('trailer')) return null;
-  const skin = makeSkin({ axles, mud: [0.9, 2.15] }), T = take('trailer', { skin: skin.mat }), { part, mesh } = T, body = part.body, ramps = [part.ramp_L, part.ramp_R], wg = mesh['wheel.skin'].geometry, wheels = [];
+/** P: which one (actors/trailers.js). A model file that is not there yet falls back to the first one. */
+export function trailerModel(P) {
+  const name = has(P.model) ? P.model : 'trailer', { axles, r, wx, twin } = P; if (!has(name)) return null;
+  const skin = makeSkin({ axles, mud: P.mud }), T = take(name, { skin: skin.mat }), { part, mesh } = T, body = part.body, ramps = [part.ramp_L, part.ramp_R], wg = mesh['wheel.skin'].geometry, wheels = [];
   for (const s of ['L', 'R']) mesh[`ramp_${s}.skin`].userData.x = part[`ramp_${s}`].position.x; for (const p of ramps) p.rotation.x = -PI / 2;
-  for (const z of axles) for (const k of [-1, 1]) { const t = new THREE.Group(), m = wheelOf(wg, skin.mat); t.position.set(k * wx, r, z); t.rotation.y = k < 0 ? PI : 0; t.add(m); body.add(t); m.userData.way = -k; wheels.push(m); }
-  const spare = wheelOf(wg, skin.mat); spare.rotation.y = PI / 2; part.spare.add(spare); const bent = skinned(T), g = skin.glow;
+  for (const z of axles) for (const k of [-1, 1]) { const t = new THREE.Group(), m = wheelOf(wg, skin.mat); t.position.set(k * wx, r, z); t.rotation.y = k < 0 ? PI : 0; t.add(m); body.add(t); m.userData.way = -k; wheels.push(m); if (twin) { const u = t.clone(); u.position.x = k * twin; body.add(u); u.children[0].userData.way = -k; wheels.push(u.children[0]); } }
+  if (part.spare) { const spare = wheelOf(wg, skin.mat); spare.rotation.y = PI / 2; part.spare.add(spare); } const bent = skinned(T), g = skin.glow;
   return { body, ramps, wheels, tail: dial(g, ...TAIL), skin, show(w) { skin.draw(); g[MARK] = g[TAIL[0]] > 0.3 ? 0.9 : 0.05; skin.wear(bent, w); } };
 }

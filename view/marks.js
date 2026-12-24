@@ -60,6 +60,7 @@ export function makeMarks({ scene, S, place, surface, yard = null, fence = null,
   if (trailer) rigs.push({ m: trailer, tow: true, wide: 0.85, v: 0, spin: 0, last: trailer.state.heading, wheels: [-1, 1].map((k) => ({ x: k * 3.62, z: 0, rear: true, pen: pen(), dust: 0, bits: 0 })) });
   function roll(r, dt) {
     if (r.truck && r.id !== r.m.id) { r.id = r.m.id; local(r.m).forEach((w, i) => Object.assign(r.wheels[i], w)); }      // another truck: its wheels stand somewhere else
+    if (r.tow && r.id !== r.m.id) { r.id = r.m.id; const P = r.m.spec; if (P) { const x = P.twin ? (P.wx + P.twin) / 2 : P.wx; r.wide = P.twin ? 1.9 : 0.85; r.wheels.forEach((w, i) => { w.x = (i ? 1 : -1) * x; }); } }      // another trailer: its wheels too
     const m = r.m, s = m.state, v = s.speed || 0, sp = abs(v), rate = dt > 0 ? wrap(s.heading - r.last) / dt : 0; r.last = s.heading; const tw = min(4, abs(rate)), acc = dt > 0 ? (sp - r.v) / dt : 0; r.v = sp;
     const parked = (!r.truck && !r.tow && m.ride?.()) || (!r.truck && !r.tow && trailer?.lift(s.x, s.z) != null); if (parked || sp + tw * 1.5 < 0.35) { if (parked) for (const w of r.wheels) w.pen.on = false; return; }
     const n = sin(s.heading), c = cos(s.heading), spinning = r.truck ? max(s.slip || 0, sp > 0.6 && sp < 9 && acc > 8 ? 0.55 : 0) : r.tow ? 0 : clamp((tw - 0.25) * 0.55); r.spin += (spinning - r.spin) * min(1, dt * 8);      // the friend's screen isn't told about slipping, so pulling away hard counts

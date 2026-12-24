@@ -104,7 +104,7 @@ export { showN };
 
 /** The load on the truck and the trailer. Pipe and posts on the rack, the pallet of concrete in the box, rolls and the gate at the front of the trailer. */
 export function makeCargo({ truck, trailer }) {
-  let key = '', on = {}, last = null; const g = new THREE.Group(), t = new THREE.Group(); trailer.body.add(t); let mine = null, rackPipe = null; const P = () => truck.spec, had = () => { if (mine !== truck.id) { if (rackPipe) rackPipe.visible = true; mine = truck.id; key = ''; rackPipe = truck.rackpipe; if (rackPipe) truck.body.add(g); } }; had();      // the truck in use: its rack and its box are where the load lies
+  let key = '', on = {}, last = null; const g = new THREE.Group(), t = new THREE.Group(); trailer.hold.add(t); let mine = null, rackPipe = null; const P = () => truck.spec, had = () => { if (mine !== truck.id) { if (rackPipe) rackPipe.visible = true; mine = truck.id; key = ''; rackPipe = truck.rackpipe; if (rackPipe) truck.body.add(g); } }; had();      // the truck in use: its rack and its box are where the load lies
   const put = (k, s, host, n) => { if (!s?.[0]) return; const m = lay(out(s)); m.userData.n = n; host.add(m); on[k] = [...(on[k] || []), m]; };
   function dress() {
     for (const l of Object.values(on)) for (const m of l) m.removeFromParent(); on = {}; key = T.key; const w = T.kind === 'wood', RK = P().rack + 0.04;

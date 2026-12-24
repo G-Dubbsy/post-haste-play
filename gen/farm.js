@@ -6,7 +6,7 @@ import { lotToWorld } from './lot.js';
 import { specFor } from '../fence/model.js';
 import { farmWords } from '../fence/farm.js';
 
-const { min, max, round } = Math;
+const { abs, min, max, round } = Math;
 export const CLEAR = 13;                        // open grass kept on both sides of the new line and past its ends: he pulls the wire from out there, and machines drive along it
 /** Tube gates come in these lengths. A long one is harder to hang, a short one easier: fence/passes/gate.js. */
 export const GATES = [8, 10, 12, 14, 16];
@@ -22,10 +22,16 @@ export function farmPlan(S, lot, R, GATE = 14) {
   return { pts, fences, gates: [{ side: 0, at: a + GATE / 2, width: GATE }], inside: [X(min(g1 + 45, d1 - 40)), line - 40], start: [X(g0 - 15), line - 14], feet: lead + deep, ret: !!deep };
 }
 
+/** The whole front of the field, all the way round behind the barn: 600 ft and up, for a company that takes on Projects of several days (play/career.js). It stays in front of the bales and of the hole the cows come through. */
+export function fieldPlan(S, lot, GATE = 14) {
+  const { X, lane, wide, line } = lot.plan, a = 10, far = wide - CLEAR, back = min(lot.house.back - CLEAR, -124), P = [[X(a), line], [X(far), line], [X(far), back], [X(a), back]], old = (d, to) => ({ kind: 'rail', a: [X(d), line], b: [X(to), line], age: lot.old ?? 0.5 });
+  return { pts: P, closed: true, fences: [old(0, a - 0.9), old(wide, far + 0.9)], gates: [{ side: 0, at: lane - a, width: GATE }], inside: [X(lane + 50), line - 40], start: [X(lane - GATE / 2 - 15), line - 14], feet: 2 * (far - a) + 2 * abs(line - back), ret: true };
+}
+
 export function farmProject(S, seed, want = {}, k = 0) {
   const lot = S.customer; if (!lot.field || (want.kind && want.kind !== 'farm') || (want.shape && want.shape !== 'farm') || want.old) return null;
-  const GATE = GATES.includes(+want.gate) ? +want.gate : stream(seed, k ? `farmgate/${k}` : 'farmgate').pick(GATES), R = stream(seed, k ? `farm/${k}` : 'farm'), P = farmPlan(S, lot, R, GATE), at = ([x, z]) => lotToWorld(lot, x, z), hot = want.hot === '1' ? true : want.hot === '0' ? false : stream(seed, k ? `farmhot/${k}` : 'farmhot').next() < HOT_ODDS, spec = specFor({ kind: 'farm', hot }), gate = `${GATE} ft tube gate`;
+  const GATE = GATES.includes(+want.gate) ? +want.gate : stream(seed, k ? `farmgate/${k}` : 'farmgate').pick(GATES), R = stream(seed, k ? `farm/${k}` : 'farm'), big = !!want.big, P = big ? fieldPlan(S, lot, GATE) : farmPlan(S, lot, R, GATE), at = ([x, z]) => lotToWorld(lot, x, z), hot = want.hot === '1' ? true : want.hot === '0' ? false : stream(seed, k ? `farmhot/${k}` : 'farmhot').next() < HOT_ODDS, spec = specFor({ kind: 'farm', hot }), gate = `${GATE} ft tube gate`;
   // Gold time: driven posts and long pulls go quicker by the foot than chain link. A guess, to be played in.
-  const par = round(1.9 * P.feet + 14 * (P.ret ? 3 : 2) + 22 + 30 * (P.ret ? 6 : 4));
-  return { shape: 'farm', points: P.pts.map(at), lot: P.pts, closed: false, pads: [], gates: P.gates, gaps: [], spec, house: false, inside: at(P.inside), start: at(P.start), words: farmWords(P.feet, gate, hot), feet: P.feet, par, things: [], fences: P.fences, colour: spec.colour, weight: spec.weight, key: { shape: 'farm', height: spec.height, colour: spec.colour, gate } };
+  const par = round(1.9 * P.feet + 14 * (P.ret ? 3 : 2) + 22 + 30 * (big ? 8 : P.ret ? 6 : 4));
+  return { shape: 'farm', ...(big ? { big } : null), points: P.pts.map(at), lot: P.pts, closed: big, pads: [], gates: P.gates, gaps: [], spec, house: false, inside: at(P.inside), start: at(P.start), words: `${farmWords(P.feet, gate, hot)}${big ? ', all the way round' : ''}`, feet: P.feet, par, things: [], fences: P.fences, colour: spec.colour, weight: spec.weight, key: { shape: 'farm', height: spec.height, colour: spec.colour, gate } };
 }

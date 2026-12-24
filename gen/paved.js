@@ -1,6 +1,6 @@
 // gen/paved.js — everything hard laid on a lot: the driveway, a shop's asphalt and gravel, the front path, the deck round a pool.
 // One list. play/place.js says from it what is underfoot (ruts, boot prints, tire grip, step sounds, the lawn bill), view/ground.js draws the path from it.
-// Lot feet, x0 < x1, z0 < z1. mat: 'gravel' or 'concrete' (asphalt and pavers count as concrete, a playground's sand and a ball diamond's clay as gravel: hard either way).
+// Lot feet, x0 < x1, z0 < z1; pts: its real outline inside that box, when it isn't square. mat: 'gravel' or 'concrete' (asphalt and pavers count as concrete, a playground's sand and a ball diamond's clay as gravel: hard either way).
 const { abs, min, max } = Math, TOP = 11;      // the driveway runs on over the boulevard to the curb, 11 ft past the lot line
 
 /** The front path, from the porch steps to the sidewalk or over to the driveway. null when there isn't one. */
@@ -10,7 +10,7 @@ export function pathRect(p) {
 }
 
 export function pavedOf(lot) {
-  const H = lot.house, d = H?.drive, out = [], put = (r, mat, what) => { if (r) out.push({ x0: r.x0, x1: r.x1, z0: r.z0, z1: r.z1, mat: /gravel|sand|clay/.test(mat) ? 'gravel' : 'concrete', what }); };
+  const H = lot.house, d = H?.drive, out = [], put = (r, mat, what) => { if (r) out.push({ x0: r.x0, x1: r.x1, z0: r.z0, z1: r.z1, pts: r.pts, mat: /gravel|sand|clay/.test(mat) ? 'gravel' : 'concrete', what }); };
   if (d) put({ ...d, z1: d.walk ? 0 : TOP }, d.mat, 'drive');      // walk: only a path, it ends at the sidewalk (gen/places.js)
   for (const p of H?.pads || []) put(p, p.mat, 'pad');
   if (d) for (const p of H.aprons || []) put({ ...p, z0: 0, z1: TOP }, 'asphalt', 'drive');      // the ways in to an industrial yard (gen/areas.js)

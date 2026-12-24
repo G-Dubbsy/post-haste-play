@@ -4,7 +4,7 @@
 //   const T = makeReady({ world, fence, at, people, carts, bag, pay, money, calm, say, guest, ends })      fence, at, people, carts: functions, they change from Project to Project
 //   at() where the company's truck parks here   people() [{ x, z, player, pours }]   carts() [{ id, x, z, over, who }]   bag(n) a post's concrete that is no bag   ends(Q) feet of road behind and ahead
 //   T.can()        why it can't be ordered: '' it can, null this Project is not for it, or a few words        T.holes()   how many posts here stand in concrete
-//   T.order()      T.send()   off it goes        T.clear()   gone at once: the next Project
+//   T.order()      T.send()   off it goes        T.clear()   gone at once: the next Project        T.price()   what ordering it costs now        T.poured   posts set in its concrete: no bags for those (play/careerplay.js)
 //   T.load(id)     how many posts the concrete in that wheelbarrow is good for        T.take(id, n)   T.lose(id)
 //   T.near(x, z)   does the chute reach there?        T.chutes()   the players it reaches        T.step(dt)       T.pack() / T.hear(v)   for everybody else in the yard
 //
@@ -23,12 +23,12 @@ const SPOTS = [...Array.from({ length: 27 }, (_, i) => 42 + i * 6), ...Array.fro
 export const endsOn = (S) => (q) => { const f = -sin(q.h), X = S.roads.nodes.filter((n) => abs(n.z) < 3).map((n) => (n.x - q.x) * f); return X.length ? [max(70, -min(...X) - 45), max(70, max(...X) - 45)] : [FAR, FAR]; };
 
 export function makeReady({ world = null, fence, at, people = () => [], carts = () => [], bag = () => {}, pay = () => {}, money = () => Infinity, calm = () => false, say = () => {}, guest = false, ends = () => [FAR, FAR] }) {
-  const loads = new Map(), filling = new Map(), S = { mode: 'off', s: 0, v: 0, x: 0, z: 0, h: 0, left: 0, soon: 0, holes: 0, aim: null, pour: 0 }; let P = null, solid = null, honk = 0, billed = 0, warned = false, stuck = 0;
+  const loads = new Map(), filling = new Map(), S = { mode: 'off', s: 0, v: 0, x: 0, z: 0, h: 0, left: 0, soon: 0, holes: 0, aim: null, pour: 0 }; let P = null, solid = null, honk = 0, billed = 0, warned = false, stuck = 0, poured = 0; const bag0 = bag; bag = (n) => { poured += n; bag0(n); };
   const wet = () => fence().posts.filter((p) => !p.driven && !p.plate), plain = () => !fence().spec.temp && !fence().spec.farm, holes = () => (plain() ? wet().length : 0), todo = () => (plain() ? wet().filter((p) => p.state !== 'set').length : 0);
   /** Its way: s is the feet past the place it stands on, before it is less than 0. Down the middle of the road, and in to the curb over the last of it. */
   const way = (Q, s) => { const f = [-sin(Q.h), -cos(Q.h)], k = LANE * ease((abs(s) - 3) / 34); return [Q.x + f[0] * s + Q.mid[0] * k, Q.z + f[1] * s + Q.mid[1] * k]; };
   const pose = (Q, s) => { const a = way(Q, s - 6), b = way(Q, s + 6), p = way(Q, s); return [p[0], p[1], Math.atan2(-(b[0] - a[0]), -(b[1] - a[1]))]; };
-  const mine = (o) => o === solid || o.tag === 'traffic' || !!o.light, open = (Q, s) => { const [x, z, h] = pose(Q, s); for (const k of [-10.5, -5.5, 0, 5.5, 10.5]) if (!world.free(x - sin(h) * k, z - cos(h) * k, 4.3, mine)) return false; return true; };
+  const mine = (o) => o === solid || o.tag === 'traffic' || !!o.light, open = (Q, s) => { const [x, z, h] = pose(Q, s); for (const k of [-10.5, -5.5, 0, 5.5, 10.5, 13.5]) if (!world.free(x - sin(h) * k, z - cos(h) * k, 4.3, mine)) return false; return true; };
   /** Where it can stand on this road: near the truck of the company, clear of it and of whatever is parked there, with room behind it for a wheelbarrow, and the way in and out open. */
   function place() {
     const T = at(); if (!T) return null; const f = [-sin(T.heading), -cos(T.heading)], L = [cos(T.heading), -sin(T.heading)], sg = abs(T.z + L[1]) < abs(T.z) ? 1 : -1, mid = [L[0] * sg, L[1] * sg];
@@ -44,11 +44,11 @@ export function makeReady({ world = null, fence, at, people = () => [], carts = 
     S.v += max(-26 * dt, min(9 * dt, want - S.v)); S.s = min(to, S.s + max(0, S.v) * dt); put(); return to - S.s < 0.05;
   }
   const T = {
-    state: S, holes, todo, place, get on() { return S.mode !== 'off'; }, get here() { return here(); }, load: (id) => loads.get(id) || 0,
-    can() { if (guest || S.mode !== 'off' || holes() < READY.holes || todo() < 1) return null; if (money() < READY.order) return `$${ceil(READY.order - money())} short`; return place() ? '' : 'No room for it on the road'; },
-    order() { if (T.can() !== '') return false; P = place(); Object.assign(S, { mode: 'soon', soon: READY.soon, s: P.from, v: 0, left: READY.free, holes: holes() }); billed = 0; warned = false; pay(READY.order, 'Concrete truck'); return true; },
+    state: S, holes, todo, place, get on() { return S.mode !== 'off'; }, get here() { return here(); }, load: (id) => loads.get(id) || 0, price: () => READY.order + READY.post * todo(), get poured() { return poured; }, set poured(n) { poured = n; },
+    can() { if (guest || S.mode !== 'off' || holes() < READY.holes || todo() < 1) return null; if (money() < T.price()) return `$${ceil(T.price() - money())} short`; return place() ? '' : 'No room for it on the road'; },
+    order() { if (T.can() !== '') return false; P = place(); Object.assign(S, { mode: 'soon', soon: READY.soon, s: P.from, v: 0, left: READY.free, holes: holes() }); billed = 0; warned = false; pay(T.price(), 'Concrete truck'); return true; },
     send(words = 'The concrete truck drives off') { if (guest || (S.mode !== 'wait' && S.mode !== 'come' && S.mode !== 'soon')) return false; if (S.mode === 'soon' || S.s < P.from + 1) off(); else { S.mode = 'go'; S.aim = null; } say(words, 5); return true; },
-    clear() { if (S.mode !== 'off') off(); loads.clear(); filling.clear(); },
+    clear() { if (S.mode !== 'off') off(); loads.clear(); filling.clear(); poured = 0; },
     near: (x, z) => { if (!here()) return false; const [a, b] = rear(); return hypot(x - a, z - b) < REACH; },
     /** One that stands with him while the chute reaches the hole he is at: play/tools.js and play/load.js take it for a full wheelbarrow. */
     chutes: () => (here() ? people().filter((p) => p.player && T.near(p.x, p.z)).map((p) => ({ x: p.x, z: p.z, n: 99, wet: true, chute: true, use: (k) => bag(k) })) : []),
