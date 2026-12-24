@@ -16,17 +16,18 @@ import { boardsIn, rowsAt } from '../fence/wood.js';
 import { pullRev } from '../fence/around.js';
 import { dugOnes, bracesOf, openBrace, plugAt } from '../fence/farm.js';
 import { wrapClips } from '../fence/passes/farm.js';
+import { badOnes } from '../fence/bad.js';
 import { tiesOn } from '../fence/passes/strip.js';
 
 const { min, max } = Math;
 /** A piece at a time: more than one of you can be at the same stretch, each at a piece of their own. */
-export const PIECES = new Set(['dig', 'handdig', 'set', 'drive', 'plate', 'panel', 'tops', 'fset', 'fbrace', 'fclip', 'fhot', 'pull']);
+export const PIECES = new Set(['dig', 'handdig', 'set', 'drive', 'plate', 'panel', 'tops', 'fset', 'fbrace', 'fclip', 'fhot', 'pull', 'fix']);
 /** One at a time, in the words of the label. */
 export const HERE = { handdig: 'Dig this hole', set: 'Set this post', drive: 'Drive this post', plate: 'Bolt this post down', panel: 'Put this panel in', stringer: 'Put the stringers up here', tops: 'Cut this post top', gate: 'Hang the gate', fset: 'Stand this post up and tamp it', fbrace: 'Put this brace in', fclip: 'Fasten the wire to this post', fhot: 'Put the insulator on', fplug: 'Plug in the hot wire', funplug: 'Unplug the hot wire', pull: 'Pull this old post' };
 /** How far from a spot Space still takes hold. */
 export const REACH = 5.5, STAY = 0.8;
 
-export function makePoints({ fence: f, holes, marks, st, rev = () => null, driving = () => [], clear = () => true }) {
+export function makePoints({ fence: f, holes, marks, st, rev = () => null, driving = () => [], clear = () => true, quiet = () => true }) {
   const rows = f.spec.wood ? rowsAt(f.spec).length : 0, posts = (sd) => sd.posts.map((i) => f.posts[i]), on = (sd, p) => (p.x - sd.ax) * sd.ux + (p.z - sd.az) * sd.uz;
   /** He works toward the far end from where he stands: past the post means he works back. */
   const past = (sd, x, z) => on(sd, st) > (x - sd.ax) * sd.ux + (z - sd.az) * sd.uz;
@@ -88,6 +89,8 @@ export function makePoints({ fence: f, holes, marks, st, rev = () => null, drivi
       const r = q.run, M = r.mesh; if (M && M.state === 'rolling') return [on1(q, M.from === 0, r.len - M.rolled, 0, { begun: true })]; if (M && M.state !== 'none') return [on1(q, false, 0), on1(q, true, 0)];
       return near1(q, r.rail ? r.rail.sticks.filter((s) => s.home).map((s) => (r.rail.rev ? r.len - (s.s0 + s.s1) / 2 : (s.s0 + s.s1) / 2)) : r.bays.map((i, j) => (f.bays[i].pan > 0 || f.bays[i].ws?.length || f.bays[i].wb?.length ? (r.at[j] + r.at[j + 1]) / 2 : null)).filter((v) => v !== null), { begun: r.dn === 1 });
     },
+    // a bad one, done again if he likes. Not on a stretch somebody is at work on, or one that comes down again
+    fix: (q) => badOnes(f, q.side).filter((o) => !o.run || quiet(o.run)).map((o) => ({ id: `${q.id}:${o.id}`, x: o.x, z: o.z, say: o.say, cp: o.n, bad: o, rev: false })),
     plate: (q) => posts(q.side).filter((p) => p.plate && p.state === 'pad').map((p) => post(q, 'plate', p)),
   };
   return { kinds: KIND, of(q, kind) { if (!KIND[kind]) return null; const L = KIND[kind](q); if (!L.length && q.run) FIX[kind]?.(q.run); return L; } };

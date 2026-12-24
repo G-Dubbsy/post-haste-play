@@ -6,6 +6,7 @@
 //   const br = makeBring(X)      X: what play/folks.js has.   host: br.call(id, who), br.step(dt)    everybody: br.wish(input), br.on(id) somebody is bringing it, br.pack()
 // The host works it out. The tool itself is in the shared list all the time (play/tools.js, state 'c': the helper has it), so everybody sees it carried.
 // who: the letter of the player as in that list, so it does not matter how many there are.
+import { seen } from '../actors/way.js';
 export const BRING = { pace: 7.5, near: 14, pick: 1.1, reach: 4.6, bored: 6 };      // guesses. pace: ft a second. near: closer to it than this and there is nothing to call for
 const { hypot, sin, cos } = Math, ARM = 5;
 
@@ -40,7 +41,7 @@ export function makeBring(X, { say, ask }) {
         const id = job.id, who = job.who; if (!K.lend.to(id, who)) lay(p); say('T', 'here'); job = null; X.help.free(); return;
       }
       if (hypot(to[0] - job.to[0], to[1] - job.to[1]) > 5 && (job.again = (job.again || 0) + dt) > 0.7) { job.again = 0; go(to[0], to[1], job.leg === 'you' ? job.id : undefined); return; }      // whoever called walked on
-      if (hypot(p.x - job.at[0], p.z - job.at[1]) > 2) { job.at = [p.x, p.z]; job.still = 0; } else if ((job.still += dt) > BRING.bored) { p.x = job.end[0]; p.z = job.end[1]; job.still = 0; job.to = [1e9, 1e9]; }      // stuck behind something: the same way out as play/load.js
+      if (hypot(p.x - job.at[0], p.z - job.at[1]) > 2) { job.at = [p.x, p.z]; job.still = 0; } else if ((job.still += dt) > BRING.bored && !seen(p.x, p.z) && !seen(...job.end)) { p.x = job.end[0]; p.z = job.end[1]; job.still = 0; job.to = [1e9, 1e9]; }      // stuck behind something: the same way out as play/load.js
     },
   };
   return br;

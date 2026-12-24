@@ -45,6 +45,8 @@ export const LOOK = {
  * One number for each thing somebody might ask for: a smaller circle, a brighter ring, another colour.
  */
 export const AIM = {
+  /** beside: up against the truck or a machine with nothing else there, he can get in from this far off its step (a friend may stand on it). */
+  beside: 5,
   /** ahead: how far in front of you the circle is. push: with a wheelbarrow in your hands. size: middle to edge. early: a press this many seconds too soon still counts. */
   ahead: 3.5, push: 6.4, size: 0.6, early: 0.25,
   /** under: how far in he reaches for material that lies under the truck, the trailer or a machine. */

@@ -2,10 +2,10 @@
 //
 // The tension bar and bands are already on at the post you start from. Walk the roll down the OUTSIDE of
 // the posts. Keep it straight and it runs away nicely; let it wander and it drags and leaves slack.
-// At the other end the come-along goes on. Hold ACT: the slack comes out, the bar creeps up to the bands,
-// the end post starts to give. Let go right as the bar meets the post and the whole side snaps tight.
-// Hang on too long and you drag the post over, for good.
-import { clamp, lerp, near, ramp, wob, lane, pullTo, AWAY, handOn, stretch, pullJump, STRETCH } from './common.js';
+// At the other end the come-along goes on. Tap ACT: every tap takes some slack out, between taps it runs back a bit, the bar
+// climbs to the bands, the end post starts to give. Stop tapping right there and the whole side snaps tight.
+// Tap on too long and you drag the post over, for good.
+import { clamp, lerp, near, ramp, wob, lane, pullTo, AWAY, handOn, stretch, pullJump, STRETCH, makeCrank, tapPace } from './common.js';
 import { leanRight } from '../model.js';
 import { note, row, tighten, inBands, zone, PERFECT } from '../grade.js';
 import { makeFling, flingOf } from './fling.js';
@@ -30,7 +30,7 @@ export function makeMesh(ctx, run, rev = true) {
   const left = M.state !== 'none' && M.state !== 'tight'; if (!left) Object.assign(M, { state: 'rolling', from: rev ? 1 : 0, rolled: 0, slack: 1.1 + run.len * 0.012, drift: [0], T: 0, front: 0, snapT: 0, tremble: 0 });
   // The roll gets knocked at every post, and worse where the post was set badly.
   const bumps = posts.slice(1, -1).map((p, i) => ({ s: at[i + 1], k: (wob(p.id + 3, 4.4) > 0 ? 1 : -1) * (1.7 + 3.4 * (1 - (p.setQ ?? 1))) }));
-  let G = pullScale(run.len, handOn(ctx, 'mesh')), pull = 0, bi = 0, click = 0, idle = 0, snapAt = 0, passed = 0, over0 = 0, sumD = 0, rustle = 0, rigT = 0, held = false, creak = 0, fl = null;
+  let G = pullScale(run.len, handOn(ctx, 'mesh')), pull = 0, bi = 0, click = 0, snapAt = 0, passed = 0, over0 = 0, sumD = 0, rustle = 0, rigT = 0, creak = 0, fl = null; const C = makeCrank();
   if (left) {                                                                   // somebody started this one
     P.m = M.rolled; P.d = (M.rollD || 0) * L.inR; P.T = pull = M.T; while (bi < bumps.length && P.m > bumps[bi].s) bi++; sumD = M.drift.reduce((a, d) => a + Math.abs(d), 0);
     if (M.state !== 'rolling') { P.rollQ = clamp(1.28 - sumD / M.drift.length * 0.85); P.phase = M.state === 'snap' ? 'snap' : 'rig'; if (P.phase === 'snap') { P.pullQ = pullQ(P.T, G.bands); M.snapT = f.t; } }
@@ -40,13 +40,13 @@ export function makeMesh(ctx, run, rev = true) {
   const base = leanRight(end, L.ux, L.uz), q0 = end.q ?? 1, drag = () => P.over * 34 * (1.5 - 0.5 * q0);
 
   // where he stands to pull: past the end post, or just short of it when a wall or the neighbour's fence is right there
-  const far = !f.freeAt || f.freeAt(...L.at(L.len + 3.3, out * 1.4)) ? 1.3 : -1.2;
+  const far = (!f.freeAt || f.freeAt(...L.at(L.len + 3.3, out * 1.4))) && !f.wallTo?.(...L.at(L.len - 1.2, out * 1.4), ...L.at(L.len + 3.3, out * 1.4)) ? 1.3 : -1.2;
   P.enter = () => (P.phase === 'roll' ? L.at(Math.max(-1.2, P.m - PUSH), out * LANE) : L.at(L.len + far - 0.2, out * 1.4));
 
   P.update = (dt, { input, player }) => {
     if (P.done) return;
     P.t += dt;
-    const s = L.along(player), act = !!input.act?.down, mx = input.mx || 0;
+    const s = L.along(player), mx = input.mx || 0;
     player.mode = 'walk'; player.carry = null;
     if (P.phase === 'roll' && foot) {                                             // he pushes it, and where he walks is where it goes: every post knocks it, and him, sideways
       if (!P.on) { player.pose = 'pull'; P.onIt = true; if (!pullTo(P, player, ...L.at(clamp(P.m - PUSH, -1.2, L.len), out * LANE), dt)) return; P.on = true; P.onIt = false; }
@@ -83,28 +83,24 @@ export function makeMesh(ctx, run, rev = true) {
     }
     player.path = L.path(L.len + far - 0.2, L.len + far, out * 1.4, 0); player.facing = -1;
     if (P.phase === 'pull') {
-      player.pose = act ? 'pull' : 'idle';
+      const tap = !!input.act?.pressed;
       const gust = wob(run.id + 77, P.t * 1.1) * 0.03 * clamp(P.T * 2);           // the wind leans on it while you pull
       const H = handOn(ctx, 'mesh'); G = pullScale(run.len, H);                     // a short one comes up fast, a long one takes its time and forgives more
       const two = ctx.help?.() || 0; P.two = two;                                  // a second pair of hands: twice as quick, and half as careful
-      if (act && pull < BREAK) {
-        const r = (pull < 0.45 ? 0.4 : lerp(0.4, 0.15, ramp(pull, 0.45, 0.95))) * G.S.rate * (1 + 0.9 * two) * (ctx.pace?.('mesh') ?? 1); pull += r * dt; M.state = 'pull'; idle = 0;
-        rust(end); P.T = clamp(pull + pullJump(H, run.id + 13, P.t, pull), 0, BREAK); click -= r * dt; if (click <= 0) { click = 0.05; ctx.emit('pull', { x: end.x, y: 2.5, z: end.z, q: clamp(P.T), over: P.T > 1.05 }); ctx.kick(0.06 + 0.16 * clamp(P.T)); }
-      } else idle += dt;
-      if (held && !act && P.T > 0.15 && P.T < 0.8) {                             // let go far too early: it springs slack again
-        P.T = pull = 0; M.T = 0; M.state = 'limp'; held = false; ctx.emit('railStep', { x: end.x, y: 2.5, z: end.z, q: 0.3, rig: true }); ctx.emit('meshStep', { x: end.x, y: 1, z: end.z, q: 0.2, bump: true }); ctx.kick(0.3); ctx.emit('digNote', { text: 'Too soon. It sprang back slack' }); return;
+      {
+        const r = (pull < 0.45 ? 0.4 : lerp(0.4, 0.15, ramp(pull, 0.45, 0.95))) * G.S.rate * (1 + 0.9 * two) * tapPace(ctx.pace?.('mesh') ?? 1); pull = clamp(pull + C.step(dt, tap, r, H, G.bands, pull), 0, BREAK); if (tap) M.state = 'pull'; else if (pull <= 0) M.state = 'limp';
+        player.pose = C.on && pull > 0 ? 'pull' : 'idle'; if (C.on) rust(end); P.T = clamp(pull + pullJump(H, run.id + 13, C.t, pull), 0, BREAK); if (tap) { ctx.emit('pull', { x: end.x, y: 2.5, z: end.z, q: clamp(P.T), over: P.T > 1.05 }); ctx.kick(0.06 + 0.16 * clamp(P.T)); }
       }
-      held = act;
       if (pull > G.edge && (creak -= dt) <= 0) { creak = lerp(0.55, 0.22, ramp(P.T, 1.045, BREAK)); ctx.emit('creak', { x: end.x, y: 2.5, z: end.z, q: 0.5 + ramp(P.T, 1.045, BREAK) * 0.5 }); ctx.kick(0.1 + 0.25 * ramp(P.T, 1.045, BREAK)); }
       if (pull >= BREAK) { flingNow(player); return; }
       P.flex = ramp(P.T, 0.82, 1.0) * 1.1;                                        // the post gives a little before it goes
       P.over = Math.max(0, P.T - G.edge);
-      M.T = P.T + gust; M.tremble = act ? clamp(P.T) ** 2 + 2.5 * ramp(P.T, 1.045, BREAK) : near(M.tremble, 0, dt * 3); P.gap = M.gap = M.slack * (1 - M.T);
+      M.T = P.T + gust; M.tremble = C.on ? clamp(P.T) ** 2 + 2.5 * ramp(P.T, 1.045, BREAK) : near(M.tremble, 0, dt * 3); P.gap = M.gap = M.slack * (1 - M.T);
       end.pull = { deg: P.flex + drag(), ux: -L.ux, uz: -L.uz };
       if (pull > G.edge && !over0) { over0 = 1; ctx.emit('bite', { x: end.x, y: 0, z: end.z, q: 0, post: true }); }
       P.progress = 0.6 + 0.3 * clamp(P.T);
-      const leave = !act && Math.abs(input.my || 0) > 0.4 && idle > 0.6 && P.T > 0.2; // good enough for you? walk away from it
-      if ((!act && P.T >= 0.8) || leave) {
+      const leave = Math.abs(input.my || 0) > 0.4 && C.since > 0.6 && P.T > 0.2; // good enough for you? walk away from it
+      if ((C.still && P.T >= 0.8) || leave) {
         P.phase = 'snap'; M.state = 'snap'; M.snapT = f.t; snapAt = P.t; P.pullQ = pullQ(P.T, G.bands); M.T = P.T; M.tremble = 0;
         if (P.over > 0) {                                                         // what you dragged over stays over
           const deg = drag(), k = Math.sin(base * D2R), x = -L.ux * Math.sin(deg * D2R) + L.rx * k, z = -L.uz * Math.sin(deg * D2R) + L.rz * k;
@@ -133,7 +129,7 @@ export function makeMesh(ctx, run, rev = true) {
     const deg = drag(), k = Math.sin(base * D2R), x = -L.ux * Math.sin(deg * D2R) + L.rx * k, z = -L.uz * Math.sin(deg * D2R) + L.rz * k;
     end.lean = Math.asin(Math.min(0.5, Math.hypot(x, z))) / D2R; end.leanDir = Math.atan2(-x, -z); end.q *= 0.75; end.pull = null; end.jolt = f.t;
     ctx.emit('meshSnap', { x: end.x, y: 2.5, z: end.z, q: 1, len: run.len, T: P.T, two: 0, broke: 1 }); ctx.emit('bite', { x: end.x, y: 0, z: end.z, q: 0, post: true }); ctx.kick(1.4); ctx.miss(0.2, 'too tight, it let go');
-    const d = Math.min(flingOf(f.hard, run.len), L.len + 5.2), was = pull; P.T = pull = 0; M.T = 0; M.state = 'limp'; M.tremble = 0; P.flex = 0; P.over = 0; over0 = 0; held = false; P.flung = (P.flung || 0) + 1; P.broke = was;
+    const d = Math.min(flingOf(f.hard, run.len), L.len + 5.2), was = pull; P.T = pull = 0; M.T = 0; M.state = 'limp'; M.tremble = 0; P.flex = 0; P.over = 0; over0 = 0; C.reset(); P.flung = (P.flung || 0) + 1; P.broke = was;
     fl = makeFling(player, { ux: -L.ux, uz: -L.uz, d }); P.phase = 'fling'; ctx.emit('fling', { x: player.x, y: 3, z: player.z, d, who: 'you' });
   }
   P.pause = () => P.phase === 'roll' || P.phase === 'pull' || P.phase === 'back';
@@ -141,7 +137,7 @@ export function makeMesh(ctx, run, rev = true) {
     if (P.phase === 'roll') { const [x, z] = L.at(P.m, 0); return { x, z, label: Math.abs(P.d) > 0.7 ? (P.d > 0 ? 'Steer left' : 'Steer right') : 'Walk the roll', err: P.d, live: [row('Straight', P.d, rolled)] }; }
     if (P.phase === 'fling') return { x: end.x, z: end.z, label: fl && fl.d > 5 ? 'Whoa!' : 'Too far!' };
     if (P.phase === 'back') return { x: end.x, z: end.z, y: 2.5, label: 'Back to the end post. Pull it again' };
-    if (P.phase === 'pull' || P.phase === 'rig') return { x: end.x, z: end.z, y: 2.5, label: P.T < 0.05 ? 'Hold to pull' : P.T > G.edge ? 'Let go! It is going to give!' : zone(P.T - 1, G.bands) === PERFECT ? 'Now!' : 'Pull', T: P.T, gap: P.gap, on: P.phase === 'pull', live: P.phase === 'pull' && P.T > 0.05 ? [row('Pull', P.T - 1, G.bands, { fill: true })] : null };
+    if (P.phase === 'pull' || P.phase === 'rig') return { x: end.x, z: end.z, y: 2.5, label: P.T < 0.05 ? 'Tap Space to pull' : P.T > G.edge ? 'Stop! It is going to give!' : zone(P.T - 1, G.bands) === PERFECT ? 'Stop there!' : 'Keep tapping', T: P.T, gap: P.gap, on: P.phase === 'pull', live: P.phase === 'pull' && P.T > 0.05 ? [row('Pull', P.T - 1, G.bands, { fill: true })] : null };
     return { x: end.x, z: end.z, label: '' };
   };
   // Rolling: off to the side, so you see it pour out behind. Pulling: low at the end post, looking back down the whole side.

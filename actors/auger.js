@@ -147,7 +147,7 @@ export function makeAuger({ x = 0, z = 0, heading = 0, world = null, surface = (
     send(x, z, h) { dest = { x, z, h }; destT = 0; }, get sent() { return !!dest; },
     /** fine: 0..1 of full throttle, for lining up. nudge: a little turn of its own. */
     fine: 1, nudge: 0, surfaceAt: surface, /** lift(x, z): a deck under it, or null. over(solid): drive over this one. ride(): pinned, { x, z, heading, speed } or null. */ lift: null, over: null, ride: null, jolt(k) { tiltV += k; rockV += k * (Math.random() - 0.5) * 2; st.speed *= 0.8; },
-    kind: 'auger', obj: G.obj, body: G.body, state: st, bit, aim: null, solid, seat: G.seat, update, follow: led, draw, at: spot, pose: 'operate', reach: 3.6, REACH, get shake() { return bob; },
+    kind: 'auger', digs: true, obj: G.obj, body: G.body, state: st, bit, aim: null, solid, seat: G.seat, update, follow: led, draw, at: spot, pose: 'operate', reach: 3.6, REACH, get shake() { return bob; },
     doorsAt: () => [{ side: 0, ...spot(0, 4.6) }, { side: -1, ...spot(-3.3, 2.6) }, { side: 1, ...spot(3.3, 2.6) }], door() {},
     place(nx, nz, hd) { st.x = nx; st.z = nz; st.heading = hd ?? st.heading; st.speed = st.turn = 0; Object.assign(prev, st); follow(); if (world) { world.remove(solid); solid.x = nx; solid.z = nz; solid.rot = st.heading; world.add(solid); } draw(0); },
     dispose() { if (world) world.remove(solid); G.obj.removeFromParent(); },

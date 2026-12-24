@@ -30,6 +30,8 @@ import { makeFGate } from './passes/farm.js';
 
 /** What a piece of work pays, by its grade (fence/grade.js). REALLY BAD costs money. */
 export const payFor = (base, q) => base * GRADES[stepOf(q)].pay;
+/** What doing a bad one again pays of its price. The same as a gate hung a second time. */
+const AGAIN = 0.4;
 const NO_ACT = { down: false, pressed: false, released: false, held: 0 };
 
 /** What a pass is given to work with. B keeps the money and the streak of whoever is doing it. */
@@ -49,14 +51,19 @@ export function makeCtx(B, fence, shout) {
     miss: (keep = 0.35, why = '') => {
       const w = takeWhen(); if (why === '' && B.pass?.foot && !B.pass.got) return;      // he walked up to it and has not got one yet: nothing has started, so nothing went wrong
       B.streak = Math.floor(B.streak * keep); if (why === null) return; const g = B.pass?.guide?.(), e = B.pass?.err;
-      const pays = !twice() && now() - slipped > SLIP_GAP; if (pays) { slipped = now(); B.money -= SLIP; B.cost = (B.cost || 0) + SLIP; B.awfuls = (B.awfuls || 0) + 1; B.slips = (B.slips || 0) + 1; }
+      const pays = !twice() && now() - slipped > SLIP_GAP; if (pays) { slipped = now(); B.money -= SLIP; B.work = (B.work || 0) - SLIP; B.graded = (B.graded || 0) + SLIP; B.cost = (B.cost || 0) + SLIP; B.awfuls = (B.awfuls || 0) + 1; B.slips = (B.slips || 0) + 1; }
       if (g && (g.x || g.z)) { const at = { x: g.x, y: (g.y ?? 2) + 0.8, z: g.z }; grade(0, why || w || (e < 0 ? 'early' : e > 0 ? 'late' : ''), at); if (pays) shout('money', { amount: -SLIP, q: 0, streak: B.streak, ...at }); }
+    },
+    /** One that went down badly, done again (fence/passes/fix.js). Better than it was: 40% of its price, and it is no longer on the bad list. No better: it stays as it was, and it costs nothing. */
+    mend: (old, raw, base, at) => {
+      if (B.pass) B.pass.got = true; const a = stepOf(old), k = stepOf(raw); grade(k, takeWhen(), at); if (k <= a) return false; const amount = Math.max(0, payFor(base, GRADES[k].q) * AGAIN), less = (n) => { B[n] = Math.max(0, (B[n] || 0) - 1); };
+      if (a <= BAD) less(a ? 'bads' : 'awfuls'); if (k === BAD) B.bads = (B.bads || 0) + 1; B.sumQ = (B.sumQ || 0) + GRADES[k].q - GRADES[a].q; B.cost = Math.max(0, (B.cost || 0) - amount); B.money += amount; if (amount) shout('money', { amount, q: GRADES[k].q, streak: B.streak, ...at }); return true;
     },
     /** Pays by the step it falls in (fence/grade.js). less: part pay, for a second try. quiet: true for one of many at once, no word. */
     hit: (raw, base, at, quiet = false, less = 1) => {
       if (B.pass) B.pass.got = true; const step = stepOf(raw), q = GRADES[step].q, when = takeWhen(); if (quiet !== true) grade(step, when, at);
       if (twice()) { if (q >= 0.8) B.streak = Math.min(24, B.streak + 1); else if (q < 0.5 && !quiet) B.streak = Math.floor(B.streak * 0.5); return; }
-      const full = payFor(base, q), amount = full > 0 ? full * less : full; B.money += amount; if (step <= BAD) { B.cost = (B.cost || 0) + payFor(base, GRADES[GOOD].q) - full; if (step) B.bads = (B.bads || 0) + 1; else B.awfuls = (B.awfuls || 0) + 1; } B.hits = (B.hits || 0) + 1; B.sumQ = (B.sumQ || 0) + q; B.best += payFor(base, 1);
+      const full = payFor(base, q), amount = full > 0 ? full * less : full; B.money += amount; B.work = (B.work || 0) + amount; if (amount < 0) B.graded = (B.graded || 0) - amount; /* work: what the grades came to, apart from tips and fines. graded: how much of that went down (play/paid.js) */ if (step <= BAD) { B.cost = (B.cost || 0) + payFor(base, GRADES[GOOD].q) - full; if (step) B.bads = (B.bads || 0) + 1; else B.awfuls = (B.awfuls || 0) + 1; } B.hits = (B.hits || 0) + 1; B.sumQ = (B.sumQ || 0) + q; B.best += payFor(base, 1);
       if (q >= 0.8) B.streak = Math.min(24, B.streak + 1); else if (q < 0.5 && !quiet) B.streak = Math.floor(B.streak * 0.5);
       shout('money', { amount, q, streak: B.streak, ...at }); if (q >= 0.93) shout('perfect', { q, streak: B.streak, quiet, ...at });
     },

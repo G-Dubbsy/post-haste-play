@@ -11,10 +11,10 @@ import { HAND } from '../../play/toolrules.js';
 const { hypot } = Math, BACK = 1.15, HOUSE = 13, BAR = new Set(['rock', 'brick', 'root', 'stiff']);
 
 /** from: the mark to begin at (the one you stand at). After that it is always the nearest one left on this side. can(p): may this one be dug yet (the old fence is out of the way there). */
-export function makeHandDig(ctx, side, from = null, can = () => true) {
-  const foot = !!ctx.foot?.(), f = ctx.fence, L = lane(f, side), mine = side.posts.map((i) => f.posts[i]), left = () => mine.filter((p) => p.state === 'mark' && can(p)), count = left().length;
-  const P = { kind: 'handdig', side, lane: L, progress: count ? 0 : 1, done: !count, phase: 'walk', post: (from && left().includes(from) ? from : left()[0]) || null, count, t: 0, depth: 0, target: 1, bar: false };
-  let round = false, beat = 0, first = P.post, last = from; const next = () => { const a = left(); return (from && last ? a.sort((p, q) => hypot(p.mx - last.mx, p.mz - last.mz) - hypot(q.mx - last.mx, q.mz - last.mz)) : a)[0] || null; };
+export function makeHandDig(ctx, side, from = null, can = () => true, { taken = () => '', keeps = () => true } = {}) {      // taken, keeps: as in dig.js, one player to a hole
+  const foot = !!ctx.foot?.(), f = ctx.fence, L = lane(f, side), mine = side.posts.map((i) => f.posts[i]), left = () => mine.filter((p) => p.state === 'mark' && can(p)), count = left().length, free = () => left().filter((p) => !taken(p));
+  const P = { kind: 'handdig', side, lane: L, progress: count ? 0 : 1, done: !count, phase: 'walk', post: (from && left().includes(from) ? from : free()[0]) || null, count, t: 0, depth: 0, target: 1, bar: false };
+  let round = false, beat = 0, first = P.post, last = from; const next = () => { const a = free(); return (from && last ? a.sort((p, q) => hypot(p.mx - last.mx, p.mz - last.mz) - hypot(q.mx - last.mx, q.mz - last.mz)) : a)[0] || null; };
   const along = (p) => (p.mx - L.ox) * L.ux + (p.mz - L.oz) * L.uz;
   /** He stands before the mark looking down the line, or past it looking back when it is close to the house: the camera stands behind him, and must not stand in the wall. */
   const stand = (p) => { const s = along(p); return s < HOUSE ? [s + BACK, -1] : [s - BACK, 1]; };
@@ -30,7 +30,7 @@ export function makeHandDig(ctx, side, from = null, can = () => true) {
     last = P.post; P.post = next(); P.phase = 'walk'; P.depth = 0; P.progress = 1 - left().length / count; first = null; if (!P.post) { P.done = true; P.progress = 1; } else if (f.old) round = true;
   };
   P.update = (dt, { input, player }) => {
-    if (P.done) return; P.t += dt; const p = P.post, act = !!input.act?.down; player.mode = 'walk'; player.gas = 0; if (p.state !== 'mark') { last = p; P.post = next(); P.phase = 'walk'; if (!P.post) { P.done = true; P.progress = 1; } return; }
+    if (P.done) return; P.t += dt; const p = P.post, act = !!input.act?.down; player.mode = 'walk'; player.gas = 0; if (!p) { P.done = true; return; } if (p.state !== 'mark' || (taken(p) && (P.phase !== 'dig' || !keeps()))) { last = p; P.post = next(); P.phase = 'walk'; if (!P.post) { P.done = true; P.progress = 1; } return; }
     const [to, way] = stand(p); if (round) { round = false; ctx.walk?.go(player, L.at(to, 0)); return; }      // what is left of the old fence may stand between two marks: round it, not through it
     const s = L.along(player), d = to - s;
     if (P.phase === 'walk') {

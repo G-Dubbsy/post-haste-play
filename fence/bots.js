@@ -16,7 +16,7 @@ export function makeBot(level = 'good', seed = 7) {
   const K = SKILL[level], R = makeRng(seed), seen = [];
   const temp = makeTempBot(level, K, R);      // temp fence panels: fence/tempbots.js
   const farm = makeFarmBot(level, K, R);      // farm fence: fence/farmbots.js
-  const tear = makeTearBot(K, R, level); let wm = null, t = 0, ease = 0, goal = null, lineT = 0, aim = null, target = null, hit = false, tap = 0, was = null, stood = null;
+  const tear = makeTearBot(K, R, level); let wm = null, t = 0, ease = 0, goal = null, lineT = 0, aim = null, target = null, hit = false, tap = 0, was = null, stood = null, cutTo = null;
   /** Drive to a mark like a person: swing round in front of it, face it, creep up, and call it close enough. */
   function lineUp(P, st, out, dt) {
     out.my = 0; const p = P.post; if (!p || P.check || P.phase !== 'drive') return; const f = P.fence, sd = f.sides.find((s) => s.posts.includes(p.id)), i = sd.posts.indexOf(p.id), e = i === 0 ? 1 : i === sd.posts.length - 1 ? -1 : 0, l = Math.hypot(1, e), wx = (sd.nx + sd.ux * e) / l, wz = (sd.nz + sd.uz * e) / l;
@@ -55,7 +55,7 @@ export function makeBot(level = 'good', seed = 7) {
       if (P.phase === 'walk') { out.act = P.near < 0.5 + K.hand * 3 && P.near > -2; aim = null; } else { aim ??= 1.02 + R.bell() * K.pour * 1.6; out.act = P.phase !== 'plumb' && P.fill < aim; if (P.phase === 'plumb') out.my = 0, out.mx = steer(S.lean, 0.8); }
     } else if (P.kind === 'drive' || P.kind === 'drivem') { driveBot(P, S, out, steer);
     } else if (P.kind === 'rail' || P.kind === 'ties' || P.kind === 'rings' || P.kind === 'barb' || P.kind === 'down') {
-      const b = P.beat, v = Math.max(1, player.speed); if (P.phase === 'cut') { out.act = true; return out; }
+      const b = P.beat, v = Math.max(1, player.speed); if (P.phase === 'cut') { cutTo ??= 1.02 + R.bell() * K.pour * 1.6; out.act = (P.saw || 0) < cutTo; return out; } cutTo = null;
       if (P.zip) { out.act = level === 'good' || P.zip.k < (level === 'bad' ? 0.45 : 0.85); return out; }
       if (b !== target) { target = b; aim = R.bell() * K.hand * 1.6 + K.late * R.next(); hit = false; if (level === 'bad' && R.chance(0.16)) aim = 9; }
       tap -= dt;
@@ -64,7 +64,7 @@ export function makeBot(level = 'good', seed = 7) {
       out.act = tap > 0 || (hit && b === target && b?.kind === 'post');
     } else if (P.kind === 'mesh') {
       if (P.phase === 'roll') out.mx = steer(S.d, 0.22);
-      else if (P.phase === 'pull') { aim ??= level === 'bad' ? (R.chance(0.6) ? 1.2 : 0.83) : 0.995 + R.bell() * K.hand * 0.6 + K.late * 1.2; out.act = P.T < aim; out.my = 0; }
+      else if (P.phase === 'pull') { aim ??= level === 'bad' ? (R.chance(0.6) ? 1.2 : 0.83) : 0.995 + R.bell() * K.hand * 0.6 + K.late * 1.2; out.act = P.T < aim - 0.02 && Math.floor(t * 8) % 2 === 0; out.my = 0; }
     } else if (P.kind === 'plate' || P.kind === 'panel' || (P.kind === 'gate' && (P.phase === 'spring' || P.phase === 'test' || P.phase === 'shut'))) {      // V5: fence/passes/plate.js, panel.js, poolgate.js
       out.my = 0; tap -= dt; aim ??= R.bell() * K.hand * 1.6 + K.late; const ring = (w) => { if (P.err != null && P.err >= aim * w - 0.05 && tap < -0.25) { tap = 0.06; aim = R.bell() * K.hand * 1.6 + K.late; } return tap > 0; };
       if (P.phase === 'mark') out.act = P.err != null && Math.abs(P.err - aim) < 0.06 + K.hand && tap < -0.25 ? ((tap = 0.06), true) : tap > 0;

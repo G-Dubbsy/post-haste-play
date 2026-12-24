@@ -104,15 +104,15 @@ export { showN };
 
 /** The load on the truck and the trailer. Pipe and posts on the rack, the pallet of concrete in the box, rolls and the gate at the front of the trailer. */
 export function makeCargo({ truck, trailer }) {
-  let key = '', on = {}, last = null; const g = new THREE.Group(), t = new THREE.Group(); trailer.body.add(t); const rackPipe = truck.obj.getObjectByName('rackpipe'); if (rackPipe) truck.body.add(g);
+  let key = '', on = {}, last = null; const g = new THREE.Group(), t = new THREE.Group(); trailer.body.add(t); let mine = null, rackPipe = null; const P = () => truck.spec, had = () => { if (mine !== truck.id) { if (rackPipe) rackPipe.visible = true; mine = truck.id; key = ''; rackPipe = truck.rackpipe; if (rackPipe) truck.body.add(g); } }; had();      // the truck in use: its rack and its box are where the load lies
   const put = (k, s, host, n) => { if (!s?.[0]) return; const m = lay(out(s)); m.userData.n = n; host.add(m); on[k] = [...(on[k] || []), m]; };
   function dress() {
-    for (const l of Object.values(on)) for (const m of l) m.removeFromParent(); on = {}; key = T.key; const w = T.kind === 'wood';
+    for (const l of Object.values(on)) for (const m of l) m.removeFromParent(); on = {}; key = T.key; const w = T.kind === 'wood', RK = P().rack + 0.04;
     if (T.kind === 'farm') {      // T-posts and wood posts on the rack, the rolls, the brace rails and the tube gate on the trailer
-      if (rackPipe) { put('pipe', stack('pipe', 48, 10, { along: 'z', x: 1.6, y: 7.76, z: 3.2, key: 'truck' }), g); put('posts', stack('posts', 24, 4, { along: 'z', x: -0.5, y: 7.76, z: 3.2, key: 'truck' }), g); }
+      if (rackPipe) { put('pipe', stack('pipe', 48, 10, { along: 'z', x: 1.6, y: RK, z: 3.2, key: 'truck' }), g); put('posts', stack('posts', 24, 4, { along: 'z', x: -0.5, y: RK, z: 3.2, key: 'truck' }), g); }
       put('mesh', stack('mesh', 8, 2, { x: -1.6, y: DECK_Y, z: -7.2, key: 'truck' }), t); put('panel', stack('panel', 16, 4, { along: 'z', x: 1.9, y: DECK_Y + 0.02, z: -5.5, key: 'truck' }), t); put('gate', stack('gate', 2, 1, { along: 'z', x: 3.1, y: DECK_Y, z: -2, key: 'truck' }), t);
     } else if (T.kind !== 'temp') {
-      if (rackPipe) { put('pipe', stack('pipe', 30, w ? 5 : 10, { along: 'z', x: 1.72, y: 7.76, z: w ? 3.4 : stock.rail > 12 ? 0.4 : 3.2, key: 'truck' }), g); put('posts', stack('posts', w ? 16 : 24, w ? 4 : 5, { along: 'z', x: 0.2, y: 7.76, z: 3.4, key: 'truck' }), g); const p = [pile('concrete-pallet', BAG, null, { key: 'fork', base: (c) => !(c.v.length === 48 && c.size[1] > 0.3) }), 'cloth']; put('concrete', p, g); on.concrete?.[0].position.set(0, 3.03, 7.3); }
+      if (rackPipe) { put('pipe', stack('pipe', 30, w ? 5 : 10, { along: 'z', x: 1.72, y: RK, z: w ? 3.4 : stock.rail > 12 ? 0.4 : 3.2, key: 'truck' }), g); put('posts', stack('posts', w ? 16 : 24, w ? 4 : 5, { along: 'z', x: 0.2, y: RK, z: 3.4, key: 'truck' }), g); const p = [pile('concrete-pallet', BAG, null, { key: 'fork', base: (c) => !(c.v.length === 48 && c.size[1] > 0.3) }), 'cloth']; put('concrete', p, g); on.concrete?.[0].position.set(0, P().bed, P().bags); }
       if (!w) { put('mesh', stack('mesh', 8, 4, { x: -2.3, y: DECK_Y, z: -7.25, key: 'truck' }), t); put('gate', [repeat('gate-frame', [0, 1].map((i) => M(0.1, DECK_Y + 0.02, (T.panel ? -6.2 : -8.2) + i * 0.36, 0, -0.06)), { wash: T.wash, key: `truck${T.key}` }), 'wire'], t); }
       if (w) put('panel', stack('panel', 16, 1, { y: DECK_Y + 0.02, z: -7.0, key: 'truck' }), t); else put('panel', [pile('ornamental-panels', SHEET(0.2, ['paint']), Array.from({ length: 12 }, (_, i) => [0, DECK_Y + 2.6, -8.3 + i * 0.14, H, H]), { key: 'edge' }), 'paint'], t);
     }
@@ -122,5 +122,5 @@ export function makeCargo({ truck, trailer }) {
   }
   function show() { if (!last) return; for (const k in on) for (const m of on[k]) showN(m, last[k] || 0); }
   whenKit(() => { if (last) dress(); });
-  return { /** The pile of one kind, to light it up (play/pick.js). */ objs: (k) => on[k] || null, /** Is there concrete on the pallet in the box? */ get pallet() { return !!on.concrete && last?.concrete > 0; }, show(spec, onTruck) { theme(spec); last = { ...onTruck }; if (!kitHere()) return; if (key !== T.key) dress(); else show(); } };
+  return { /** The pile of one kind, to light it up (play/pick.js). */ objs: (k) => on[k] || null, /** Is there concrete on the pallet in the box? */ get pallet() { return !!on.concrete && last?.concrete > 0; }, show(spec, onTruck) { theme(spec); last = { ...onTruck }; had(); if (!kitHere()) return; if (key !== T.key) dress(); else show(); } };
 }

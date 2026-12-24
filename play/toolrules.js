@@ -32,7 +32,7 @@ export const LEVELS = [
 ];
 export const TOP = LEVELS.length - 1, WORN = LEVELS[0].speed;
 export const BIG = {
-  mixbarrow: { name: 'Wheelbarrow and shovel', the: 'the wheelbarrow', for: ['set'], slow: 0.32, bare: 0.2, shared: 0.6, without: 'No wheelbarrow: you carry the mix a bag at a time', price: TOOL.mixbarrow, room: 2, start: true, worn: true },
+  mixbarrow: { name: 'Wheelbarrow and shovel', the: 'the wheelbarrow', for: ['set'], slow: 0.065, bare: 0.065, shared: 0.6, without: 'No wheelbarrow: you mix it by hand and carry it over. That takes a long time', price: TOOL.mixbarrow, room: 2, start: true, worn: true },      // without it is by far the slowest, slower than the rusty one too (his note, 2026-12-24). Seconds a hole: dev/barrow-time.mjs
   winch: { name: 'Come-along and stretcher bar', the: 'the come-along', for: ['mesh', 'fwire'], slow: null, price: TOOL.winch, room: 0, start: true, always: true, worn: true },
   bandsaw: { name: 'Portable band saw', the: 'the band saw', for: ['rail'], slow: 0.35, bare: 0.3, shared: 0.6, without: 'No band saw: you cut the last rail with a hacksaw', by: 'a hacksaw', price: TOOL.bandsaw, room: 1 },      // it was a cut-off saw until 2026-12-22 (OLD, below)
   nailer: { name: 'Framing nailer', the: 'the nailer', for: ['stringer', 'board'], slow: 0.45, bare: 0.3, shared: 0.6, without: 'No nailer: hammer and nails', by: 'a hammer and nails', price: TOOL.nailer, room: 1 },

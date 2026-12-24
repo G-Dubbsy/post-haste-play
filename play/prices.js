@@ -21,25 +21,31 @@ export const TRAILERS = [
 /** Machines. rent: dollars a day. */
 export const RIGS = [
   { id: 'auger', name: 'Auger', price: 0, rent: 0, does: 'Digs the post holes.' },
-  { id: 'loader', name: 'Skid steer with forks', price: 36000, rent: 380, does: 'Carries whole bundles on its forks. Does not dig.' },
+  { id: 'loader', name: 'Skid steer with forks', price: 36000, rent: 380, does: 'Carries whole bundles on its forks. Digs once you have the auger for it.' },
+  { id: 'drill', name: 'Auger for the skid steer', price: 3200, rent: 70, does: 'Goes on the skid steer in place of the forks: digs the post holes from the seat, faster than the walk-behind. Rides on the trailer with it.' },
   { id: 'ex', name: 'Mini excavator', price: 28000, rent: 340, does: 'Digs the post holes with its boom, from further away.' },
-  { id: 'pounder', name: 'Post pounder machine', price: 4000, rent: 90, does: 'Drives every post: no holes, no concrete, and nothing to dig with on the trailer.' },
+  { id: 'pounder', name: 'Post pounder machine', price: 9000, rent: 90, does: 'Drives every post: no holes, no concrete, and nothing to dig with on the trailer.' },
 ];
 /** The rest. */
 export const EXTRAS = [
-  { id: 'mats', name: 'Ground mats', price: 2400, does: 'Your wheels and tracks leave far fewer ruts, so the lawn costs less to fix.' },
-  { id: 'twister', name: 'Power tie twister', price: 350, does: 'Ties go on faster, chain link only.' },
-  { id: 'laser', name: 'Laser kit', price: 2800, does: 'A post you are setting pulls half as hard out of plumb.' },
+  { id: 'mats', name: 'Ground mats', price: 3600, does: 'Your wheels and tracks leave far fewer ruts, so the lawn costs less to fix.' },
+  { id: 'twister', name: 'Power tie twister', price: 2400, does: 'Ties go on faster, chain link only.' },
+  { id: 'laser', name: 'Laser kit', price: 4800, does: 'A post you are setting pulls half as hard out of plumb.' },
 ];
 /** How well the extras work. ruts: how deep a wheel or track goes with mats down, 1 = as on bare lawn. Most then stays too shallow to count. ties: how fast, 1 = by hand. pull: how much of the pull is left. */
 export const PERK = { ruts: 0.35, ties: 1.5, pull: 0.5 };
 
 /** What the first one of each hand tool costs, and what each level is times that (rusty, basic, blue, red, black, gold). Speeds: play/toolrules.js. */
-export const TOOL = { mixbarrow: 180, winch: 260, bandsaw: 280, nailer: 320, saw: 240, pounder: 600 };
-export const STEPS = [0, 1, 2.5, 6, 13, 28];
+export const TOOL = { mixbarrow: 2600, winch: 2900, bandsaw: 3000, nailer: 3200, saw: 2800, pounder: 4200 };
+export const STEPS = [0, 1, 1.5, 2.2, 3.2, 4.8];
 
-/** Money that goes out whatever you buy. wage: a day for each helper who works beside you. shop: a day. rut: a foot of rutted lawn. rutMost: the most for one Project. armful: what the yard crew asks for every armful you leave them to load (play/shopload.js). */
-export const COST = { wage: 160, shop: 60, rut: 0.5, rutMost: 250, armful: 5 };
+/** What a new company gets of the going price, and after how many finished Projects it gets all of it (play/career.js). */
+export const FAME = { start: 0.6, built: 20 };
+/** What the drive to a Project can bring in Career: quick, and nothing lost off the load. It is on top, not a living (play/drive.js; Quick Build has its own). */
+export const DRIVE = { quick: 40, clean: 20 };
+
+/** Money that goes out whatever you buy. wage: a day for each helper who works beside you. shop: a day. rut: a foot of rutted lawn. rutMost: the most for one Project. armful: what the yard crew asks for every armful you leave them to load (play/shopload.js). fetch: for coming out to a finished Project for what was left there, and the armfuls on top. */
+export const COST = { wage: 140, shop: 60, rut: 0.5, rutMost: 250, armful: 5, fetch: 40 };
 
 /** How much room a foot of fence takes, against a foot of chain link. Temp fence is not in here: its panels stand on any trailer, all of them. */
 export const BULK = { farm: 0.5, over: 0.1 };      // over: how much too much the crew still squeezes on, so nobody drives back for three pieces

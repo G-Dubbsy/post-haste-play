@@ -4,6 +4,7 @@
 // and bores right where the bit is, plumb or not. While it bores, left / right keep it plumb. Every soil does it differently:
 //   loam digs easy · clay loads the bit up, so let off before it grabs · sand falls in if you dawdle
 //   rock kicks · roots pull one way · wet ground won't listen · fill has bricks in it
+// A machine may bring its own drill: { feed, grab, help }. The skid steer's is faster, jams less, and is harder to get onto the paint.
 // Off the mark is where the post will stand. More than CATCH feet off and it's just a hole in the lawn.
 // ALT over a bad hole fills it in, and you can dig it again.
 import { clamp, lerp, near, ramp, wob, lane } from './common.js';
@@ -22,17 +23,18 @@ export const inches = (d) => (d < 1.5 ? `${Math.max(1, Math.round(d * 12))} in.`
 /** What the driver has to do: fwd and right are how far the mark is ahead of the bit and to its right. */
 export const wayTo = (a, r) => (hypot(a, r) < 0.17 ? 'Right on it' : abs(r) > abs(a) ? `${r > 0 ? 'Right' : 'Left'} ${inches(abs(r))}` : `${a > 0 ? 'Forward' : 'Back'} ${inches(abs(a))}`);
 
+const PLAIN = { feed: 1, grab: 1, help: 1 };
 /** The live scale (fence/grade.js): how hard the bit is working, feet off the paint. */
 const LOAD = [0.5, 0.62, 0.75, 0.9], SPOT = fallBands(0.25, 1.45);
 
 /** any: any mark on the fence, nearest first, whichever side it is on. any() gives the posts whose marks may be dug now (the old fence is out of there). */
-export function makeDig(ctx, side, rev = false, { any = null } = {}) {
+export function makeDig(ctx, side, rev = false, { any = null, taken = () => '', keeps = () => true } = {}) {      // taken(p): who else is in that hole, by name. keeps: both started it at once, and this one goes on
   const f = ctx.fence, L = lane(f, side), mine = any ? f.posts : side.posts.map((i) => f.posts[i]), left = () => (any ? any() : mine.filter((p) => p.state === 'mark')).length, count = left();
   const P = {
     kind: 'dig', side, fence: f, at: { x: 0, z: 0 }, progress: count ? 0 : 1, done: !count, phase: 'drive', post: null, count, spotter: 0, check: false,
     press: 0, load: 0, lean: 0, leanV: 0, depth: 0, target: 0, rpm: 0, spot: 0, bites: 0, stall: 0, band: null, near: 99, fwd: 0, right: 0, t: 0, over: null, note: '',
   };
-  let hole = null, g = null, wide = 0, meanLean = 0, kickT = 0, liftT = 0, off = 0, dirt = 0, hx = 0, hz = 0, armed = false, fillT = 0, still = 0, hold = 0, told = -9, ux = 0, uz = -1;
+  let hole = null, g = null, wide = 0, meanLean = 0, kickT = 0, liftT = 0, off = 0, dirt = 0, hx = 0, hz = 0, armed = false, fillT = 0, still = 0, hold = 0, tool = PLAIN, told = -9, ux = 0, uz = -1;
 
   /** An open hole under the bit that could be filled in: a post hole nobody has stood a post in or poured, or a mistake in the lawn. */
   const under = (b, r = 1.4) => {
@@ -40,19 +42,20 @@ export function makeDig(ctx, side, rev = false, { any = null } = {}) {
     for (const s of f.strays) if (s.depth > 0.2) { const d = hypot(s.x - b.x, s.z - b.z); if (d < bd) { bd = d; best = { post: null, hole: s, d }; } } return best;
   };
   /** With the string on the ground there is nothing to line up on, so nobody helps you but your eyes. Calm doesn't mind. */
-  const helping = () => (f.hard > 0 && P.post && f.sides[P.post.sd ?? P.side.i].down > 0 ? 0 : helpOf(f, P.spotter));
+  const helping = () => (f.hard > 0 && P.post && f.sides[P.post.sd ?? P.side.i].down > 0 ? 0 : aid());
+  const aid = () => { const h = helpOf(f, P.spotter); return h >= 1 ? 1 : h * tool.help; };
   const tell = (text) => { if (P.t - told > 2) { told = P.t; ctx.emit('digNote', { text }); } };
   const badOnes = () => mine.filter((p) => p.state === 'hole' && !(p.fill > 0.02) && (missOf(p).d > BAD || p.lean > 7));
 
   const plant = (auger, player) => {
-    const b = auger.bit, o = under(b, 0.95), help = helpOf(f, P.spotter), hd = auger.face ? auger.face() : player.heading; [ux, uz] = [-sin(hd), -cos(hd)];
+    const b = auger.bit, o = under(b, 0.95), help = aid(), hd = auger.face ? auger.face() : player.heading; [ux, uz] = [-sin(hd), -cos(hd)];
     if (o && o.hole.part) { const h = hole = o.hole, p = P.post = o.post; g = p ? p.ground : f.under(h.x, h.z); [hx, hz] = [h.x, h.z]; P.depth = h.depth; P.lean = h.pl || 0; meanLean = h.ml || 0; wide = h.wide || 0; P.bites = h.bites || 0; P.spot = h.spot || 0; h.part = false; }      // half dug: carry on down
     else {
       if (o) return tell('There is a hole here already');
       if (f.posts.some((p) => (p.state === 'hole' || p.state === 'byhole') && p.fill > 0.02 && hypot(p.hole.x - b.x, p.hole.z - b.z) < 1.1)) return tell('There is concrete in that one already');
       if (f.posts.some((p) => (p.state === 'post' || p.state === 'set') && hypot(p.x - b.x, p.z - b.z) < 1.1)) { ctx.emit('clang', { x: b.x, y: 1, z: b.z, q: 0.5 }); return tell('That spot is taken. By a post'); }
       const s = auger.surfaceAt?.(b.x, b.z); if (s && /concrete|road|asphalt|wood|brick|water/.test(s)) { ctx.emit('rock', { x: b.x, y: 0.2, z: b.z, q: 1 }); ctx.kick(0.4); return tell(s === 'wood' ? 'That is the deck' : s === 'water' ? 'Not in there' : 'That is concrete'); }
-      const [p, d] = nearestMark(f, b); if (any && p && d < CATCH && !any().includes(p)) return tell(IN_WAY_SAY[inWay(f.old, p.mx, p.mz)] || 'Not here yet'); hx = b.x; hz = b.z; let post = p && d < CATCH ? p : null;
+      const [p, d] = nearestMark(f, b); if (any && p && d < CATCH && !any().includes(p)) return tell(IN_WAY_SAY[inWay(f.old, p.mx, p.mz)] || 'Not here yet'); if (p && d < CATCH && taken(p)) return tell(`${taken(p)} has that one`); hx = b.x; hz = b.z; let post = p && d < CATCH ? p : null;
       if (post) { const pull = min(d, help >= 1 ? 1.2 : help * 0.7), k = d > 0.001 ? pull / d : 0; hx += (post.mx - hx) * k; hz += (post.mz - hz) * k; P.spot = hypot(post.mx - hx, post.mz - hz); }      // the arms give a little. Calm gives a lot
       P.post = post; g = post ? post.ground : f.under(hx, hz); P.depth = 0; P.lean = g.tilt * 1.1; P.bites = 0; wide = meanLean = 0; if (!post) P.spot = 9;
       hole = { x: hx, z: hz, depth: 0, lean: 0, wide: 0, pile: 0, open: false }; if (post) { if (post.hole?.depth > 0.2) f.strays.push(Object.assign(post.hole, { soil: g.soil })); post.hole = hole; } else { hole.soil = g.soil; f.strays.push(hole); }
@@ -80,14 +83,14 @@ export function makeDig(ctx, side, rev = false, { any = null } = {}) {
   const over = (auger) => { P.done = true; P.progress = 1; auger.aim = null; };
 
   P.update = (dt, { input, player, auger }) => {
-    if (P.done) return; P.t += dt;
+    if (P.done) return; P.t += dt; tool = auger.drill || PLAIN;
     const act = !!input.act?.down, mx = input.mx || 0, my = input.my || 0, bit = auger.bit; P.at.x = bit.x; P.at.z = bit.z; player.mode = auger.kind || 'auger'; player.pose = 'drive'; player.carry = null; player.path = null; auger.aim = null;
     if (!act) armed = true;
     if (P.phase !== 'drill') {
       P.press = near(P.press, 0, dt * 6); P.rpm = near(P.rpm, P.phase === 'lift' ? 1 : 0.22, dt * 3); P.load = near(P.load, 0, dt * 4);
       bit.depth = P.phase === 'lift' ? P.depth : -0.6; bit.lean = P.phase === 'lift' ? P.lean : 0; bit.load = 0; bit.spin = P.rpm;
       if (P.phase === 'lift') { liftT -= dt; P.depth = max(0, P.depth - dt * 11); P.lean *= 1 - dt * 6; if (liftT <= 0) { P.phase = 'drive'; P.depth = 0; P.near = 99; P.post = null; P.check = !left(); if (P.check && !badOnes().length) return over(auger); } return; }
-      let [p, d] = nearestMark(any ? { posts: any() } : f, bit), was = P.post; if (any) { if (was && was !== p && was.state === 'mark' && hypot(was.mx - bit.x, was.mz - bit.z) < d + 2.5) { p = was; d = hypot(was.mx - bit.x, was.mz - bit.z); } } else if (d > CATCH + 1 && left()) [p, d] = nearestMark({ posts: mine }, bit);      // any mark will do. The pretend players take a side at a time
+      let [p, d] = nearestMark({ posts: (any ? any() : f.posts).filter((q) => !taken(q)) }, bit), was = P.post; if (any) { if (was && was !== p && was.state === 'mark' && !taken(was) && hypot(was.mx - bit.x, was.mz - bit.z) < d + 2.5) { p = was; d = hypot(was.mx - bit.x, was.mz - bit.z); } } else if (d > CATCH + 1 && left()) [p, d] = nearestMark({ posts: mine.filter((q) => !taken(q)) }, bit);      // any mark will do. The pretend players take a side at a time
       const help = helping(), hd = auger.face ? auger.face() : player.heading, fx = -sin(hd), fz = -cos(hd); P.post = p; P.near = d; P.over = under(bit);
       if (p) { const ex = p.mx - bit.x, ez = p.mz - bit.z; P.fwd = ex * fx + ez * fz; P.right = ex * -fz + ez * fx; }
       // close to the paint the throttle gets finer, and on the easier settings it finds the mark with you
@@ -101,6 +104,7 @@ export function makeDig(ctx, side, rev = false, { any = null } = {}) {
       return;
     }
     // ── boring ──
+    if (P.post && (P.post.state !== 'mark' || (taken(P.post) && !keeps()))) { tell(`${taken(P.post) || 'Somebody else'} has that one`); return lift(); }      // two of them went for the same mark: one keeps it
     if (!f.snag && f.wraps && P.depth > 0.12 && P.depth < 2.6) { const w = f.wraps(bit, auger); if (w) { f.snag = w; ctx.kick(1); ctx.miss(0.35, null); } }
     if (f.snag) {                                               // something wound itself round the bit (play/wrap.js): nothing turns till it is torn off
       const sn = f.snag; P.press = 0; P.load = 0; P.rpm = near(P.rpm, 0, dt * 9); bit.x = hx; bit.z = hz; bit.depth = max(0.06, P.depth); bit.spin = P.rpm; bit.load = 0; off = 0;
@@ -125,8 +129,8 @@ export function makeDig(ctx, side, rev = false, { any = null } = {}) {
     if (band?.kind === 'stiff') { grab = 1.9; hard = 1.5; }
     if (P.bites && band) { const k = 1 / (1 + 0.45 * P.bites); hard = max(1, hard * k); grab *= k; }      // every jam breaks it up some: no hole takes all day
     if (P.stall > 0) { P.stall -= dt; P.rpm = near(P.rpm, 0.05, dt * 6); } else P.rpm = near(P.rpm, 0.35 + 0.65 * P.press * (1 - 0.62 * clamp(P.load) ** 1.6), dt * 7);
-    const feed = P.stall > 0 ? 0 : (P.press * (1.32 + 0.25 * flow)) / hard * (p?.terminal ? 0.92 : 1);
-    P.load = clamp(P.load + (P.press * grab * (0.75 + P.depth * 0.22) - (1 - P.press) * 3.4 - 0.06) * dt, 0, 2);
+    const feed = P.stall > 0 ? 0 : (P.press * (1.32 + 0.25 * flow)) * tool.feed / hard * (p?.terminal ? 0.92 : 1);
+    P.load = clamp(P.load + (P.press * grab * tool.grab * (0.75 + P.depth * 0.22) - (1 - P.press) * 3.4 - 0.06) * dt, 0, 2);
     if (P.load >= 1 && P.stall <= 0) {                          // it bit
       P.stall = 0.42; P.load = 0.35; P.bites++; P.leanV += (P.lean >= 0 ? 1 : -1) * 24; wide += 0.1;
       ctx.emit('bite', { x: hx, y: 0, z: hz, q: 0 }); ctx.kick(0.9); ctx.miss(0.35, 'the bit grabbed');

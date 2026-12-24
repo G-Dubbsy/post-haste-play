@@ -25,6 +25,23 @@ export const shaky = (H, seed, t, w) => (H.jump ? H.jump * 0.7 * w * jumps(seed,
  */
 export const STRETCH = { even: 70, fast: 3, slow: 0.5, small: 0.55, wide: 1.5, least: 0.3, good: 0.018, rusty: 0.037 };
 export const stretch = (len, even = STRETCH.even) => ({ rate: clamp(even / len, STRETCH.slow, STRETCH.fast), room: clamp(Math.sqrt(len / even), STRETCH.small, STRETCH.wide) });
+/**
+ * Tapping something tight (the mesh, farm wire by hand, a temp fence clamp). Every tap pulls it up a bit, and between taps it runs back: the slower he taps, the more he loses.
+ * pace: taps a second at which it comes up as fast as the scale says. lose: how many taps' worth run back every second, rusty: how many more with a rusty tool. most: near the top a tap never moves
+ * it further than this part of the PERFECT spot is wide, and lower down never more than 40% of what is left. stop: seconds without a tap and it is locked where it is, if it is tight enough.
+ */
+export const TAP = { pace: 4, lose: 0.4, rusty: 1.6, most: 0.9, stop: 0.7, up: 0.08 };
+export function makeCrank() {
+  let gain = 0, size = 0; const C = { since: 0, t: 0, get on() { return C.since < 0.3; }, get still() { return C.since > TAP.stop; }, reset() { gain = size = 0; C.since = 0; },
+    /** How far it moves this step. rate: how fast it would come up here, a second. bands: its scale. T: where it is. */
+    step(dt, tap, rate, H, bands, T) {
+      const lose = TAP.lose + TAP.rusty * H.jump; if (tap) { size = Math.min(rate / (TAP.pace - TAP.lose), Math.max(TAP.most * (bands[0][0] + bands[1][0]), (1 - T) * 0.4)); gain += size; C.since = 0; } else C.since += dt; if (C.since < 0.25) C.t += dt;
+      const up = Math.min(gain, size / TAP.up * dt); gain -= up; return up > 0 ? up : -size * lose * dt;
+    } };
+  return C;
+}
+/** A worn tool pulls less with every tap, but not as much less as it is slow: the running back does the rest. */
+export const tapPace = (pace) => Math.sqrt(pace);
 export const pullJump = (H, seed, t, T) => (STRETCH.good + STRETCH.rusty * H.jump) * jumps(seed, t) * ramp(T, 0.1, 0.4);
 
 /**
@@ -50,8 +67,12 @@ export const brake = (d, vmax, dec = 13) => Math.min(vmax, d <= 0 ? 0 : Math.sqr
 
 /** How far off the line, or past the next thing on it, he can wander before the work lets go of him. */
 export const AWAY = 7;
-/** The first one of a stretch (P.waits) is easy to take: from this far, roughly facing it, his hands are on it. Closer than BY it doesn't matter where he looks. CALM: seconds after it in which a second press is nothing. */
-export const CATCH = 6.6, BY = 2.6, CALM = 0.3;
+/** The first one of a stretch (P.waits): from this far, roughly facing it, his hands are on it. Closer than BY it doesn't matter where he looks. CALM: seconds after it in which a second press is nothing. */
+export const CATCH = 6.6, BY = 2.6, CALM = 0.3, TWICE = 0.1;
+/** A ring that closes by itself: a tap in its first moment is the end of the last one. Later than this it counts, however far off it is. */
+export const EARLY = 0.3;
+/** The first one again: its ring stands still until he presses. Then it closes by itself: LEAD seconds until it is there, at SWEEP windows a second, and round again for nothing if he lets it go by. */
+const LEAD = 0.9, SWEEP = 4;
 /**
  * A stretch he walks himself: nobody moves him and nothing is missed by walking past it. Free to go where he likes, at the pace of the work close to
  * the next thing on the line (next, feet along the lane) and quicker on the way there. Walk off and it lets go: P.quit, duo/work.js.
@@ -62,16 +83,18 @@ export function stride(P, L, player, v, hand, next, last = next) {
   player.path = null; player.facing = 0; player.top = off ? 12 : gap < 1.6 ? v : Math.min(12, v + (gap - 1.6) * 2.4); P.walks = true; P.reach = Math.abs(r) < 5; if (Math.abs(r) > 0.5) L.st = r < 0 ? -1 : 1;
   P.want = () => { const [x, z] = L.at(next - hand, L.st * 1.9); return { x, z, h: Math.atan2(-L.ux, -L.uz) }; };
   const far = P.waits ? AWAY + 4 : AWAY; if (Math.abs(r) > AWAY || s < Math.min(last, next) - far || s > Math.max(last, next) + far) P.quit = true;
-  // the first one: he asked for this stretch, so it takes hold by itself once he is near it and roughly facing it, and the walk goes on from there
-  const d = Math.hypot(next - s, r), to = -((next - s) * (Math.sin(player.heading) * L.ux + Math.cos(player.heading) * L.uz) - r * (Math.sin(player.heading) * L.rx + Math.cos(player.heading) * L.rz)); P.easy = !!P.waits && d < CATCH && (d < BY || to > d * 0.3); P.grab = P.easy && !!P.begun; return P.easy ? next : h;
+  // the first one: nothing moves until he presses (starting the stretch is a press). Then the ring closes on him by itself, and his tap is graded like any other
+  const d = Math.hypot(next - s, r), to = -((next - s) * (Math.sin(player.heading) * L.ux + Math.cos(player.heading) * L.uz) - r * (Math.sin(player.heading) * L.rx + Math.cos(player.heading) * L.rz)); P.easy = !!P.waits && d < CATCH && (d < BY || to > d * 0.3); P.lead = 0; if (!P.easy || !P.begun) { P.from = null; return P.easy ? next : h; } const w = P.beat?.w || P.w || 0.6; P.from ??= P.t; P.lead = (P.t - P.from - LEAD) * SWEEP * w; if (P.lead > w * 1.2) { P.from = P.t; P.lead = -LEAD * SWEEP * w; } return next + P.lead;
 }
 /** Where the order doesn't matter: the one nearest to his hands. It stays the one it was until another is clearly closer. */
 export function nextTo(list, h, cur = null) { let b = null, bd = 1e9; for (const o of list) { if (o.q >= 0) continue; const d = Math.abs(o.s - h) - (o === cur ? 0.35 : 0); if (d < bd) { bd = d; b = o; } } return b; }
-/** He tapped: is it on the next thing? A tap nowhere near it is just a tap. The one that started the work is free. */
-export function tapped(ctx, P, input, err, w) {
-  if (P.easy && (P.grab || input.act?.pressed)) { P.begun = true; P.easy = P.grab = false; P.took = P.t; return true; }
-  if (!input.act?.pressed) return false; const e = Math.abs(err), first = !P.begun || P.waits || P.t - P.took < CALM; P.begun = true; if (P.waits || P.t - P.took < CALM) return false; if (P.reach && e <= w * 1.3) return true; if (!first && P.reach && e < w * 1.3 + 0.9) ctx.miss(0.5); return false;
+/** He tapped: is it on the next thing? A tap nowhere near it is just a tap. The press that starts the work is free. A tap close to it, but off, goes on badly and he carries on (near: how much further out that reaches, feet). */
+export function tapped(ctx, P, input, err, w, near = 0.9) {
+  if (P.easy) { if (!input.act?.pressed) return false; if (!P.begun) { P.begun = true; return false; } if (P.from === null || P.t - P.from < EARLY || err < -w * 1.3) return false; P.easy = false; P.from = null; P.took = P.last = P.t; return true; }      // the first one: before the ring is near, a press is nothing
+  if (!input.act?.pressed) return false; const e = Math.abs(err), first = !P.begun || P.waits || P.t - P.took < CALM; P.begun = true; if (P.waits || P.t - P.took < CALM || P.t - P.last < TWICE) return false; if (!P.reach || !(e <= w * 1.3 || (!first && e < w * 1.3 + near))) return false; P.last = P.t; return true;
 }
+/** He went by one without a tap and tapped at the next: the one he went by is left off, and his tap is for the one he is at. */
+export const wentBy = (P, input, w) => { const n = P.beats[P.i + 1]; return !!(input.act?.pressed && P.begun && !P.waits && P.reach && n && P.hand - P.beat.s > w * 1.3 && Math.abs(P.hand - n.s) < P.hand - P.beat.s); };
 /** The last couple of feet, by itself: true when he is there. */
 export function pullTo(P, player, x, z, dt, v = 9) {
   const dx = x - player.x, dz = z - player.z, d = Math.hypot(dx, dz); P.slid = (P.slid || 0) + dt; if (d < 0.35 || P.slid > 1.3) { P.slid = 0; return true; }

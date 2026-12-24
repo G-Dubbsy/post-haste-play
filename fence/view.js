@@ -15,6 +15,7 @@ import { RUST, lookOf, onRust } from '../shared/rust.js';
 import { SKINS } from '../shared/skins.js';
 import { mats } from '../actors/mats.js';
 import { createPanelView } from './panelview.js';
+import { makeBadView } from './badview.js';
 import { createWoodView } from './woodview.js';
 import { createTempView } from './tempview.js';
 import { createFarmView } from './farmview.js';
@@ -116,7 +117,7 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
   };
   // The roll you push, the two flat bars, and the come-along.
   const rollMat = std(S.colour === 'black' ? { color: '#26292b', metalness: 0.2, roughness: 0.6 } : worn ? { color: '#8e8273', metalness: 0.35, roughness: 0.8 } : { color: '#9aa3aa', metalness: 0.55, roughness: 0.6 });
-  { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.fillStyle = '#4c5358'; x.fillRect(0, 0, 64, 64); x.strokeStyle = '#dfe5e9'; x.lineWidth = 7; for (let i = -1; i < 3; i++) { x.beginPath(); x.moveTo(i * 32 - 32, 64); x.lineTo(i * 32 + 32, 0); x.moveTo(i * 32 - 32, 0); x.lineTo(i * 32 + 32, 64); x.stroke(); } const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(14, 14); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; rollMat.map = t; rollMat.color.set('#ffffff'); }
+  { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); const dark = S.colour === 'black'; x.fillStyle = dark ? '#0d0f10' : '#4c5358'; x.fillRect(0, 0, 64, 64); x.strokeStyle = dark ? '#34393d' : '#dfe5e9';      /* the wire on the roll has the fence's colour */ x.lineWidth = 7; for (let i = -1; i < 3; i++) { x.beginPath(); x.moveTo(i * 32 - 32, 64); x.lineTo(i * 32 + 32, 0); x.moveTo(i * 32 - 32, 0); x.lineTo(i * 32 + 32, 64); x.stroke(); } const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(14, 14); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; rollMat.map = t; rollMat.color.set('#ffffff'); }
   const roll = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 28), rollMat); roll.castShadow = true; roll.visible = false; root.add(roll);
   const barGeo = new THREE.BoxGeometry(0.07, 1, 0.025), bars = inst(barGeo, zinc, f.runs.length * 2);
   const red = std({ color: '#c8321f', metalness: 0.3, roughness: 0.5 }), puller = new THREE.Group(), body = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.22, 0.2), red), handle = new THREE.Group(), hb = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.7, 8), zinc), gripM = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.45, 8), red);
@@ -156,6 +157,7 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
   };
 
   const panels = S.panel ? createPanelView({ root, fence: f, steel, zinc }) : S.wood ? createWoodView({ root, fence: f, std }) : S.temp ? createTempView({ root, fence: f, steel, zinc }) : S.farm ? createFarmView({ root, fence: f, steel, zinc, std, dress, winch: { puller, handle, come } }) : null;      // V5: ornamental posts, plates, panels, the pool gate. Wood: fence/woodview.js. Temp: fence/tempview.js. Farm: fence/farmview.js
+  const badOnes = S.temp ? null : makeBadView({ root, fence: f });
   const tmp = [0, 0, 0], va = new V3(), vb = new V3(); let time = 0;
   const driven = makeDrivenLook(root, f);                    // T-posts and wood posts that are driven (fence/driven.js)
   const steelUp = (p, i) => {                                // one post and its cap
@@ -175,7 +177,7 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
   const DIRT = {}; for (const p of f.posts) DIRT[p.ground.soil] = p.ground.dirt; let strayN = -1;
   /** others: what the second player is doing, { pass, player }. */
   function update(dt, { player = null, pass: mine = null, others = null } = {}) {
-    time += dt; for (const P of [mine, others?.pass]) if (P?.kind === 'set' && P.side) for (const id of P.side.posts) f.posts[id].laid = true;      // the posts are laid out along the line
+    time += dt; badOnes?.update(dt); for (const P of [mine, others?.pass]) if (P?.kind === 'set' && P.side) for (const id of P.side.posts) f.posts[id].laid = true;      // the posts are laid out along the line
     f.posts.forEach((p, i) => {
       steelUp(p, i); const h = p.hole, sd = f.sides[p.sd ?? 0], rad = p.terminal ? S.hole.term : S.hole.line;
       if (h && h.depth > 0.02) {

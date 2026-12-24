@@ -15,7 +15,7 @@ export const BARROW = { here: true, fill: 1 };
 /** Seconds until the concrete has hold of a post for good, how long it is held plumb before he walks on, and how long it takes to stand one in. */
 /** The live scale (fence/grade.js): degrees off plumb, and how far off full the hole is: [short, over]. */
 const PLUMB = fallBands(0.6, 5.4), FULL = [[0.068, 0.14, 0.24, 0.34], [0.111, 0.165, 0.24, 0.315]];
-/** A bad wheelbarrow slops: a lump this big (1 = a full hole) comes out by itself every so many seconds, as big as its jump says. */
+/** A bad wheelbarrow slops: a lump this big (1 = a full hole) comes out by itself every so many seconds, as big as its jump says. By hand there is hardly anything to slop. */
 const SLOP = 0.065, EVERY = 1.1;
 const CURE = 2.1, HOLD = 0.45, STAND = { hollow: 0.42, solid: 0.2 };
 // What the ground does to a post standing in it. grip: how far the concrete has gone off (0..1) before it starts to hold, and when it's solid.
@@ -33,8 +33,8 @@ const FEEL = {
 
 /** live (two players): { taken(p) the other one has it, first() the post to start with, more() holes are still being dug, limit() feet along the side you can walk to while you wait }. */
 export function makeSet(ctx, side, rev = true, live = null) {
-  const foot = !!ctx.foot?.(), f = ctx.fence, L = lane(f, side, rev), all = side.posts.map((i) => f.posts[i]), todo = all.filter((p) => !p.driven && (p.state === 'hole' || p.state === 'post'));      // a driven one that stands is not waiting for concrete
-  if (rev) todo.reverse();
+  const foot = !!ctx.foot?.(), f = ctx.fence, all = side.posts.map((i) => f.posts[i]), todo = all.filter((p) => !p.driven && (p.state === 'hole' || p.state === 'post'));      // a driven one that stands is not waiting for concrete
+  if (rev) todo.reverse(); let L = lane(f, side, rev);
   const P = { kind: 'set', side, progress: todo.length ? 0 : 1, done: !todo.length, phase: 'walk', post: todo[0] || null, live: !!live, count: todo.length, lean: 0, leanV: 0, fill: 0, cure: 0, bias: 0, grip: 0, near: 9, t: 0 };
   let slop = EVERY, HD = handOn(ctx, 'set'), redo = 0, spade = 0, F = FEEL.loam, way = 1, jolt = 0, k = 0, dropT = 0, away = 0, splash = 0, calm = 0, off = false; const hollow = !(f.spec.solid ?? f.spec.wood), ENOUGH = 0.8;
 
@@ -69,7 +69,19 @@ export function makeSet(ctx, side, rev = true, live = null) {
     h.depth = want * Math.min(1, (redo - 0.3) / 0.7); h.pile = h.depth; p.depth = h.depth; if (redo >= 1) { redo = 0; P.deep = null; p.digQ = 0.75; P.fix = ''; }
   }
 
-  P.enter = (st) => { if (foot) standOn(f, L, st, LANE); return L.at(clamp(live || !P.post ? L.along(st) : L.ofPost(P.post) - BEFORE, 1.3, L.len - 1.3), L.st * LANE); };      // the digging can end anywhere: walk to the first one
+  /**
+   * Where he pours from and where he sets from, both with room, and no fence or wall between them, him and the hole. A last post hard against a fence or the house: from the yard side, coming
+   * at it from the open end of the line, also when he stood in the gap behind it. The side he is on first, then the other way along the line, then the other side of it.
+   */
+  function room(st) {
+    const p = live?.first?.() || P.post; if (!p || !f.wallTo) return; const was = L.st, wall = f.wallTo, open = (x, z) => !f.freeAt || f.freeAt(x, z);
+    for (const easy of [false, true]) for (const [turn, k] of [[false, 1], [true, 1], [false, -1], [true, -1]]) {
+      const M = turn ? lane(f, side, !rev) : L, s = (turn ? -was : was) * k, at = M.ofPost(p), A = M.at(at - BEFORE, s * LANE), B = M.at(at - CLOSE[0], s * CLOSE[1]);
+      if (wall(st.x, st.z, ...A) || wall(...A, ...B) || wall(...B, p.x, p.z) || (!easy && !(open(...A) && open(...B)))) continue;
+      if (turn) { rev = !rev; P.lane = L = M; } L.st = s; return;
+    }
+  }
+  P.enter = (st) => { if (foot) { standOn(f, L, st, LANE); room(st); } return L.at(clamp(live || !P.post ? L.along(st) : L.ofPost(P.post) - BEFORE, 1.3, L.len - 1.3), L.st * LANE); };      // the digging can end anywhere: walk to the first one
 
   /** Where it ends up if you let go now: a crooked hole pulls it back over. */
   const rests = () => (Math.abs(P.bias) > 3.2 ? P.lean + (P.bias - Math.sign(P.bias) * 3.2) * 0.75 : P.lean);
@@ -131,7 +143,7 @@ export function makeSet(ctx, side, rev = true, live = null) {
     if (live && p.state !== 'hole' && p.state !== 'post') { pick(); return; }      // it is not there any more
     if (P.phase === 'pour') {
       HD = handOn(ctx, 'set'); if (act && P.fill < 1.36) {
-        player.pose = barrow() ? (L.st > 0 ? 'scoopL' : 'scoopR') : 'pour'; player.carry = barrow() ? 'shovel' : 'bag'; P.fill += dt * (0.6 + 0.12 * ctx.flow()) * (F.flow || 1) * (ctx.pace?.('set') ?? 1) * (1 - 0.4 * HD.jump) / (1 + p.hole.wide * 0.5) / (p.terminal ? 1.3 : 1); if (HD.jump && (slop -= dt) <= 0) { slop = EVERY * (1 + 0.5 * wob(p.id + 9, P.t * 3)); P.fill = Math.min(1.36, P.fill + SLOP * HD.jump); ctx.emit('splash', { x: p.x, y: 0.3, z: p.z, q: 0.3 + 0.4 * HD.jump }); }
+        player.pose = barrow() ? (L.st > 0 ? 'scoopL' : 'scoopR') : 'pour'; player.carry = barrow() ? 'shovel' : 'bag'; P.fill += dt * (0.6 + 0.12 * ctx.flow()) * (F.flow || 1) * (ctx.pace?.('set') ?? 1) * (1 - 0.4 * HD.jump) / (1 + p.hole.wide * 0.5) / (p.terminal ? 1.3 : 1); if (HD.jump && (slop -= dt) <= 0) { slop = EVERY * (1 + 0.5 * wob(p.id + 9, P.t * 3)); P.fill = Math.min(1.36, P.fill + SLOP * HD.jump * (barrow() || mixed ? 1 : Math.min(1, (ctx.pace?.('set') ?? 1) * 4))); ctx.emit('splash', { x: p.x, y: 0.3, z: p.z, q: 0.3 + 0.4 * HD.jump }); }
         splash -= dt; if (splash <= 0) { splash = 0.12; ctx.emit('pour', { x: p.x, y: 0.2, z: p.z, q: clamp(P.fill), over: P.fill > 1.1 }); }
       }
       p.fill = P.fill; if (P.fill >= 1.36 || (!act && P.fill >= ENOUGH) || (away > 0.5 && P.fill > 0.3)) { away = 0; if (p.state === 'post') { P.phase = 'plumb'; P.leanV = P.lean > 0 ? 10 : -10; } else { stand(p); P.short = P.fill < ENOUGH; } }

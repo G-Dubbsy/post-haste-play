@@ -20,7 +20,7 @@ export function makeFarmBot(level, K, R) {
     if (P.mode === 'tap') { out.act = Math.floor(P.t * 5) % 2 === 0; return out; }
     if (P.mode === 'fill') { out.act = true; return out; }
     if (P.mode === 'hold') { target ??= 1 + R.bell() * K.hand * 1.4 + (level === 'bad' && R.chance(0.3) ? 0.25 : 0); out.act = P.lift < target; if (!out.act) target = null; return out; }
-    if (P.mode === 'twist' || P.mode === 'pull') { target ??= Math.max(0.8, 0.985 + R.bell() * K.hand * 1.6 - K.lag * 0.04 + (level === 'bad' && R.chance(0.25) ? 0.4 : 0)); out.act = P.T < target; return out; }
+    if (P.mode === 'twist' || P.mode === 'pull' || P.mode === 'crank') { target ??= Math.max(0.8, 0.985 + R.bell() * K.hand * 1.6 - K.lag * 0.04 + (level === 'bad' && R.chance(0.25) ? 0.4 : 0)); out.act = P.mode === 'crank' ? P.T < target - 0.02 && Math.floor(P.t * 8) % 2 === 0 : P.T < target; return out; }
     if (P.mode === 'beat') { if ((P.err ?? 0) < last - 0.3) aim = null; last = P.err ?? 0; aim ??= R.bell() * K.hand * 1.6 + K.late; if (P.err != null && P.err >= aim - 0.03 && tap < -0.12) { tap = 0.05; aim = null; } out.act = tap > 0; return out; }
     return out;
   };

@@ -11,11 +11,11 @@ const { sin, cos, abs, min, max, hypot, atan2, sign } = Math;
 const clamp = (v, a = 0, b = 1) => max(a, min(b, v)), lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => atan2(sin(a), cos(a)), smooth = (t) => { t = clamp(t); return t * t * (3 - 2 * t); };
 /** How long: feet a second over the ground, seconds for a step up, seconds to turn and sit, seconds up out of a hole. */
 export const PACE = { ground: 10, step: 0.3, tall: 0.07, sit: 0.4, hole: 0.65 };
-export const PASSENGER = [1.5, 2.45, -0.85];
+export const PASSENGER = [1.5, 2.45, -0.85], passengerOf = (m) => (m?.spec ? [-m.spec.seat[0], m.spec.seat[1], m.spec.seat[2]] : PASSENGER);
 
 /** Where the feet go, on the machine's own measures: [x, y, z, how low he ducks]. y null: on the ground. The last place, the seat, is not in it. */
 const WAY = {
-  truck: (x) => { const s = x < 0 ? -1 : 1; return [[s * 4.4, null, -1.15, 0], [s * 3.45, 1.3, -1.05, 0.25]]; },
+  truck: (x, z, m) => { const s = x < 0 ? -1 : 1, P = m.spec; return P ? [[s * (P.door[0] - 0.3), null, P.door[1] + 0.05, 0], ...P.step.map(([a, y, b, low]) => [s * a, y, b, low])] : [[s * 4.4, null, -1.15, 0], [s * 3.45, 1.3, -1.05, 0.25]]; },      // a tall truck: up on its step, a hand on the wheel, and in
   auger: (x, z) => (abs(x) < 1.6 && z > 3.2 ? [[clamp(x, -0.5, 0.5), null, 4.05, 0]] : [[(sign(x) || 1) * 2.3, null, 3.6, 0], [0, null, 4.05, 0]]),
   loader(x, z, m) {                                                          // over a front corner, past the arm, into the open front of the cab
     const s = sign(x) || -1, y0 = (m.forks?.y ?? 0.3) + 1.1, arm = 5.9 - (5.9 - y0) * 7.05 / Math.sqrt(max(20, 76.6 - (5.9 - y0) ** 2)) + 0.3, L = z > 3.5 ? [[s * 4.4, null, 4.7, 0]] : [];

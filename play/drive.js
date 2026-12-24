@@ -10,7 +10,7 @@ import { emit } from '../shared/bus.js';
 
 const { hypot, sin, cos, abs, max, min, round } = Math;
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-export function makeDrive({ S, route, truck, trailer, me, build, scene, say = () => {}, look = () => {} }) {
+export function makeDrive({ S, route, truck, trailer, me, build, scene, most = { quick: 150, clean: 100 }, say = () => {}, look = () => {} }) {
   const T = S.truck, C = S.customer, num = S.num, addr = `${num} ${S.name}`;
   const box = { x: T.x, z: T.z, h: T.heading, hl: 34, hw: 9 };
   // the parking box: orange paint on the road, glowing while you're on your way
@@ -32,9 +32,9 @@ export function makeDrive({ S, route, truck, trailer, me, build, scene, say = ()
     /** The friend's screen: the box shows while the host's drive lasts. */
     paint(v) { g.visible = v; },
     end(skipped) {
-      on = false; g.visible = false; btn?.remove(); removeEventListener('keydown', kd); removeEventListener('keyup', ku); const lost = D.lost?.() || 0, par = route ? route.feet / 30 + 12 : 60, tip = skipped ? 0 : round(150 * max(0, min(1, (2.2 * par - secs) / (1.2 * par))) / 5) * 5, clean = skipped || lost ? 0 : 100;
+      on = false; g.visible = false; btn?.remove(); removeEventListener('keydown', kd); removeEventListener('keyup', ku); const lost = D.lost?.() || 0, par = route ? route.feet / 30 + 12 : 60, tip = skipped ? 0 : round(most.quick * max(0, min(1, (2.2 * par - secs) / (1.2 * par))) / 5) * 5, clean = skipped || lost ? 0 : most.clean;
       D.result = { secs, tip, clean, skipped, lost }; build.money += tip + clean;
-      const words = skipped ? `You're here. ${addr}` : `You're here! ${clock(secs)} drive. ${tip ? `$${tip} tip` : 'No tip'}${clean ? ', nothing lost: $100' : ''}`; say(words, 5); emit('arrive', { x: truck.state.x, y: 3, z: truck.state.z, tip, clean });
+      const words = skipped ? `You're here. ${addr}` : `You're here! ${clock(secs)} drive. ${tip ? `$${tip} tip` : 'No tip'}${clean ? `, nothing lost: $${clean}` : ''}`; say(words, 5); emit('arrive', { x: truck.state.x, y: 3, z: truck.state.z, tip, clean });
     },
     step(dt) {
       if (!on) return; t += dt; if (me.on === truck || me.state.mode === 'truck' || truck.taken || secs > 0) secs += dt; const s = truck.state, p = route.points;

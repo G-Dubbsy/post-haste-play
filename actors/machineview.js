@@ -19,6 +19,7 @@ export const VIEW = {
   auger:  { work: { dist: 12, yaw: 0.8, pitch: -0.42, at: 0.85, y: 1.7, low: 1.3 }, go: { dist: 15.5, yaw: 0.28, pitch: -0.38, at: 6, y: 3 } },
   ex:     { work: { dist: 14.5, yaw: 0.75, pitch: -0.42, at: 0.8, y: 2.2, low: 1.3 }, go: { dist: 18, yaw: 0.3, pitch: -0.42, at: 7, y: 3.5 } },
   loader: { work: { dist: 15.5, yaw: 0.92, pitch: -0.57, at: 0.8, y: 2, low: 1 }, go: { dist: 18, yaw: 0.3, pitch: -0.42, at: 8, y: 3.5 } },
+  drill:  { work: { dist: 15.5, yaw: 1.08, pitch: -0.52, at: 0.9, y: 2, low: 1 }, go: { dist: 18, yaw: 0.34, pitch: -0.42, at: 8, y: 3.5 } },      // the skid steer with its auger on: from further round, past the end of its arm
   mast:   { work: { dist: 17.5, yaw: 0.95, pitch: -0.62, at: 0.9, y: 4.4, low: 2.8 }, go: { dist: 19, yaw: 0.35, pitch: -0.4, at: 7, y: 4 } },
 };
 // what you turned stays until you are DRIVEN feet from where you turned it and WAIT seconds have gone by. SLOW, FAST: feet a second, working and travelling

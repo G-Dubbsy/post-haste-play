@@ -58,7 +58,7 @@ export function makeCamera(cam, { world = null, yaw = 0, crowns = [], poles = []
     const vx = on ? -sin(head0) * v : st.vx, vz = on ? -cos(head0) * v : st.vz, sp = hypot(vx, vz), H = M ? null : api.hint;
     if (M) {                                                                   // on a machine: its working end in sight, or the way ahead (actors/machineview.js)
       const m = M.state, sx = O.x - (m.x ?? O.x), sz = O.z - (m.z ?? O.z), e = M.tip?.() || (M.forks ? M.forks.tip() : { x: M.bit.x, y: 1, z: M.bit.z }), J = api.task?.() || {}; if (mOn !== M) { mOn = M; mv.enter(); }
-      const s = mv.update(dt, { kind: M.kind, x: O.x, z: O.z, face: head0 + (m.swing || 0), v, tip: { x: e.x + sx, y: e.y, z: e.z + sz }, work: J.work ?? null, busy: !!J.busy }, { x: turn.hand === false ? 0 : turn.x, y: turn.hand === false ? 0 : turn.y }, api.yaw,
+      const s = mv.update(dt, { kind: M.view || M.kind, x: O.x, z: O.z, face: head0 + (m.swing || 0), v, tip: { x: e.x + sx, y: e.y, z: e.z + sz }, work: J.work ?? null, busy: !!J.busy }, { x: turn.hand === false ? 0 : turn.x, y: turn.hand === false ? 0 : turn.y }, api.yaw,
         world && ((a, b, d, x, y, z) => { const c = cos(b); return world.ray(x, y, z, x + sin(a) * c * d, y - sin(b) * d, z + cos(a) * c * d, 0.55, M.solid); }));
       api.yaw = wrap(api.yaw + wrap(s.yaw - api.yaw) * (first ? 1 : ease(dt, 5))); ms.x = s.x - O.x; ms.y = s.y; ms.z = s.z - O.z; ms.dist = s.dist; ms.pitch = s.pitch; ms.low = s.low;
     } else if (H) {                                                                   // a pass is framing it: the mouse leans the view and it springs back

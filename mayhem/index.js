@@ -250,7 +250,7 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
         }
       }
       if (LONG[s.carry] || p.pipe) { if (!M.busy) pipes.step(p, want, swing, dir); else p.pipe = null; } if (p.mode !== 'free') { remote.tell('dizzy', p.drift || 0); p.mode = 'free'; }
-      if (!F.driving(p) && !M.busy) for (const q of F.list) { if (q === p || !F.standing(q) || q.mode === 'inHole') continue; const dx = s.x - q.st.x, dz = s.z - q.st.z, d = hypot(dx, dz); if (d < 1.6 && d > 0.01) { const r = world ? world.slide(q.st.x + dx / d * 1.6, q.st.z + dz / d * 1.6, 0.8) : s; s.x = r.x; s.z = r.z; } }
+      if (!F.driving(p) && !M.busy) for (const q of F.list) { if (q === p || !F.standing(q) || q.mode === 'inHole' || q.st.squeeze > 0) continue; const dx = s.x - q.st.x, dz = s.z - q.st.z, d = hypot(dx, dz); if (d < 1.6 && d > 0.01) { const r = world ? world.slide(q.st.x + dx / d * 1.6, q.st.z + dz / d * 1.6, 0.8) : s; s.x = r.x; s.z = r.z; } }
     }
     for (const q of mach.list) if (q.owner && F.driving(q.owner) && s.mode === q.kind) mach.step(q);
   }

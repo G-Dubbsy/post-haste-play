@@ -8,7 +8,7 @@
 // Every step has a ring that says when (fence/fx.js) and pays for itself. Where it was left is on the leaf (state, pins),
 // so anybody can pick a half-hung gate up again. If the two gate posts lean, the pins wander and it wants more levelling.
 // Once it is shut it is a gate: E opens and shuts it (play/gates.js). Hung badly it drags, and Q puts it back to step 3.
-import { clamp, lane, brake } from './common.js';
+import { clamp, lane, brake, EARLY } from './common.js';
 import { beatQ, fallQ, beatBands, fallBands, row, note, LETGO } from '../grade.js';
 import { standOn } from '../route.js';
 
@@ -48,10 +48,10 @@ export function makeGate(ctx, run, rev = false) {
     if (P.phase === 'hinge') {                                   // 1: the two hinges go on the post, bottom first
       const k = P.k, dir = k ? 1 : -1, key = k ? 'py1' : 'py0'; player.pose = 'tie'; player.carry = wrench;
       travel += (1.4 + 0.7 * ctx.flow()) * dt; P.err = travel - SLIDE; P.y = HY[k] + dir * P.err; leaf[key] = P.y; P.progress = 0.1 + 0.12 * k + 0.1 * clamp(travel / SLIDE);
-      if (act.pressed && P.err > -0.55) {
-        const tap = beatQ(P.err, 0.4 * ez), less = 1 - 0.2 * Math.min(2, tries), q = tap * less; leaf[key] = HY[k] + dir * clamp(P.err, -0.4, 0.4); leaf.pins = k + 1; P.qs[0] = k ? (Q(0) + q) / 2 : q;
-        ctx.emit('railStep', { x: hp.x, y: leaf[key], z: hp.z, q }); turn({ x: hp.x, y: leaf[key], z: hp.z, q }); ctx.kick(0.12); ctx.hit(tap, PAY[0] / 2, { x: hp.x, y: H + 1.4, z: hp.z }, false, less); P.k++; travel = 0; tries = 0; wait = 0.3; if (P.k > 1) P.phase = 'lift';
-      } else if (act.pressed || P.err > 0.6) { tries++; travel = 0; ctx.miss(0.7); wait = 0.2; }      // too soon, or it went past: slide it back and come again
+      if ((act.pressed && travel > EARLY) || P.err > 0.6) {
+        const q = beatQ(P.err, 0.4 * ez); leaf[key] = HY[k] + dir * clamp(P.err, -0.4, 0.4); leaf.pins = k + 1; P.qs[0] = k ? (Q(0) + q) / 2 : q;
+        ctx.emit('railStep', { x: hp.x, y: leaf[key], z: hp.z, q }); turn({ x: hp.x, y: leaf[key], z: hp.z, q }); ctx.kick(0.12); ctx.hit(q, PAY[0] / 2, { x: hp.x, y: H + 1.4, z: hp.z }); P.k++; travel = 0; wait = 0.3; if (P.k > 1) P.phase = 'lift';
+      }
       return;
     }
     if (P.phase === 'lift') {                                    // 2: up, and down onto the pins

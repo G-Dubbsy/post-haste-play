@@ -61,17 +61,17 @@ function takePlate(from, mat, way, name, is = () => true) {
   };
 }
 
-export function truckModel(logo, { seatAt, axles, r }) {
-  if (!has('truck')) return null;
-  const skin = makeSkin({ axles, mud: [1.6, 3.75] }), T = take('truck', { skin: skin.mat, dress: { glass: skin.glass, decal: logo } }), { part, mesh } = T, obj = new THREE.Group(), body = part.body; obj.add(body); obj.rotation.order = body.rotation.order = 'YXZ';
+export function truckModel(logo, spec) {
+  if (!has(spec.model)) return null;
+  const axles = [spec.front, spec.rear], { r } = spec, skin = makeSkin({ axles, mud: spec.mud }), T = take(spec.model, { skin: skin.mat, dress: { glass: skin.glass, decal: logo } }), { part, mesh } = T, obj = new THREE.Group(), body = part.body; obj.add(body); obj.rotation.order = body.rotation.order = 'YXZ';
   for (const k of [-1, 1]) { const s = k < 0 ? 'L' : 'R'; mesh[`door_${s}.skin`].userData.x = part[`door_${s}`].position.x; if (mesh[`mirror_${s}.skin`]) mesh[`mirror_${s}.skin`].userData.x = part[`door_${s}`].position.x + part[`mirror_${s}`].position.x; }
   // the pipe up top is as long as the Project's own (shared/stock.js), so it is drawn here
-  const M = new Shape(), row = [[0, 7.9], [0.27, 7.9], [0.54, 7.9], [0.81, 7.9], [1.08, 7.9], [1.35, 7.9], [0.135, 8.13], [0.405, 8.13], [0.675, 8.13], [0.945, 8.13]]; row.forEach(([x, y], i) => pipe(M, x + 0.1, y, stock.rail, 0.13, 0.4 + (i * 37 % 7) * 0.09 - 0.3, i % 3 ? '#b9c0c4' : '#a9b1b6')); for (const x of [1.85, 2.35]) pipe(M, x, 7.88, stock.rail, 0.1, 0.2, '#b9c0c4'); const rack = M.mesh(mats.metal); rack.name = 'rackpipe'; body.add(rack);      // play/cargo.js puts the real load there and takes this off
-  const wheels = [], wg = mesh['wheel.skin'].geometry; for (const [x, z] of [[-1, axles[0]], [1, axles[0]], [-1, axles[1]], [1, axles[1]]]) { const p = new THREE.Group(), m = wheelOf(wg, skin.mat), t = new THREE.Group(); t.rotation.y = x < 0 ? PI : 0; t.add(m); p.add(t); p.position.set(x * 2.86, r, z); obj.add(p); wheels.push({ p, m, x, z }); }
-  obj.add(blob(9.4, 23, 0.62)); const seat = new THREE.Object3D(); seat.position.set(...seatAt); body.add(seat); part.steer.rotation.x = -0.5;
+  const up = spec.rack - 7.72, M = new Shape(), row = [[0, 7.9], [0.27, 7.9], [0.54, 7.9], [0.81, 7.9], [1.08, 7.9], [1.35, 7.9], [0.135, 8.13], [0.405, 8.13], [0.675, 8.13], [0.945, 8.13]]; row.forEach(([x, y], i) => pipe(M, x + 0.1, y, stock.rail, 0.13, 0.4 + (i * 37 % 7) * 0.09 - 0.3, i % 3 ? '#b9c0c4' : '#a9b1b6')); for (const x of [1.85, 2.35]) pipe(M, x, 7.88, stock.rail, 0.1, 0.2, '#b9c0c4'); const rack = M.mesh(mats.metal); rack.name = 'rackpipe'; rack.position.y = up; body.add(rack);      // play/cargo.js puts the real load there and takes this off
+  const wheels = [], wg = mesh['wheel.skin'].geometry; for (const [x, z] of [[-1, axles[0]], [1, axles[0]], [-1, axles[1]], [1, axles[1]]]) { const p = new THREE.Group(), m = wheelOf(wg, skin.mat), t = new THREE.Group(); t.rotation.y = x < 0 ? PI : 0; t.add(m); p.add(t); p.position.set(x * spec.wx, r, z); obj.add(p); wheels.push({ p, m, x, z }); }
+  obj.add(blob(...spec.blob, 0.62)); if (mesh['hatch.decal']) mesh['hatch.decal'].renderOrder = 4; part.steer.rotation.x = -0.5;
   const bent = skinned(T), g = skin.glow, B = part.bumper, home = B.position.clone(), mir = ['L', 'R'].map((s) => { const o = part[`mirror_${s}`]; return { o, at: o.position.clone(), k: s === 'L' ? -1 : 1, off: false, t: 0 }; }); let hang = 0, seen = -1, sag = 0, sagV = 0, leaned = '';
   // in dev/blender/truck.py the front plate is the only paint on the bumper, and the rear one is the paint just under the middle of the tailgate
-  const plates = [takePlate(mesh['bumper.skin'], skin.mat, -1, 'bumper.plate'), takePlate(mesh['body.skin'], skin.mat, 1, 'rear.plate', (x, y, z) => abs(x) < 0.6 && y > 1.7 && y < 2.3 && z > 10.5)].filter(Boolean);
+  const plates = [takePlate(mesh['bumper.skin'], skin.mat, -1, 'bumper.plate'), takePlate(mesh['body.skin'], skin.mat, 1, 'rear.plate', (x, y, z) => abs(x) < 0.6 && y > spec.plate[0] && y < spec.plate[1] && z > spec.plate[2])].filter(Boolean);
   part.crack1.visible = part.crack2.visible = false;
   function show(w, dt) {
     skin.draw(); g[MARK] = g[TAIL[0]] > 0.3 ? 0.9 : 0.05; const news = skin.wear(bent, w), D = w.raw.dents;
@@ -88,7 +88,7 @@ export function truckModel(logo, { seatAt, axles, r }) {
       const n = min(4, Math.ceil(dt / 0.01)); for (let i = 0; i < n; i++) { sagV += ((hang - sag) * 130 - sagV * 5) * dt / n; sag += sagV * dt / n; } if (!hang && Math.abs(sag) < 0.002) { sag = sagV = 0; } const x = sag < 0 ? 3.2 : -3.2; B.rotation.z = -sag; B.position.set(home.x + x - x * Math.cos(sag), home.y - Math.abs(3.2 * sin(sag)), home.z - Math.abs(sag) * 0.5);
     }
   }
-  return { obj, body, wheels, doors: [part.door_L, part.door_R], rim: part.steer, seat, tail: dial(g, ...TAIL, THIRD), back: dial(g, ...REV), heads: dial(g, ...HEAD), beacon: dial(g, ROOF), show, skin };
+  return { obj, body, wheels, rackpipe: rack, gate: part.gate || null, hatch: part.hatch || null, doors: [part.door_L, part.door_R], rim: part.steer, tail: dial(g, ...TAIL, THIRD), back: dial(g, ...REV), heads: dial(g, ...HEAD), beacon: dial(g, ROOF), show, skin };
 }
 
 export function trailerModel({ axles, r, x: wx, hinge }) {

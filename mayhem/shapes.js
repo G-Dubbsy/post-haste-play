@@ -102,7 +102,7 @@ export function makeThing(kind, data = {}) {
   if (kind === 'gate') {
     const g = new THREE.PlaneGeometry(3.75, 4.55); g.rotateX(-PI / 2); const u = g.attributes.uv;
     for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * 7.5, u.getY(i) * 9.1);
-    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: meshTexture(), transparent: true, alphaTest: 0.25, side: THREE.DoubleSide }));
+    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: meshTexture(), color: wash || '#ffffff', transparent: true, alphaTest: 0.25, side: THREE.DoubleSide }));
     m.position.y = 0.02; o.add(m);
   }
   if (kind === 'barrow') {

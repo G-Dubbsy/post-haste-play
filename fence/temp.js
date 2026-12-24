@@ -19,7 +19,7 @@ export const TEMP_DOING = { base: 'putting out bases', tpanel: 'on the panels', 
 export const TEMP_TIPS = {
   base: 'Take bases off the truck and run them to the paint. Tap <b>Space</b>when one sits on the line. Any mark, any order',
   tpanel: 'Carry a panel to any two bases. Hold <b>Space</b>to stand it up, let go at the ring, then tap as the legs line up',
-  clamp: 'At every joint, head high: tap <b>Space</b>three times as the ratchet comes round. A loose clamp rattles in the wind',
+  clamp: 'At every joint, head high: keep tapping <b>Space</b>to tighten it, and stop at the bright spot. It slips back between taps. A loose clamp rattles in the wind',
   bag: 'A sandbag on every base, a brace at each corner. Hold <b>Space</b>to lift, let go when the ring closes',
   tgate: 'The gate is a panel on a wheel: two hinge clamps, set the wheel down level, then the chain and lock',
 };
@@ -57,7 +57,7 @@ export function settle(f) { for (const b of f.bays) if (!b.gate && f.spec.temp) 
 /** Two players' list: is this piece of temp work done, and may it start. */
 export function tempDone(f, q) {
   const r = q.run, ps = q.side.posts.map((i) => f.posts[i]);
-  switch (q.kind) { case 'base': return ps.every((p) => p.state === 'set'); case 'tpanel': return !!r.panel.fin; case 'clamp': { const a = clampJoints(f, q.side); return a.length ? a.every((p) => p.cl === 1) : q.side.runs.every((i) => f.runs[i].gate || f.runs[i].bays.every((b) => f.bays[b].pan === 1)); }      /* one panel on this side: no joint of its own, so not done before that panel stands */ case 'bag': return bagJoints(f, q.side).every((p) => p.bag === 1 || p.br === 1); default: return r.leaf.state === 'shut'; }
+  switch (q.kind) { case 'base': return ps.every((p) => p.state === 'set'); case 'tpanel': if (!r.panel.fin && r.bays.every((i) => f.bays[i].pan === 1)) r.panel.fin = true; return !!r.panel.fin;      /* two put the last two up at once: neither saw the other's */ case 'clamp': { const a = clampJoints(f, q.side); return a.length ? a.every((p) => p.cl === 1) : q.side.runs.every((i) => f.runs[i].gate || f.runs[i].bays.every((b) => f.bays[b].pan === 1)); }      /* one panel on this side: no joint of its own, so not done before that panel stands */ case 'bag': return bagJoints(f, q.side).every((p) => p.bag === 1 || p.br === 1); default: return r.leaf.state === 'shut'; }
 }
 export function tempReady(f, q) {
   const r = q.run, sd = q.side;

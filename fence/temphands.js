@@ -7,7 +7,7 @@
 //   openFor(f, k)   the spots for a kind of material (play/spots.js KINDS: posts = bases, concrete = sandbags, pipe = braces, mesh = clamps)
 //   openBare(f)     the spots for empty hands: a panel the wind blew over, a gate that hangs but isn't finished
 //   nextKind(f, ok) what to fetch next: the first kind that has a spot open. ok(k, spots): is there any, and does anybody else have it
-import { panelsAt, bagJoints, braced } from './temp.js';
+import { TEMP, panelsAt, bagJoints, braced } from './temp.js';
 
 const { hypot } = Math;
 /** In the order a crew does it. */
@@ -18,7 +18,7 @@ export const PUT = { posts: ['Base here', 'to the paint'], panel: ['Panel here',
 export const WAITS = { panel: 'Two bases first, side by side', mesh: 'Two panels first, side by side', concrete: 'Stand a panel up first', pipe: 'Stand a panel at the corner first', gate: 'Stand the panels on both sides of the opening first' };
 
 /** Pointing (?point=1): what Space does there, and with empty hands what goes there. */
-export const DO = { base: 'Drop the base on the line', tpanel: 'Hold to stand the panel up here', fell: 'Hold to stand it up again', clamp: 'Clamp this joint', bag: 'Hold to put a sandbag on', brace: 'Brace this corner', hang: 'Hang the gate here', hinge: 'Bolt the hinges', wheel: 'Hold to lift this end onto its wheel', chain: 'Chain it and lock it' };
+export const DO = { base: 'Drop the base on the line', tpanel: 'Hold to stand the panel up here', fell: 'Hold to stand it up again', clamp: 'Clamp this joint', again: 'Tighten this loose clamp', bag: 'Hold to put a sandbag on', brace: 'Brace this corner', hang: 'Hang the gate here', hinge: 'Bolt the hinges', wheel: 'Hold to lift this end onto its wheel', chain: 'Chain it and lock it' };
 export const NEEDS = { posts: 'A base goes here', panel: 'A panel goes here', mesh: 'A clamp goes here', concrete: 'A sandbag goes here', pipe: 'A brace goes here', gate: 'The gate goes here' };
 /** Something in his arms, and this one takes both hands. */
 export const BUSY = { tpanel: 'Put that down first, then stand this one up', tgate: 'Put that down first, then finish the gate' };
@@ -50,7 +50,7 @@ export function openFor(f, k) {
   return out;
 }
 export function openBare(f) {
-  const out = [];
+  const out = []; for (const p of f.posts) if (p.cl === 1 && (p.clq ?? 1) < TEMP.LOOSE && p.state === 'set' && all(f, p)) out.push(joint(f, p, 'clamp', 'mesh', 1.5, 3.8, () => true, { say: 'Loose clamp', again: true }));      // a clamp that went on badly: tighten it again if you like
   for (const r of f.runs) {
     if (!r.gate) { r.bays.forEach((id, j) => { if (f.bays[id].fell && f.bays[id].pan !== 1 && based(f, r, j)) out.push(bay(f, r, j, null, 'Blown over')); }); continue; }
     const L = r.leaf; if (L.state !== 'hung') continue; const tg = L.tg || 0; out.push(tg < 1 ? gateEnd(f, r, 'hinge', null, 'Hinges') : tg < 2 ? gateEnd(f, r, 'wheel', null, 'Set the wheel') : gateEnd(f, r, 'chain', null, 'Chain and lock'));

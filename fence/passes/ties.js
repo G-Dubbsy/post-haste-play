@@ -3,13 +3,15 @@
 // A tie every 2' on the top rail, then the line post: hold ACT and zip down it. Four taps and a hold.
 // Clean hits in a row speed you up. A miss just leaves that tie off, and the mesh hangs there to show it.
 // Loose mesh won't hold still while you tie it.
-import { clamp, lane, brake, stride, tapped } from './common.js'; import { standOn } from '../route.js';
+import { clamp, lane, brake, stride, tapped, wentBy } from './common.js'; import { standOn } from '../route.js';
 import { beatQ, firstQ, beatBands } from '../grade.js';
 
 const LANE = 1.9, HAND = 0.7, ZIP = 0.42;
 
 /** Where every tie is, feet from the end he started at. */
-export const tiesAt = (f, run, rev) => { const at = rev ? run.at.map((s) => run.len - s).reverse() : run.at, a = []; for (let j = 0; j < at.length - 1; j++) { const len = at[j + 1] - at[j], n = Math.max(1, Math.round(len / f.spec.tie)); for (let k = 0; k < n; k++) a.push(at[j] + len * k / n); } a.push(run.len); return a; };
+export const tiesAt = (f, run, rev) => tieList(f, run, rev).map((o) => o.s);
+/** The same, and what each is: { s, bay: which bay of the run, of: how many make up that bay's ties, k: which tie of the bay, or post: which post of the run }. */
+export const tieList = (f, run, rev) => { const at = rev ? run.at.map((s) => run.len - s).reverse() : run.at, a = []; for (let j = 0; j < at.length - 1; j++) { const len = at[j + 1] - at[j], n = Math.max(1, Math.round(len / f.spec.tie)); const m = at.length - 2, last = j === m; for (let k = 0; k < n; k++) a.push({ s: at[j] + len * k / n, bay: rev ? m - j : j, of: n + (last ? 1 : 0), ...(k ? { k: rev ? n - 1 - k : k - 1 } : { post: rev ? m + 1 - j : j }) }); if (last) a.push({ s: run.len, bay: rev ? 0 : j, of: n + 1, post: rev ? 0 : m + 1 }); } return a; };
 export function makeTies(ctx, run, rev = false) {
   const foot = !!ctx.foot?.(), f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), H = f.spec.height;
   const posts = run.posts.map((i) => f.posts[i]), bays = run.bays.map((i) => f.bays[i]), beats = [];
@@ -46,19 +48,20 @@ export function makeTies(ctx, run, rev = false) {
       const z = P.zip, p = z.b.post; z.k += dt / (ZIP / (1 + 0.5 * ctx.flow())) * (f.perk?.ties ?? 1);
       while (z.n < Math.floor(z.k * 5) && z.n < 5) { z.n++; ctx.emit('tie', { x: p.x, y: H * (1 - z.n / 5.4), z: p.z, q: z.q, zip: z.n }); ctx.kick(0.07); }
       p.ties = z.n;
-      if (z.k >= 1 || (!input.act?.down && z.k > 0.12 && !(foot && P.i === i0))) {
+      if (z.k >= 1 || (!input.act?.down && z.k > 0.12)) {
         const q = z.q * (0.35 + 0.65 * clamp(z.n / 5)); P.zip = null; score(z.b, q);
         ctx.hit(q, p.terminal ? 12 : 9, { x: p.x, y: H + 1, z: p.z }, z.n >= 5);
       }
       return;
     }
+    if (foot && !P.zip) for (let n = 0; n < 3 && P.beat && wentBy(P, input, P.beat.w); n++) { const o = P.beat, [x, z] = L.at(o.s); score(o, 0); ctx.hit(0, 3, { x, y: H + 0.7, z }, true); }
     const b = P.beat;
     if (b) {
       b.s1 = b.s + (b.loose > 0.12 ? Math.sin(P.t * 6.3 + b.s) * 0.5 * b.loose : 0);
       const err = P.hand - b.s1, [x, z] = L.at(b.s); P.err = err;
-      if (input.act?.pressed || P.grab) {
+      if (input.act?.pressed) {
         if (foot ? tapped(ctx, P, input, err, b.w) : err > -b.w * 1.3) {
-          const q = P.i > i0 ? beatQ(err, b.w) : firstQ(err, b.w);
+          const q = foot || P.i > i0 ? beatQ(err, b.w) : firstQ(err, b.w);
           if (b.kind === 'post') { P.zip = { b, k: 0, n: 0, q }; ctx.grade(q, { x, y: H + 1, z }); }
           else { score(b, q); ctx.emit('tie', { x, y: H, z, q }); ctx.hit(q, 3, { x, y: H + 0.7, z }); ctx.kick(0.06); }
         } else if (!foot) { slow = 0.2; ctx.miss(0.5); }                      // swung at air

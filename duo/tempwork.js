@@ -42,10 +42,10 @@ export function makeTempWork({ fence: f, hand, pal, B, ctx, tasks, shout }) {
   const helped = () => (pal.on && !pal.w && hypot(pal.x - st.x, pal.z - st.z) < HANDS && (BIG(B.hold?.k) || (B.pass && /lift|sit|turn|hinge|wheel/.test(B.pass.phase))) ? 1 : 0);
   // ── Pointing ──
   /** One spot the way play/grabs.js wants it. A panel is pointed at anywhere along its bay, all the rest at the mark. */
-  const point = (S, dead = false) => ({ q: taskOf(S), id: S.key, cp: S.id, x: S.mx, z: S.mz, r: S.r, h: S.kind === 'tpanel' ? Math.atan2(S.side.ux, S.side.uz) : 0, long: S.kind === 'tpanel' ? 3.6 : 0, post: S.post || null, bay: S.bay?.b || null, dead, say: dead ? NEEDS[S.k] : DO[S.kind === 'tpanel' && S.bay.b.fell ? 'fell' : S.step || (S.k === 'pipe' ? 'brace' : S.kind)] });
+  const point = (S, dead = false) => ({ q: taskOf(S), id: S.key, cp: S.id, x: S.mx, z: S.mz, r: S.r, h: S.kind === 'tpanel' ? Math.atan2(S.side.ux, S.side.uz) : 0, long: S.kind === 'tpanel' ? 3.6 : 0, post: S.post || null, bay: S.bay?.b || null, dead, say: dead ? NEEDS[S.k] : DO[S.again ? 'again' : S.kind === 'tpanel' && S.bay.b.fell ? 'fell' : S.step || (S.k === 'pipe' ? 'brace' : S.kind)] });
   /** What he can point at: what goes with what he has in his hands. Empty hands: what can be done bare, and what else the fence still wants, one of them in a place. */
   function points() {
-    if (B.done || !EP.point) return []; const k = hold()?.k, L = spots(k || null).map((S) => point(S)); if (k || st.carry) { for (const S of openBare(f)) if (!taken(S) && !L.some((o) => hypot(o.x - S.mx, o.z - S.mz) < 3)) L.push({ ...point(S, true), say: BUSY[S.kind] }); return L; }
+    if (B.done || !EP.point) return []; const k = hold()?.k, L = spots(k || null).map((S) => point(S)); if (k || st.carry) { for (const S of openBare(f)) if (!S.again && !taken(S) && !L.some((o) => hypot(o.x - S.mx, o.z - S.mz) < 3)) L.push({ ...point(S, true), say: BUSY[S.kind] }); return L; }
     for (const w of FIRST) for (const S of openFor(f, w)) if (!taken(S) && !L.some((o) => hypot(o.x - S.mx, o.z - S.mz) < 3)) L.push(point(S, true)); return L;
   }
   /** He stands where he is: on his own side of the line, two feet off it, in front of that panel. */
@@ -83,7 +83,7 @@ export function makeTempWork({ fence: f, hand, pal, B, ctx, tasks, shout }) {
     tell(K, n) {
       const th = tempTell(pal, st, n), H = hold(), k = H?.k; if (th?.close && !k) return th;
       if (k) return tip ? { text: `${H.say} ${PUT[k][1]}`, mark: [tip.mx, k === 'panel' || k === 'gate' ? f.spec.height + 1 : 2, tip.mz, tip.say] } : { text: openFor(f, k).length ? `${n} has the last spot for ${H.word}` : WAITS[k] && needed(f, k) ? WAITS[k] : `No more ${H.word} needed`, spare: true };
-      if (tip) return { text: tip.kind === 'tpanel' ? 'A panel blew over. Stand it up again' : tip.step === 'hinge' ? 'Bolt the hinges on the gate' : tip.step === 'wheel' ? 'Run round to the free end of the gate and set its wheel' : 'Chain the gate and lock it', mark: [tip.mx, tip.kind === 'tpanel' ? 2 : 5, tip.mz, tip.say], loud: tip.kind === 'tpanel' };
+      if (tip) return { text: tip.again ? 'That clamp is loose. Tighten it again if you like' : tip.kind === 'tpanel' ? 'A panel blew over. Stand it up again' : tip.step === 'hinge' ? 'Bolt the hinges on the gate' : tip.step === 'wheel' ? 'Run round to the free end of the gate and set its wheel' : 'Chain the gate and lock it', mark: [tip.mx, tip.kind === 'tpanel' ? 2 : 5, tip.mz, tip.say], loud: tip.kind === 'tpanel' };
       const N = B.hold?.next?.(); if (N) return { text: N.text, mark: [N.x, N.y, N.z, N.say] }; return th || { text: '' };
     },
   };

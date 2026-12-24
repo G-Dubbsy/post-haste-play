@@ -4,7 +4,7 @@
 //   pushing the way it points      gets it rolling. It is heavy: it takes a moment to get going, and it takes him along when he lets go
 //   (which way that is comes from actors/player.js: by the wheelbarrow, not by the camera)
 //   pushing to the side            walks the handles round the wheel, so the nose comes round to where he pushes. Standing still that is a circle with
-//                                  the wheel in the middle
+//                                  the wheel in the middle. feet: 1 it is he who goes to where he pushes (and the nose the other way), 0..1 in between
 //   pushing mostly backward        pulls it back, slowly, and it does not turn round
 // His own place and heading stay the only thing there is (st.x, st.z, st.heading; that is what goes over the link). Where the wheel is follows from
 // them (wheelOf), so everybody who sees him sees the wheelbarrow where it is. What it needs besides is in st.bar, and that is nobody else's business.
@@ -57,7 +57,7 @@ export function hold(st, kind, world = null) {
   b.v = max(0, -(st.vx || 0) * sin(st.heading) - (st.vz || 0) * cos(st.heading)); if (!at) return b;
   const dx = at.x - st.x, dz = at.z - st.z, r0 = hypot(dx, dz); if (r0 > 10) return b;
   const S = at.soft ? 1.2 : SLIDE, T = at.soft ? 0.25 : TURN, on = L - r0 > S ? L - r0 - S : r0 - L > S ? L - r0 + S : 0, a0 = r0 > 0.3 ? atan2(-dx, -dz) : at.h, a = a0 + clamp(wrap(at.h - a0), -T, T); let a1 = a; b.from = { x: at.x, z: at.z, h: at.h };
-  const fits = (q) => { const X = at.x - sin(q) * on, Z = at.z - cos(q) * on, x = X + sin(q) * L, z = Z + cos(q) * L; return !b.avoid?.some((o) => hypot(o.x - x, o.z - z) < (o.r || 0.5) + 0.9) && (!world || ROUND.every(([s, r]) => world.free(X + sin(q) * (s ?? L), Z + cos(q) * (s ?? L), r - 0.1))); };
+  const fits = (q) => { const X = at.x - sin(q) * on, Z = at.z - cos(q) * on, x = X + sin(q) * L, z = Z + cos(q) * L; if (world?.cross && (world.cross(st.x, st.z, x, z) || world.cross(x, z, X, Z))) return false; /* not to the other side of a fence */ return !b.avoid?.some((o) => hypot(o.x - x, o.z - z) < (o.r || 0.5) + 0.9) && (!world || ROUND.every(([s, r]) => world.free(X + sin(q) * (s ?? L), Z + cos(q) * (s ?? L), r - 0.1))); };
   for (const o of [0, 0.35, -0.35, 0.7, -0.7, 1.1, -1.1, 1.6, -1.6, 2.2, -2.2, 3.1]) if (fits(a + o)) { a1 = a + o; break; }
   b.v = 0; b.hook = { x: at.x, z: at.z, a0, a1, r0, on, h0: st.heading, t: 0, T: 0.2 + 0.05 * abs(L - r0) + 0.06 * abs(wrap(at.h - a1)) }; return b;
 }
@@ -66,7 +66,7 @@ function hooking(st, b, dt, world) {
   if (world && u < 1) { const s = world.slide(x, z, 0.85); x = s.x; z = s.z; } st.x = x; st.z = z; st.heading = wrap(k.h0 + wrap(k.a1 - k.h0) * u); if (k.t >= k.T) b.hook = null;
 }
 
-export function push(st, kind, { dx = 0, dz = 0, top = 8 }, dt, world = null) {
+export function push(st, kind, { dx = 0, dz = 0, top = 8, feet = 0 }, dt, world = null) {
   let b = barOf(st); if (b.on !== kind) b = hold(st, kind, world); const x0 = st.x, z0 = st.z; b.hit = 0;
   if (b.hook) { hooking(st, b, dt, world); st.vx = st.vz = 0; st.speed = hypot(st.x - x0, st.z - z0) / dt; return b; }
   if (b.v > 0 && !st.vx && !st.vz) b.v = 0;                                     // somebody stopped him (he stood still, was put somewhere else)
@@ -78,7 +78,7 @@ export function push(st, kind, { dx = 0, dz = 0, top = 8 }, dt, world = null) {
   const mag = min(1, hypot(dx, dz)), c = mag > 0.05 ? (dx * fx + dz * fz) / hypot(dx, dz) : 0, side = dx * -fz + dz * fx, most = of('step') / WHEEL[kind];
   b.back = mag > 0.05 && c < (b.back ? -0.35 : -0.6);
   // the handles go round the wheel: forward the nose comes round to where he pushes, backward his feet do
-  const turn = mag <= 0.05 ? 0 : b.back ? clamp(side, -1, 1) * most * 0.5 : clamp(wrap(atan2(-dx, -dz) - h) * 4.5, -1, 1) * most * mag; b.w = near(b.w, turn, of('swing') * dt);
+  const turn = mag <= 0.05 ? 0 : b.back ? clamp(side, -1, 1) * most * 0.5 : lerp(clamp(wrap(atan2(-dx, -dz) - h) * 4.5, -1, 1) * mag, clamp(side, -1, 1), feet) * most; b.w = near(b.w, turn, of('swing') * dt);
   // and the wheel rolls. It does not care for a push from the side
   const want = mag <= 0.05 ? 0 : b.back ? -of('back') * mag : top * mag * smooth(0.25, 0.9, c), lazy = of('coast') + FEEL.drag * abs(b.v);
   b.v = near(b.v, want, dt * (b.back ? of('stop') : want > b.v ? of('go') : lazy));

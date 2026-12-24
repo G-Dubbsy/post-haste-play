@@ -7,7 +7,7 @@
 //   5 Plumb    A / D shim it plumb, ACT when the ring lights up.
 // Where a post was left is on the post (pl 0..4, ph holes or nuts done), so anybody can pick it up again.
 // Real sizes (src/reference/inventory.json): 4" x 4" x 1/4" base plate, black powder coat, four 3/8" x 3" wedge anchors.
-import { clamp, lane, brake, mine } from './common.js';
+import { clamp, lane, brake, mine, EARLY } from './common.js';
 import { beatQ, fallQ, beatBands, fallBands, row, LETGO } from '../grade.js';
 import { standOn } from '../route.js';
 import { setLeanRight, refit } from '../model.js';
@@ -19,11 +19,11 @@ export function makePlate(ctx, side, rev = false) {
   const f = ctx.fence, L = lane(f, side, rev), todo = side.posts.map((i) => f.posts[i]).filter((p) => p.plate && p.state === 'pad' && mine(ctx, p));
   if (rev) todo.reverse();
   const P = { kind: 'plate', side, progress: todo.length ? 0 : 1, done: !todo.length, phase: 'walk', post: todo[0] || null, count: todo.length, t: 0, err: null, k: 0, depth: 0, lean: 0, leanV: 0, slide: 0 };
-  let n = 0, wait = 0, travel = 0, tries = 0, qs = [];
+  let n = 0, wait = 0, travel = 0, qs = [];
   P.enter = (st) => { standOn(f, L, st, LANE); return L.at(clamp(P.post ? L.ofPost(P.post) - BEFORE : L.along(st), -2.5, L.len + 1), L.st * LANE); };
   const q0 = (p) => p.plQ || (p.plQ = []);
   /** Carry on from where this post was left. */
-  const resume = (p) => { const pl = p.pl || 0; P.k = p.ph || 0; P.phase = ['mark', 'drill', 'stand', 'tight', 'plumb'][pl] || 'mark'; travel = 0; tries = 0; P.depth = 0; qs = q0(p); if (P.phase === 'plumb') { P.lean = p.lean0 ?? 2; P.leanV = 0; } };
+  const resume = (p) => { const pl = p.pl || 0; P.k = p.ph || 0; P.phase = ['mark', 'drill', 'stand', 'tight', 'plumb'][pl] || 'mark'; travel = 0; P.depth = 0; qs = q0(p); if (P.phase === 'plumb') { P.lean = p.lean0 ?? 2; P.leanV = 0; } };
   const pay = (q, base, p, y = 2.4, less = 1) => { qs.push(q * less); ctx.hit(q, base, { x: p.x, y, z: p.z }, false, less); };
   const next = () => { n++; P.progress = n / todo.length; P.post = todo[n] || null; P.phase = 'walk'; if (!P.post) { P.done = true; P.progress = 1; } };
 
@@ -50,14 +50,13 @@ export function makePlate(ctx, side, rev = false) {
     }
     if (P.phase === 'stand') {                                  // 3: down over the anchors
       player.pose = 'set'; player.carry = 'post';
-      if (act.pressed) { p.pl = 3; p.ph = 0; p.drop = 0; ctx.emit('postDrop', { x: p.x, y: 0, z: p.z, q: 1, terminal: p.terminal }); ctx.kick(0.35); P.phase = 'tight'; P.k = 0; travel = 0; tries = 0; wait = 0.3; }
+      if (act.pressed) { p.pl = 3; p.ph = 0; p.drop = 0; ctx.emit('postDrop', { x: p.x, y: 0, z: p.z, q: 1, terminal: p.terminal }); ctx.kick(0.35); P.phase = 'tight'; P.k = 0; travel = 0; wait = 0.3; }
       return;
     }
     if (P.phase === 'tight') {                                  // 4: four nuts, the driver comes round onto each
       player.pose = 'stoop'; player.carry = 'impact'; travel += dt * (1.3 + 0.5 * ctx.flow()); P.err = travel - NUT;
-      if (act.pressed && P.err > -0.5) { const tap = beatQ(P.err, 0.3), less = 1 - 0.15 * Math.min(2, tries), q = tap * less; pay(tap, PAY.nut, p, 1, less); ctx.emit('tie', { x: p.x, y: 0.2, z: p.z, q }); ctx.kick(0.08); P.k++; p.ph = P.k; travel = 0; tries = 0; wait = 0.15;
+      if ((act.pressed && travel > EARLY) || P.err > 0.55) { const q = beatQ(P.err, 0.3); pay(q, PAY.nut, p, 1); p.nq = [...(P.k ? p.nq || [] : []), q]; ctx.emit('tie', { x: p.x, y: 0.2, z: p.z, q }); ctx.kick(0.08); P.k++; p.ph = P.k; travel = 0; wait = 0.15;
         if (P.k >= 4) { const bad = 1 - qs.slice(-8).reduce((a, c) => a + c, 0) / Math.max(1, qs.slice(-8).length); p.pl = 4; p.ph = 0; P.k = 0; P.lean = p.lean0 = ((p.id % 2) ? 1 : -1) * (1.6 + 5 * bad); P.leanV = 0; P.phase = 'plumb'; wait = 0.2; } }
-      else if (act.pressed || P.err > 0.55) { tries++; travel = 0; ctx.miss(0.7); wait = 0.15; }
       return;
     }
     // 5: shims under the plate till it stands plumb

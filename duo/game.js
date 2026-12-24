@@ -20,6 +20,8 @@ const { hypot, sin, cos, round } = Math, same = (a, b) => !!a && a.length === b.
 const MINE = new Set('twang crooked postHit blow dirt hole rock root bite postDrop pour postSet railStep railJoin tie meshSnap meshStep pull hammer passDone horn bump door starter clang whoosh wrap wrapOff hoseClear gateSwing gateRedo nail saw knockNail handSaw splash screw ratchet bandSaw hackSaw zap hotOn wireHum'.split(' ')), HOSTS = new Set('backup fenceDone knock thud bonk smash screech rollStop rollLoose panel carAlarm hat trip airBrake binTip busDoor carDoor dogMark shake sniff woof bark holeTrap holePop barrowTip concreteWarn concreteSet carryTip carryGrab ghPop ghPlug sprinklerOn tapShut gloveSteal gloveBack gooseHonk gooseCharge gooseShoo ghOut soak slip gooseHiss gooseHit gooseNip gooseLand gooseWhack sorry spill screenDoor bikeBell moo cowOut cowHome cowStuck'.split(' ')), STREAM = new Set(['dirt', 'pour', 'pull', 'meshStep', 'bite']);
 const LOOKS = { host: { seed: 7, role: 'foreman' }, guest: { seed: 12, role: 'crew', colours: { vest: '#d8f020', hatC: '#2f7bd0', top: '#7a3b34' } } };
 
+/** How his work was graded, for the friend's page: what bad work cost and how much of it, what the grades came to, and his fines (play/paid.js). */
+const gradesOf = (B) => [Math.round(B.cost || 0), B.bads || 0, B.awfuls || 0, Math.round(B.work || 0), Math.round(Math.max(0, (B.drops || 0) - (B.graded || 0)))];
 export function makeDuo(role) {
   const up = parent.PHLINK, link = up.link, boss = role === 'host', out = OUT[role], inn = IN[role], me0 = boss ? 'h' : 'g', you0 = boss ? 'g' : 'h', clock = makeClock(), guides = new Map(), now = {}, queue = [], told = [];
   const pal = { on: false, c: '', w: 0, cp: -1, ph: '', h: 0, T: 0, hp: 0, mode: 'walk', x: 0, z: 0, get name() { return up.pal || (boss ? 'Your friend' : 'The host'); } };
@@ -82,7 +84,7 @@ export function makeDuo(role) {
   // ── Sending ──
   function pack(all = false) {
     const st = P.me.state, B = P.build, tr = {}, meta = {}, o = { meta, track(k, a) { if (all || !same(sent[k], a)) tr[k] = sent[k] = a; } }, w = B.working ? 1 : 0, long = !w && you?.pipe && st.carry;
-    meta.me = { m: st.mode, p: st.pose || 'idle', c: st.carry || '', t: st.prop || '', n: P.haul?.load?.arm?.n, w, l: long ? 1 : 0, d: round(B.money), b: round(B.best), h: B.hits || 0, q: round((B.sumQ || 0) * 100) / 100, u: stat.pulls, v: stat.holes, x: [round(B.cost || 0), B.bads || 0, B.awfuls || 0] }; o.track(`p${me0}`, [...standing(st), boss ? round((you?.y || 0) * 100) / 100 : 0, round((st.fly || 0) * 100) / 100, round((st.tip || 0) * 100) / 100, round((st.gas || 0) * 100) / 100, round((st.up || 0) * 100) / 100, round((st.back || 0) * 100) / 100]); if (long) o.track(`l${me0}`, sayPipe(you.pipe));
+    meta.me = { m: st.mode, p: st.pose || 'idle', c: st.carry || '', t: st.prop || '', n: P.haul?.load?.arm?.n, w, l: long ? 1 : 0, d: round(B.money), b: round(B.best), h: B.hits || 0, q: round((B.sumQ || 0) * 100) / 100, u: stat.pulls, v: stat.holes, x: gradesOf(B) }; o.track(`p${me0}`, [...standing(st), boss ? round((you?.y || 0) * 100) / 100 : 0, round((st.fly || 0) * 100) / 100, round((st.tip || 0) * 100) / 100, round((st.gas || 0) * 100) / 100, round((st.up || 0) * 100) / 100, round((st.back || 0) * 100) / 100]); if (long) o.track(`l${me0}`, sayPipe(you.pipe));
     for (const m of P.machines) if (boss ? D.body.machine !== m : P.me.on === m) o.track(`m${m.kind[0]}`, sayMachine(m));
     if (boss) { meta.own = Object.fromEntries(P.machines.map((m) => [m.kind, P.me.on === m ? 'h' : D.body.machine === m ? 'g' : ''])); meta.gr = grab; meta.lo = held || ''; meta.ck = Math.floor(secs); if (P.haul) Object.assign(meta, P.haul.pack()); if (P.folks) Object.assign(meta, P.folks.pack()); if (B.kit) Object.assign(meta, B.kit.pack()); if (P.wrap?.own) Object.assign(meta, P.wrap.pack()); if (D.career) Object.assign(meta, D.career.pack()); teller?.(o, all || tick % 2 === 0); } else { meta.g = D.ack; if (D.career) meta.fz = D.career.fined; }
     if (all) known = {}; const m = { t: 's', T: T() }, d = diff(known, meta), f = all ? D.sync.all() : D.sync.take(), k = JSON.stringify(B.wire); if (Object.keys(tr).length) m.m = tr; if (d) m.d = d; if (f) m.f = f; const ot = D.tsync && (all ? D.tsync.all() : D.tsync.take()); if (ot) m.o = ot; if (told.length) m.e = told.splice(0); if (k !== lastK || all) { lastK = k; m.k = B.wire; } send(m); tick++;
@@ -120,7 +122,7 @@ export function makeDuo(role) {
   D.pre = (dt) => {
     const t = clock.step(dt); if (turning) return; let i = 0; while (i < queue.length && (queue[i][0] <= t || t < 0)) apply(queue[i++][1]); if (i) queue.splice(0, i); if (!playing) return; asked = Math.max(0, asked - dt);
     if (pal.on) pal.mode = D.body.state.mode;
-    const A = P.ex && P.me.on === P.ex ? P.ex : P.auger, W = P.build, on = P.me.on === A, his = now.me?.m === A.kind && pal.on; if (!on || !his) W.seize = false; else if (!wasOn && idled) W.seize = true; wasOn = on; idled = !!W.idle;        // he sat on it and did nothing: you got on, and it's yours
+    const A = P.me.on?.digs ? P.me.on : P.auger, W = P.build, on = P.me.on === A, his = now.me?.m === A.kind && pal.on; if (!on || !his) W.seize = false; else if (!wasOn && idled) W.seize = true; wasOn = on; idled = !!W.idle;        // he sat on it and did nothing: you got on, and it's yours
     if (on && pal.ta && !W.seize) { P.me.eject(); P.hud.say(`${pal.name} took over the ${A.name || 'auger'}`, 3); }
     for (const m of P.machines) { const his = D.body.machine === m; m.taken = his && !(m === A && idled); if (boss) m.puppet = his ? (s) => { const a = track(`m${m.kind[0]}`).at(time(), s); if (a) hearMachine(m, s, a); } : null; else if (P.me.on === m) offAt[m.kind] = 0.5; }
     if (!boss) {
@@ -136,8 +138,8 @@ export function makeDuo(role) {
 
   // ── The fence ──
   D.work = (fence, me, auger, free, ex = null) => {
-    const digs = (m) => !!m && (m === auger || m === ex); let lastRig = auger;
-    const hand = { st: me.state, get onAuger() { return digs(me.on); }, rig: () => (digs(me.on) ? (lastRig = me.on) : digs(D.body?.machine) ? (lastRig = D.body.machine) : lastRig), get hopping() { return me.hopping; }, get full() { return !B.pass && !!me.state.carry; } };
+    const digs = (m) => !!m?.digs; let lastRig = auger; void ex;
+    const hand = { st: me.state, get onAuger() { return digs(me.on); }, rig: () => (digs(me.on) ? (lastRig = me.on) : digs(D.body?.machine) ? (lastRig = D.body.machine) : digs(lastRig) ? lastRig : auger), get hopping() { return me.hopping; }, get full() { return !B.pass && !!me.state.carry; } };
     const B = makeWork({ fence, hand, auger, pal, boss, shout: emit, free }); D.sync = makeFenceSync(fence, { boss }); D.tsync = makeTearSync(fence, { boss }); B.settle = () => { D.sync.settle(); D.tsync?.settle(); }; B.ctx.who = boss ? 0 : 1; return B;
   };
   /** Everybody else in the yard, as a list: { n, name, state, machine }. One today. Newer code goes through this and never asks for "the" friend. */
@@ -148,7 +150,7 @@ export function makeDuo(role) {
       get clock() { return secs; }, choices: () => build.choices(), get lacking() { return build.lacking || null; }, get waiting() { return false; }, get working() { return build.working && !build.done; }, get aim() { const m = build.tell((k, w) => w)?.mark, s = P.me.state; return m && hypot(m[0] - s.x, m[2] - s.z) > 4 ? Math.atan2(-(m[0] - s.x), -(m[2] - s.z)) : null; }, get far() { return false; }, get ready() { return null; }, get atStart() { return !!build.atStart; },
       tell: (K) => build.tell(K),
       step(dt, input) {
-        D.sync.step(dt); D.tsync?.step(dt); if (!build.pass && G.byHand) build.hands = !!G.byHand() && P.me.on !== P.auger && !(P.ex && P.me.on === P.ex); if (!build.done && (secs > 0 || build.pass || pal.w)) { secs += dt; if (!boss && now.ck !== undefined && Math.abs(secs - now.ck - 0.5) > 1.2) secs = now.ck + 0.5; } build.update(dt, input, { down: !!you && you.mode !== 'free' });
+        D.sync.step(dt); D.tsync?.step(dt); if (!build.pass && G.byHand) build.hands = !!G.byHand() && !P.me.on?.digs; if (!build.done && (secs > 0 || build.pass || pal.w)) { secs += dt; if (!boss && now.ck !== undefined && Math.abs(secs - now.ck - 0.5) > 1.2) secs = now.ck + 0.5; } build.update(dt, input, { down: !!you && you.mode !== 'free' });
         if ((tellT -= dt) > 0) return; tellT = 0.25; const all = build.tally();
         solid();
         if (!boss) return; if (all && !build.done) finish();
@@ -157,11 +159,12 @@ export function makeDuo(role) {
     }; Object.defineProperties(G, Object.getOwnPropertyDescriptors(duo)); P ||= {}; return G;
   };
   function score() {
-    const n = mh?.count || { by: {}, downs: {}, gnomesBy: {} }, f = P.fence, one = (who, id, o, name) => ({ name, money: o.d, lost: { cost: o.x?.[0] || 0, bad: o.x?.[1] || 0, awful: o.x?.[2] || 0 }, posts: f.posts.filter((p) => p.who === who).length, holes: o.v || 0, q: o.h ? o.q / o.h : 0, knocks: n.by?.[id] || 0, downs: n.downs?.[id] || 0, gnomes: n.gnomesBy?.[id] || 0, stuck: n.holesBy?.[id] || 0, rescues: n.rescuesBy?.[id] || 0, spills: n.spillsBy?.[id] || 0, tips: n.tipsBy?.[id] || 0, troubles: n.troublesBy?.[id] || 0, gooseHits: n.gooseHitsBy?.[id] || 0, sorry: P.life?.knocks?.tab.by[id]?.sorry || 0, pulls: o.u }), B = P.build;
-    const a = one(0, 'you', { d: B.money, h: B.hits || 0, q: B.sumQ || 0, u: stat.pulls, v: stat.holes, x: [B.cost || 0, B.bads || 0, B.awfuls || 0] }, up.name || 'Host'), b = one(1, 'pal', now.me || D.lastMe || { d: 0, h: 0, q: 0, u: 0, v: 0 }, up.pal || 'Friend'), tip = Math.round((P.folks?.settle(a.money + b.money) || 0) / 2); for (const p of [a, b]) { p.tip = tip; p.money += tip; } const w = awards(a, b); a.prize = w[0]; b.prize = w[1]; return { secs, q: B.quality, feet: P.yard.feet, par: P.yard.par, words: P.yard.project?.words, posts: f.posts.length, level, two: [a, b] };
+    const n = mh?.count || { by: {}, downs: {}, gnomesBy: {} }, f = P.fence, one = (who, id, o, name) => ({ name, money: o.d, best: o.b || 0, work: o.x?.[3] || 0, fined: o.x?.[4] || 0, lost: { cost: o.x?.[0] || 0, bad: o.x?.[1] || 0, awful: o.x?.[2] || 0 }, posts: f.posts.filter((p) => p.who === who).length, holes: o.v || 0, q: o.h ? o.q / o.h : 0, knocks: n.by?.[id] || 0, downs: n.downs?.[id] || 0, gnomes: n.gnomesBy?.[id] || 0, stuck: n.holesBy?.[id] || 0, rescues: n.rescuesBy?.[id] || 0, spills: n.spillsBy?.[id] || 0, tips: n.tipsBy?.[id] || 0, troubles: n.troublesBy?.[id] || 0, gooseHits: n.gooseHitsBy?.[id] || 0, sorry: P.life?.knocks?.tab.by[id]?.sorry || 0, pulls: o.u }), B = P.build;
+    const a = one(0, 'you', { d: B.money, h: B.hits || 0, q: B.sumQ || 0, u: stat.pulls, v: stat.holes, b: B.best, x: gradesOf(B) }, up.name || 'Host'), b = one(1, 'pal', now.me || D.lastMe || { d: 0, h: 0, q: 0, u: 0, v: 0 }, up.pal || 'Friend'), tip = Math.round((P.folks?.settle(a.money + b.money) || 0) / 2); for (const p of [a, b]) { p.tip = tip; p.money += tip; } const w = awards(a, b); a.prize = w[0]; b.prize = w[1]; return { secs, q: B.quality, feet: P.yard.feet, par: P.yard.par, words: P.yard.project?.words, posts: f.posts.length, level, two: [a, b] };
   }
   function finish() { P.build.finish(); P.yard.getOut?.(); ended = score(); const p = P.fence.posts[0]; emit('fenceDone', { x: p.x, y: 3, z: p.z, q: P.build.quality, money: P.build.money }); if (link.open) send({ t: 'end', T: T(), r: ended, f: D.sync.all() }); }
-  D.results = (medals) => { const R = ended; return resultsCard(R, medals.find((m) => R.secs / (R.par || R.feet * 2.6) <= m.secs && R.q >= m.q) || medals[2]); };
+  /** pay: Career's, { shares, rows } (play/careerplay.js). */
+  D.results = (medals, pay = null) => { const R = pay ? { ...ended, pay } : ended; return resultsCard(R, medals.find((m) => R.secs / (R.par || R.feet * 2.6) <= m.secs && R.q >= m.q) || medals[2]); };
 
   // ── Picture ──
   Object.defineProperty(D, 'others', { get() { const q = pal.on && pal.w && P.build.task(pal.c); return q ? { player: D.body.state, pass: { kind: q.kind === 'dig' && pal.mode === 'walk' ? 'handdig' : q.kind, run: q.run, side: q.side, phase: pal.ph, hand: pal.h, byHand: q.kind === 'drive' && pal.h > 0, post: pal.cp, T: pal.T, beat: true } } : null; } });
@@ -183,7 +186,7 @@ export function makeDuo(role) {
   /** The page is ready to play. */
   D.ready = () => { window.PHDUO = hook; if (up.linked) up.attach(); else if (boss) D.onMate?.(); };
   /** The friend comes back with what they had earned. */
-  D.restore = () => { if (!back) return; const B = P.build; Object.assign(B, { money: back.d, best: back.b, hits: back.h, sumQ: back.q, cost: back.x?.[0] || 0, bads: back.x?.[1] || 0, awfuls: back.x?.[2] || 0 }); stat.pulls = back.u || 0; stat.holes = back.v || 0; };
+  D.restore = () => { if (!back) return; const B = P.build; Object.assign(B, { money: back.d, best: back.b, hits: back.h, sumQ: back.q, cost: back.x?.[0] || 0, bads: back.x?.[1] || 0, awfuls: back.x?.[2] || 0, work: back.x?.[3] || 0, drops: back.x?.[4] || 0, graded: 0 }); stat.pulls = back.u || 0; stat.holes = back.v || 0; };
 
   // ── A hidden tab keeps working, it just stops drawing ──
   D.whileHidden = (fn) => { const w = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 50)'], { type: 'text/javascript' }))); let last = 0; w.onmessage = () => { const t = performance.now(); if (document.hidden && !frozen && last) fn(Math.min(0.4, (t - last) / 1000)); last = t; }; };

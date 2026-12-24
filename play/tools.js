@@ -36,7 +36,7 @@ import { PILE } from './onhand.js';
 
 const { sin, cos, hypot, round, abs, max, PI } = Math, clamp = (v, a, b) => (v < a ? a : v > b ? b : v), AHEAD = 5, FLAT = new Set(['winch', 'clamshell']), WIDE = { mixbarrow: 3.6, winch: 3.4, clamshell: 2.6, pounder: 2.4 };
 /** Where each one rides on the truck, in the truck's own feet: x, y, z, then how it is turned (x, y, z). Only a company's own are shown there. The wheelbarrow lies upside down on the pallet of concrete, or in the empty box (low). */
-const RIDE = { mixbarrow: [0, 5.4, 7.3, 0, 0, PI], bandsaw: [-1.3, 5.42, 4.05], nailer: [-0.6, 5.42, 4.05], saw: [0.15, 5.42, 4.05], pounder: [0.85, 5.42, 4.05, 0, PI / 2], winch: [-3.12, 5.02, 7.4, PI / 2] }, LOW = 3.05;
+const RIDE = { mixbarrow: [0, 5.4, 7.3, 0, 0, PI], bandsaw: [-1.3, 5.42, 4.05], nailer: [-0.6, 5.42, 4.05], saw: [0.15, 5.42, 4.05], pounder: [0.85, 5.42, 4.05, 0, PI / 2], winch: [-3.12, 5.02, 7.4, PI / 2] }, rideOf = (T, id) => T?.spec?.ride?.[id] || RIDE[id];      // a truck with a closed box has its own places (actors/trucks.js)
 
 export function makeTools({ scene, me, yard, haul, truck, place, duo = null, mix = null, loaded = null, levels = null, byHand = () => false, say = () => {}, down: felled = () => null }) {
   const st = me.state, { fence, build } = yard, kinds = kindsOf(fence), T = new Map(), root = new THREE.Group(), host = !duo?.guest, mine = host ? 'h' : 'g', told = new Set(), foot = { x: st.x, z: st.z, h: st.heading }; root.name = 'big tools'; scene.add(root);
@@ -51,7 +51,7 @@ export function makeTools({ scene, me, yard, haul, truck, place, duo = null, mix
     if (home) return home; const i = (build.pass || build.what?.at?.q || build.plan)?.side?.i ?? 0, sp = lay.spots[lay.spotOf[i]] || lay.spots.find((q) => q.used && Object.values(q.have || {}).some((n) => n > 0)) || lay.spots[0];
     return (home = layRow({ sp, box: BOX, ids: IDS, wide: WIDE, open }));
   }
-  const here = () => { const s = lay.spots[0]; if (haul.load?.shop) return false; return !s || hypot(truck.state.x - s.x, truck.state.z - s.z) < 320; };
+  const here = () => { const s = lay.spots[0]; if (haul.load?.shop || haul.load?.tidy) return false; return !s || hypot(truck.state.x - s.x, truck.state.z - s.z) < 320; };
   /** Off the truck and beside the box, all of them at once. */
   function unload() { const L = row(); let n = 0; for (const t of T.values()) if (t.s === 'a') { const q = L[t.id], p = EP.point && EP.fit ? EP.fit({ tool: t.id }, q.x, q.z, q.h, true) : [q.x, q.z, q.h]; /* pointing: one moves over when it would lie on something */ Object.assign(t, { x: p[0], z: p[1], h: p[2], s: 'd' }); n++; } if (n) { dirty = true; const p = Object.values(L)[0]; emit('stack', { x: p.x, y: 1, z: p.z, kind: 'tools', n }); if (!out) say('The big tools are off the truck, beside the orange box'); out = true; } }
   const down = (t, x, z, h) => { Object.assign(t, { s: 'd', x: r1(x), z: r1(z), h: round(h * 100) / 100 }); dirty = true; };
@@ -90,13 +90,14 @@ export function makeTools({ scene, me, yard, haul, truck, place, duo = null, mix
   const theirs = (id) => { const s = T.get(id)?.s; return !!duo && (s === 'h' || s === 'g') && s !== mine; };
 
   // ── Pictures of the ones lying there ──
+  let wasOn = '';
   const again = () => { for (const t of T.values()) bare(t); dirty = true; }, glint = makeGlint(scene), off = whenKit(again), off2 = onRust(again), box = new THREE.Box3();
   function draw() {
     for (const t of T.values()) {
-      const up = t.s === 'a' && !!LV && !!RIDE[t.id] && !!truck?.body, v = t.s === 'd' || up || (t.s === 'c' && t.id === 'mixbarrow');      // 'c': the helper has it (play/bring.js). In their hands (actors/person.js), only the wheelbarrow is pushed
+      const up = t.s === 'a' && !!LV && !!RIDE[t.id] && !!truck?.body && truck.id, v = t.s === 'd' || up || (t.s === 'c' && t.id === 'mixbarrow');      // 'c': the helper has it (play/bring.js). In their hands (actors/person.js), only the wheelbarrow is pushed
       if (t.o && t.up !== up) bare(t); if (!v) { if (t.o) t.o.visible = false; continue; }
       if (!t.o) {
-        const g = t.o = new THREE.Group(), i = new THREE.Group(), R = up && RIDE[t.id]; t.up = up; g.add(i); if (t.id === 'mixbarrow') { const c = makeCart(i); if (c) { c.g.visible = true; t.mix = c.mix; t.mixY = c.mix.scale.y; if (up) { c.mix.removeFromParent(); c.shovel.removeFromParent(); } } else i.add(makeProp('bucket')); } else { i.add(makeProp(t.id)); if (!up && FLAT.has(t.id)) i.rotation.x = PI / 2; }
+        const g = t.o = new THREE.Group(), i = new THREE.Group(), R = up && rideOf(truck, t.id); t.up = up; g.add(i); if (t.id === 'mixbarrow') { const c = makeCart(i); if (c) { c.g.visible = true; t.mix = c.mix; t.mixY = c.mix.scale.y; if (up) { c.mix.removeFromParent(); c.shovel.removeFromParent(); } } else i.add(makeProp('bucket')); } else { i.add(makeProp(t.id)); if (!up && FLAT.has(t.id)) i.rotation.x = PI / 2; }
         if (up) i.rotation.set(R[3] || 0, R[4] || 0, R[5] || 0); g.updateMatrixWorld(true); box.setFromObject(i); if ((up || t.id !== 'mixbarrow') && Number.isFinite(box.min.y)) { i.position.y = -box.min.y; if (up) { i.position.x = -(box.min.x + box.max.x) / 2; i.position.z = -(box.min.z + box.max.z) / 2; } } (up ? truck.body : root).add(g);
         if (up) g.position.set(R[0], R[1], R[2]);
       }
@@ -201,7 +202,7 @@ export function makeTools({ scene, me, yard, haul, truck, place, duo = null, mix
       if (out && [...T.values()].every((q) => q.s === 'a' || BIG[q.id].always)) { out = false; home = null; }      // back on the truck at the shop: the next row is somewhere else
       for (const [id, t] of T) if (!got.has(id)) { bare(t); T.delete(id); } const t = T.get(st.tool); if (st.tool && !(t?.lag > clock) && t?.s !== 'g') st.tool = st.prop = null; if (!st.tool) for (const q of T.values()) if (q.s === 'g' && !(q.lag > clock) && free()) st.tool = q.id;      // the host says so: it is his list
     },
-    draw(dt = 0) { for (const t of T.values()) if (t.from) { t.from.k += dt / 0.4; if (t.from.k >= 1 || t.s !== 'd') t.from = null; dirty = true; } if (dirty) { dirty = false; draw(); } const b = T.get('mixbarrow'); if ((bagT -= dt) <= 0) { bagT = 0.2; bagN = bags(); } BARROW.fill = clamp(BARROW.fill + (bagN > 0 ? 1 : -1) * dt / 0.6, 0, 1); if (b?.o && b.s === 'c') { const o = b.o, k = 1 - Math.exp(-dt * 12), x = o.position.x + (b.x - o.position.x) * k, z = o.position.z + (b.z - o.position.z) * k, a = b.h - o.rotation.y; o.position.set(x, gy(x, z), z); o.rotation.y += Math.atan2(sin(a), cos(a)) * k; } if (b?.mix && (b.s === 'd' || b.s === 'c')) { b.mix.visible = BARROW.fill > 0.05; b.mix.scale.y = b.mixY * max(0.05, BARROW.fill); } if (b?.up && b.o) b.o.position.y = haul.pallet ? RIDE.mixbarrow[1] : LOW; glint.step(dt, !!LV && STEPPED.some((id) => LV[id] === TOP)); },
+    draw(dt = 0) { if (truck && truck.id !== wasOn) { wasOn = truck.id; dirty = true; } for (const t of T.values()) if (t.from) { t.from.k += dt / 0.4; if (t.from.k >= 1 || t.s !== 'd') t.from = null; dirty = true; } if (dirty) { dirty = false; draw(); } const b = T.get('mixbarrow'); if ((bagT -= dt) <= 0) { bagT = 0.2; bagN = bags(); } BARROW.fill = clamp(BARROW.fill + (bagN > 0 ? 1 : -1) * dt / 0.6, 0, 1); if (b?.o && b.s === 'c') { const o = b.o, k = 1 - Math.exp(-dt * 12), x = o.position.x + (b.x - o.position.x) * k, z = o.position.z + (b.z - o.position.z) * k, a = b.h - o.rotation.y; o.position.set(x, gy(x, z), z); o.rotation.y += Math.atan2(sin(a), cos(a)) * k; } if (b?.mix && (b.s === 'd' || b.s === 'c')) { b.mix.visible = BARROW.fill > 0.05; b.mix.scale.y = b.mixY * max(0.05, BARROW.fill); } if (b?.up && b.o) b.o.position.y = haul.pallet ? rideOf(truck, 'mixbarrow')[1] : truck.spec.bed + 0.02; glint.step(dt, !!LV && STEPPED.some((id) => LV[id] === TOP)); },
     dispose() { off?.(); off2(); glint.dispose(); for (const t of T.values()) bare(t); root.removeFromParent(); st.tool = st.prop = null; st.driver = false; if (build.kit === kit) build.kit = null; },
   };
   refresh(); build.kit = kit; void abs; return kit;

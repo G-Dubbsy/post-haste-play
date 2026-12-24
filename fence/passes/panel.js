@@ -7,7 +7,7 @@
 // Real sizes (src/designer/catalog.js, src/reference/inventory.json): Ameristar Montage, black, 8 ft wide panels,
 // 49 lb for a 5 ft one, fastened with Montage line brackets (bag of 2).
 // Done is on the bay: pan 0 none, 1 set on the brackets, 2 level, 3 fastened. ptilt, pbr (brackets done), pq.
-import { clamp, lane, brake, mine } from './common.js';
+import { clamp, lane, brake, mine, EARLY } from './common.js';
 import { beatQ, fallQ, beatBands, fallBands, row, LETGO } from '../grade.js';
 import { standOn } from '../route.js';
 
@@ -19,12 +19,12 @@ export function makePanel(ctx, run, rev = false) {
   const bays = run.bays.map((id, j) => ({ b: f.bays[id], j })); if (rev) bays.reverse();
   const todo = bays.filter((o) => o.b.pan < 3 && mine(ctx, o.b));
   const P = { kind: 'panel', run, side, progress: 1 - todo.length / bays.length, done: !todo.length, phase: 'walk', bay: todo[0] || null, count: todo.length, t: 0, err: null, lift: 0, tilt: 0, k: 0, help: 0 };
-  let n = 0, wait = 0, travel = 0, tries = 0, vel = 0;
+  let n = 0, wait = 0, travel = 0, vel = 0;
   /** Along the lane: where this bay's middle is, and its two posts. */
   const mid = (o) => { const s0 = run.at[o.j], s1 = run.at[o.j + 1], m = (s0 + s1) / 2; return rev ? run.len - m : m; };
   const ends = (o) => { const a = f.posts[run.posts[o.j]], c = f.posts[run.posts[o.j + 1]]; return rev ? [c, a] : [a, c]; };
   P.enter = (st) => { standOn(f, L, st, LANE); return L.at(clamp(P.bay ? mid(P.bay) : L.along(st), 0.8, L.len - 0.8), L.st * LANE); };
-  const resume = (o) => { const b = o.b; P.phase = ['lift', 'level', 'fasten'][b.pan] || 'lift'; P.k = b.pbr || 0; P.lift = 0; travel = 0; tries = 0; vel = 0; if (b.pan >= 1) P.tilt = b.ptilt || 0; };
+  const resume = (o) => { const b = o.b; P.phase = ['lift', 'level', 'fasten'][b.pan] || 'lift'; P.k = b.pbr || 0; P.lift = 0; travel = 0; vel = 0; if (b.pan >= 1) P.tilt = b.ptilt || 0; };
   const next = () => { n++; P.bay = todo[n] || null; P.progress = 1 - (todo.length - n) / bays.length; P.phase = 'walk'; if (!P.bay) { if (bays.every((o) => o.b.pan >= 3)) run.panel.fin = true; P.done = true; P.progress = 1; } };
   const at = (o, end, up) => { const [a, c] = ends(o), p = end ? c : a, sg = end ? -1 : 1; return { x: p.x + L.ux * sg * 0.25, z: p.z + L.uz * sg * 0.25, y: 0.25 + up * (H - 0.6) }; };
 
@@ -50,15 +50,15 @@ export function makePanel(ctx, run, rev = false) {
     }
     if (P.phase === 'level') {                                  // 2: the far end up or down
       const my = input.my || 0; player.pose = 'set'; vel += (-my * 8 - vel) * Math.min(1, dt * 7); P.tilt = clamp(P.tilt + vel * dt + (my ? 0 : 0.2 * dt), -14, 14); b.ptilt = P.tilt; P.err = -Math.abs(P.tilt) * 0.15;
-      if (act.pressed) { const q = fallQ(P.tilt, 0.6, 5); b.pan = 2; b.pq += q * 0.35; ctx.hit(q, PAY[1], { x: (a.x + c.x) / 2, y: H + 1, z: (a.z + c.z) / 2 }); ctx.emit('railStep', { x: c.x, y: H * 0.8, z: c.z, q }); ctx.kick(0.12); P.phase = 'fasten'; P.k = 0; travel = 0; tries = 0; wait = 0.3; }
+      if (act.pressed) { const q = fallQ(P.tilt, 0.6, 5); b.pan = 2; b.pq += q * 0.35; ctx.hit(q, PAY[1], { x: (a.x + c.x) / 2, y: H + 1, z: (a.z + c.z) / 2 }); ctx.emit('railStep', { x: c.x, y: H * 0.8, z: c.z, q }); ctx.kick(0.12); P.phase = 'fasten'; P.k = 0; travel = 0; wait = 0.3; }
       return;
     }
     // 3: four brackets, the impact driver comes onto each
     player.pose = 'tie'; player.carry = 'impact'; travel += dt * (1.2 + 0.5 * ctx.flow()); P.err = travel - GUN;
-    if (act.pressed && P.err > -0.5) {
-      const tap = beatQ(P.err, 0.3), less = 1 - 0.15 * Math.min(2, tries), q = tap * less, [e, u] = BRACKETS[P.k], w = at(o, e, u); b.pq += q * 0.35 / 4; ctx.hit(tap, PAY[2], { x: w.x, y: w.y + 0.8, z: w.z }, false, less); ctx.emit('screw', { ...w, q }); ctx.kick(0.06); P.k++; b.pbr = P.k; travel = 0; tries = 0; wait = 0.12;
+    if ((act.pressed && travel > EARLY) || P.err > 0.55) {      // off the ring, or gone past: it goes in badly, and on to the next
+      const q = beatQ(P.err, 0.3), [e, u] = BRACKETS[P.k], w = at(o, e, u); b.pq += q * 0.35 / 4; b.wf = rev ? 1 : 0; b.pn = [...(P.k ? b.pn || [] : []), q]; ctx.hit(q, PAY[2], { x: w.x, y: w.y + 0.8, z: w.z }); ctx.emit('screw', { ...w, q }); ctx.kick(0.06); P.k++; b.pbr = P.k; travel = 0; wait = 0.12;
       if (P.k >= 4) { b.pan = 3; b.q = clamp(b.pq * (1 - 0.25 * Math.min(1, Math.abs(b.ptilt) / 6))); b.rail = b.mesh = 1; ctx.emit('railJoin', { x: (a.x + c.x) / 2, y: H, z: (a.z + c.z) / 2, q: b.q }); next(); }
-    } else if (act.pressed || P.err > 0.55) { tries++; travel = 0; ctx.miss(0.7); wait = 0.15; }
+    }
   };
   const step = (k, t) => `${t} (step ${k} of 3)`;
   P.guide = () => {

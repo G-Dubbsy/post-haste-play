@@ -159,7 +159,7 @@ export function makeExcavator({ x = 0, z = 0, heading = 0, world = null, surface
     /** Drive itself to a spot and face h. */
     send(nx, nz, h) { dest = { x: nx, z: nz, h }; destT = 0; }, get sent() { return !!dest; },
     fine: 1, nudge: 0, surfaceAt: surface, lift: null, over: null, ride: null, jolt(k) { tiltV += k; rockV += k * (Math.random() - 0.5) * 2; st.speed *= 0.8; },
-    kind: 'ex', name: 'mini excavator', boom: true, obj: G.obj, body: G.body, state: st, bit, aim: null, solid, seat: G.seat, update, follow: led, draw, at: spot, pose: 'drive', tool: G.tool, reach: 5.2, gauge: EX.gauge, get shake() { return bob; },
+    kind: 'ex', digs: true, name: 'mini excavator', boom: true, obj: G.obj, body: G.body, state: st, bit, aim: null, solid, seat: G.seat, update, follow: led, draw, at: spot, pose: 'drive', tool: G.tool, reach: 5.2, gauge: EX.gauge, get shake() { return bob; },
     /** Which way the house faces, and so which way is "ahead" for whoever is in it. */
     face: () => st.heading + st.swing,
     /** The auger on the end of the stick, for whoever it swings into. */

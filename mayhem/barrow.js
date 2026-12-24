@@ -116,7 +116,7 @@ export function makeBarrows(M) {
     const s = p.st, R = 4.8, off = (x, z) => (x - side.ax) * -side.uz + (z - side.az) * side.ux, mine = side ? sign(off(s.x, s.z)) || 1 : 0; let best = null, bd = 1e9;
     for (let i = 0; i < 24; i++) {
       const a = i / 24 * 2 * PI, x = s.x + sin(a) * R, z = s.z + cos(a) * R; if (side && off(x, z) * mine < 3.4) continue;
-      if (clear.some((q) => hypot(q.x - x, q.z - z) < 3.4) || (M.world && !M.world.free(x, z, 1.7))) continue;
+      if (clear.some((q) => hypot(q.x - x, q.z - z) < 3.4) || (M.world && (!M.world.free(x, z, 1.7) || M.world.cross?.(s.x, s.z, x, z)))) continue;
       const d = hypot(x - t.cur[0], z - t.cur[2]); if (d < bd) { bd = d; best = [x, z]; }
     }
     return best;

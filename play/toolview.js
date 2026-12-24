@@ -39,7 +39,7 @@ export function makeCart(parent) {
   c.mix = mesh(mg); c.mix.position.set(tray[0], tray[1] - AXLE[0] - 0.12, tray[2] - AXLE[1]); c.shovel = sg ? mesh(sg, fin) : new THREE.Group(); c.shovel.position.set(0.25, tray[1] - AXLE[0] + 0.3, tray[2] - AXLE[1] - 2.3); c.shovel.rotation.set(PI / 2 - 0.02, 0, 0.22, 'YXZ');
   tip.add(body, c.wheel, c.mix, c.shovel); return c;
 }
-export function makeToolView({ scene, me, duo = null, crew = () => [], place = null }) {
+export function makeToolView({ scene, me, duo = null, crew = () => [], place = null, world = null }) {
   const root = new THREE.Group(); root.name = 'tools'; scene.add(root); const off = [], hands = new Map(), v1 = new V3(), v2 = new V3(), tgt = new V3(), dir = new V3(), sh = new V3(), cross = new V3();
   const rec = (key, person) => { let h = hands.get(key); if (!h || h.person !== person) hands.set(key, h = { person, r: new V3(), l: new V3(), bar: new V3(0, 1, 0), fwd: new V3(0, 0, -1), lbar: new V3(1, 0, 0), run: 0, held: false, cart: null, level: null, T: -1 }); return h; };
   const fold = (d) => { let best = null, bd = 6; for (const h of hands.values()) { const u = h.person.prop?.userData; if (!u?.tick || !h.person.prop.visible) continue; const p = h.person.obj.position, q = hypot(p.x - d.x, p.z - d.z); if (q < bd) { bd = q; best = h; } } return best; };
@@ -105,6 +105,11 @@ export function makeToolView({ scene, me, duo = null, crew = () => [], place = n
     if (push && !c.push) { const a = st.bar?.from || (c.near ? { x: c.x, z: c.z, h: c.h } : null), o = h.person.obj.position; c.from = a && hypot(a.x - o.x, a.z - o.z) < 10 ? a : null; c.k = c.from ? 0 : 1; if (st.bar) st.bar.from = null; } c.push = push;      // from where it stood into his hands, not in one jump
     if (push || !c.near) {
       const o = h.person.obj.position; let hd = h.person.obj.rotation.y, x = o.x - sin(hd) * AHEAD, z = o.z - cos(hd) * AHEAD; if (c.k < 1) { c.k = min(1, c.k + dt / 0.32); const k = c.k * c.k * (3 - 2 * c.k), a = c.from; x = a.x + (x - a.x) * k; z = a.z + (z - a.z) * k; hd = a.h + wrap(hd - a.h) * k; }
+      // nobody holds it to the ground here (work walks him up to the hole), so it is this that keeps it on his side of a fence: it swings round him along the fence, and where that is no good it stays where it was
+      if (!st.bar?.on && world?.cross && c.k >= 1) {
+        const bad = (a, far = 1.2) => { const fx = -sin(a), fz = -cos(a), l = AHEAD + far; return [-1, 0, 1].some((s) => world.cross(o.x, o.z, o.x + fx * l - fz * s, o.z + fz * l + fx * s)); }, w = c.off < 0 ? -1 : 1, to = bad(hd, 2.2) ? [0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2, -2, 2.6, -2.6].map((a) => a * w).find((a) => !bad(hd + a, 2.2)) ?? 0 : 0;
+        c.off = (c.off || 0) + clamp(to - (c.off || 0), -9 * dt, 9 * dt); if (c.off) { hd = wrap(hd + c.off); x = o.x - sin(hd) * AHEAD; z = o.z - cos(hd) * AHEAD; } if (c.near && bad(hd)) { x = c.x; z = c.z; hd = c.h; }
+      } else c.off = 0;
       const m = (x - c.x) * -sin(hd) + (z - c.z) * -cos(hd), y = place?.y?.(x, z) ?? o.y; if (abs(m) < 6) c.roll -= m / 0.63; const b = st.bar?.on ? st.bar : null, L = c.lean ||= { tilt: 0, tiltV: 0, t: 0 }; L.t += dt; if (b) L.tilt = b.tilt; else if (push && c.k >= 1 && abs(m) < 2) { lean(L, { sp: max(0, m / dt), turn: clamp(wrap(hd - c.h) / dt, -2, 2), wet: 0.6, level: 0.6, time: L.t }, min(dt, 0.04)); L.tilt = clamp(L.tilt, -0.42, 0.42); } else L.tilt *= Math.exp(-dt * 8);
       Object.assign(c, { x, z, h: hd, y, up: atan2(o.y - y, 3.8) });
     } else { if (c.lean) c.lean.tilt *= Math.exp(-dt * 8); c.up = 0; if (st === me.state) barOf(st).at = { x: c.x, z: c.z, h: c.h, soft: 1 }; }      // standing by the hole: that is where he takes the handles again

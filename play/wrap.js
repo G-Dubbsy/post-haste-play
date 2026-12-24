@@ -87,10 +87,10 @@ export function makeWrap({ scene, fence, mh, world = null, tap, load = () => nul
     after() { own?.after(); }, draw() { own?.draw(); }, pack: () => own?.pack() || {}, apply(v, who) { own?.apply(v, who); },
     step(input) {
       if (own) {
-        own.step(); const b = me.on?.kind === 'auger' || me.on?.kind === 'ex' ? me.on.bit : null; if (b && !fence.snag) for (const q of hoses) if (q.live && !q.warned && off(q.pts, b.x, b.z) < 6 && fence.posts.some((p) => hypot(p.mx - b.x, p.mz - b.z) < 9 && over(q, p))) { q.warned = true; emit('digNote', { text: 'A garden hose lies across that mark. Hop off and drag it clear, or it winds round the bit', who: 'you' }); } return;
+        own.step(); const b = me.on?.digs ? me.on.bit : null; if (b && !fence.snag) for (const q of hoses) if (q.live && !q.warned && off(q.pts, b.x, b.z) < 6 && fence.posts.some((p) => hypot(p.mx - b.x, p.mz - b.z) < 9 && over(q, p))) { q.warned = true; emit('digNote', { text: 'A garden hose lies across that mark. Hop off and drag it clear, or it winds round the bit', who: 'you' }); } return;
       }
       const h = reach(); if (h && input.use?.pressed && myE('hose')) { input.use.pressed = false; const p = fence.posts[h.post], l = hypot(p.mx - tap[0], p.mz - tap[1]) || 1; emit('hoseClear', { i: h.i, sx: (p.mx - tap[0]) / l * 3, sz: (p.mz - tap[1]) / l * 3 }); emit('digNote', { text: 'Hose coiled up by the tap. Nothing to wind round the bit now', who: 'you' }); }
-      const b = me.on?.kind === 'auger' || me.on?.kind === 'ex' ? me.on.bit : null; if (b && !fence.snag) for (const q of hoses) if (inWay(q) && !q.warned && off(q.pts, b.x, b.z) < 6 && hypot(fence.posts[q.post].mx - b.x, fence.posts[q.post].mz - b.z) < 9) { q.warned = true; emit('digNote', { text: 'A garden hose lies across that mark. Hop off and drag it clear with E, or it winds round the bit', who: 'you' }); }
+      const b = me.on?.digs ? me.on.bit : null; if (b && !fence.snag) for (const q of hoses) if (inWay(q) && !q.warned && off(q.pts, b.x, b.z) < 6 && hypot(fence.posts[q.post].mx - b.x, fence.posts[q.post].mz - b.z) < 9) { q.warned = true; emit('digNote', { text: 'A garden hose lies across that mark. Hop off and drag it clear with E, or it winds round the bit', who: 'you' }); }
     },
     dispose() { for (const f of offs) f?.(); if (own) own.dispose(); else for (const h of hoses) if (h.live && h.pts) mh.unhose(h.pts); for (const k in wound) toss(wound[k]); delete fence.wraps; hoseLook.dispose(); wire.dispose(); core.dispose(); },
   };

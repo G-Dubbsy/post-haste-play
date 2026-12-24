@@ -9,13 +9,14 @@
 //   tgate   one end at a time. Hinges: tap to hang it, then two clamps. Wheel: lift the free end, let go at the ring, then tap the chain
 // ctx.used(k, side): one of them came out of your arms. P.mode is for the pretend players (fence/tempbots.js): pick (tap), slide (tap
 // on 0), hold (let go at 1), beat (tap on 0).
-import { clamp } from './common.js';
-import { beatQ, fallQ, beatBands, fallBands, LETGO } from '../grade.js';
+import { clamp, EARLY, makeCrank } from './common.js';
+import { PULL, pullQ, pullWord } from './mesh.js';
+import { beatQ, fallQ, beatBands, fallBands, LETGO, note, row, tighten, zone, PERFECT } from '../grade.js';
 import { makeRng } from '../../shared/rng.js';
 import { TEMP, settle } from '../temp.js';
 
 const { hypot, min, max, abs, sin } = Math;
-const PAY = { base: 10, lift: 14, sit: 14, turn: 6, bag: 10, brace: 14, hinge: 12, wheel: 18, chain: 18 }, WRENCH = 0.75, AGAIN = 0.35;
+const PAY = { base: 10, lift: 14, sit: 14, turn: 6, bag: 10, brace: 14, hinge: 12, wheel: 18, chain: 18 }, WRENCH = 0.75, AGAIN = 0.35, CRANK = 0.9, STRIP = 1.24, FINE = { spot: 1, jump: 0 };      // CRANK: how fast a clamp comes up, tapped steadily. STRIP: past this it is stripped
 
 /** What every one of them shares. */
 function core(ctx, S, more) {
@@ -80,20 +81,20 @@ export function makeTPanel(ctx, S) {
 
 // ── 3. A clamp ──
 export function makeClamp(ctx, S) {
-  const f = ctx.fence, p = S.post, P = core(ctx, S, { post: p, k: 0, mode: 'pick' }), at = { x: p.x, y: TEMP.clampY, z: p.z }; let wait = 0, travel = 0, tries = 0, qs = []; P.look = at; P.done = p.cl === 1;
-  P.quit = () => { if (p.cl !== 1) p.clT = 0; };
+  const f = ctx.fence, p = S.post, C = makeCrank(), P = core(ctx, S, { post: p, k: 0, T: 0, mode: 'pick' }), at = { x: p.x, y: TEMP.clampY, z: p.z }; let turn = 0; P.look = at; P.done = p.cl === 1 && !S.again; const was = p.clq ?? 1;      // again: a loose one, tightened once more. It is only ever better for it
+  const over = { x: p.x, y: TEMP.clampY + 0.8, z: p.z }; P.quit = () => { if (p.cl !== 1) p.clT = 0; };
   P.update = (dt, { input, player: st }) => {
-    if (P.done) return; P.t += dt; P.err = null; P.help = ctx.help?.() || 0; const act = input.act || {}; if (p.cl === 1) { P.done = true; return; }
-    if (P.phase === 'at') { P.mode = 'pick'; if (!act.pressed) return; P.begin(st, 'turn'); P.k = 0; qs = []; travel = 0; tries = 0; wait = 0.12; }
-    P.stand(st, p.x, p.z); st.pose = 'tie'; st.carry = 'ratchet'; P.mode = 'beat'; if (wait > 0) { wait -= dt; return; } if (!P.k && P.off(input)) { P.back(st); return; }
-    // three turns of the ratchet, head high: tap as it comes round onto the ring
-    travel += dt * (1.25 + 0.5 * ctx.flow()); P.err = travel - WRENCH;
-    if (act.pressed && P.err > -0.5) {
-      const tap = beatQ(P.err, 0.3 + 0.12 * P.help), less = 1 - 0.15 * min(2, tries), q = tap * less; qs.push(q); P.k++; p.clT = P.k; ctx.hit(tap, PAY.turn, { x: p.x, y: TEMP.clampY + 0.8, z: p.z }, false, less); ctx.emit('ratchet', { ...at, q }); ctx.kick(0.06); travel = 0; tries = 0; wait = 0.1;
-      if (P.k >= 3) { p.cl = 1; p.clq = qs.reduce((a, v) => a + v, 0) / qs.length; settle(f); ctx.used?.('mesh', S.side); ctx.emit('railJoin', { ...at, q: p.clq }); if (p.clq < TEMP.LOOSE) ctx.emit('digNote', { text: 'That clamp is loose. It will rattle in the wind', who: 'you' }); P.done = true; P.progress = 1; }
-    } else if (act.pressed || P.err > 0.55) { tries++; travel = 0; ctx.miss(0.7); wait = 0.15; }
+    if (P.done) return; P.t += dt; P.help = ctx.help?.() || 0; const act = input.act || {}, B = bands(); if (p.cl === 1 && !S.again) { P.done = true; return; }
+    if (P.phase === 'at') { P.mode = 'pick'; if (!act.pressed) return; P.begin(st, 'turn'); P.k = 0; P.T = 0; C.reset(); return; }
+    P.stand(st, p.x, p.z); st.pose = 'tie'; st.carry = 'ratchet'; P.mode = 'crank'; if (!P.k && P.off(input)) { P.back(st); return; }
+    // the ratchet, head high: every tap is a pull on the handle, and between pulls it slips back a bit. Stop in the middle of the bar and it is on
+    P.T = clamp(P.T + C.step(dt, act.pressed, CRANK * (P.T < 0.7 ? 1 : 0.55), FINE, B, P.T), 0, STRIP); P.k = Math.min(3, Math.ceil(P.T * 3)); if (p.cl !== 1) p.clT = P.k;
+    if (act.pressed) { turn = P.T; ctx.emit('ratchet', { ...at, q: clamp(turn) }); ctx.kick(0.05); } if (P.T < STRIP && !(C.still && P.T >= 0.7)) return;
+    const q = pullQ(P.T, B), tight = P.T > 1; p.cl = 1; p.clT = 3; p.clq = q; if (S.again) { ctx.mend(was, q, PAY.turn * 3, over); p.clq = max(was, q); } else { note(pullWord(P.T, B)); ctx.hit(q, PAY.turn * 3, over); } settle(f); if (!S.again) ctx.used?.('mesh', S.side); ctx.emit('railJoin', { ...at, q: p.clq });
+    if (p.clq < TEMP.LOOSE) ctx.emit('digNote', { text: tight ? 'You stripped that clamp. It will rattle in the wind' : 'That clamp is loose. It will rattle in the wind', who: 'you' }); P.done = true; P.progress = 1;
   };
-  P.guide = () => (P.phase === 'at' ? { ...at, key: ['Space', 'put a clamp on this joint'] } : { ...at, ring: true, err: P.err, bands: beatBands(0.3 + 0.12 * P.help), key: ['Space', `tap as the ratchet comes round (turn ${P.k + 1} of 3)`] });
+  const bands = () => tighten(PULL, 1.3 + 0.4 * (P.help || 0));
+  P.guide = () => { if (P.phase === 'at') return { ...at, key: ['Space', S.again ? 'tighten this clamp again' : 'put a clamp on this joint'] }; const B = bands(), k = zone(P.T - 1, B); return { ...at, on: true, live: [row('Clamp', P.T - 1, B, { fill: true })], ...(P.T > 1 && k < PERFECT ? { label: 'Stop! Too tight!' } : k === PERFECT ? { label: 'Stop there!' } : { key: ['Space', 'keep tapping to tighten it'] }) }; };
   return P;
 }
 
@@ -124,15 +125,14 @@ export function makeBag(ctx, S) {
 export function makeTGate(ctx, S) {
   const f = ctx.fence, { run, side, step } = S, L = run.leaf, H = f.spec.height, hinge = f.posts[run.posts[0]], latch = f.posts[run.posts.at(-1)], again = (L.redo || 0) > 0, atHinge = step === 'hang' || step === 'hinge';
   const P = core(ctx, S, { k: L.pins && step === 'hinge' ? min(1, L.pins) : 0, redo: again, mode: atHinge ? 'pick' : 'hold', ...(step === 'chain' ? { phase: 'chain', swing: true } : {}) }), pay = (q, base, at, less = 1) => ctx.hit(q, base * (again ? 0.4 : 1), at, false, less), of = (k, t) => `${t} (step ${k} of 3)`;
-  let wait = 0, travel = 0, tries = 0; const qs = []; P.look = { x: (hinge.x + latch.x) / 2, y: H * 0.5, z: (hinge.z + latch.z) / 2 }; P.done = L.state === 'shut'; P.progress = P.done ? 1 : 0;
+  let wait = 0, travel = 0; const qs = []; P.look = { x: (hinge.x + latch.x) / 2, y: H * 0.5, z: (hinge.z + latch.z) / 2 }; P.done = L.state === 'shut'; P.progress = P.done ? 1 : 0;
   P.quit = () => { L.lift = 0; L.chain = 0; };
   P.update = (dt, { input, player: st }) => {
     if (P.done) return; P.t += dt; P.err = null; P.help = ctx.help?.() || 0; const act = input.act || {};
-    if (P.phase === 'at' && atHinge) { P.mode = 'pick'; if (!act.pressed) return; P.begin(st, 'hinge'); travel = 0; tries = 0; wait = 0.2; if (step === 'hang' && L.state !== 'hung') { L.state = 'hung'; L.swing = 0; L.tg = 0; L.pins = 0; ctx.used?.('gate', side); ctx.emit('railStep', { x: hinge.x, y: H * 0.7, z: hinge.z, q: 0.6 }); } }
+    if (P.phase === 'at' && atHinge) { P.mode = 'pick'; if (!act.pressed) return; P.begin(st, 'hinge'); travel = 0; wait = 0.2; if (step === 'hang' && L.state !== 'hung') { L.state = 'hung'; L.swing = 0; L.tg = 0; L.pins = 0; ctx.used?.('gate', side); ctx.emit('railStep', { x: hinge.x, y: H * 0.7, z: hinge.z, q: 0.6 }); } }
     if (P.phase === 'hinge') {                                   // 1: two hinge clamps onto the next panel's upright
       P.stand(st, hinge.x, hinge.z); st.pose = 'tie'; st.carry = 'ratchet'; P.mode = 'beat'; if (wait > 0) { wait -= dt; return; } if (!qs.length && P.off(input)) { P.back(st); return; } travel += dt * (1.2 + 0.5 * ctx.flow()); P.err = travel - WRENCH;
-      if (act.pressed && P.err > -0.5) { const tap = beatQ(P.err, 0.3), less = 1 - 0.15 * min(2, tries), q = tap * less; qs.push(q); P.k++; L.pins = P.k; pay(tap, PAY.hinge, { x: hinge.x, y: P.k === 1 ? 1.2 : H - 0.8, z: hinge.z }, less); ctx.emit('ratchet', { x: hinge.x, y: 2, z: hinge.z, q }); travel = 0; tries = 0; wait = 0.12; if (P.k >= 2) { L.hq = qs.reduce((a, v) => a + v, 0) / qs.length; L.tg = 1; P.done = true; P.progress = 0.4; } }
-      else if (act.pressed || P.err > 0.55) { tries++; travel = 0; ctx.miss(0.7); wait = 0.15; } return;
+      if ((act.pressed && travel > EARLY) || P.err > 0.55) { const q = beatQ(P.err, 0.3); qs.push(q); P.k++; L.pins = P.k; pay(q, PAY.hinge, { x: hinge.x, y: P.k === 1 ? 1.2 : H - 0.8, z: hinge.z }); ctx.emit('ratchet', { x: hinge.x, y: 2, z: hinge.z, q }); travel = 0; wait = 0.12; if (P.k >= 2) { L.hq = qs.reduce((a, v) => a + v, 0) / qs.length; L.tg = 1; P.done = true; P.progress = 0.4; } } return;
     }
     if (P.phase === 'at') { if (!act.pressed) return; P.begin(st, 'wheel'); P.lift = 0.02; }
     if (P.phase === 'wheel') {                                   // 2: lift the free end, let the wheel down level

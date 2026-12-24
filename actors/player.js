@@ -30,6 +30,8 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
   person.onStep = (side, sx, sz, v) => { if (!on) emit('step', { surface: surface(sx, sz), x: sx, y: 0, z: sz, q: clamp(v / 16, 0.1, 1), side }); };
 
   // ── On foot ──
+  /** Is he at the narrow end of it (a post, the end of a fence), not at its face? */
+  const tip = (s, x, z) => { if (s.r != null) return s.r < 1.6; if (min(s.hx, s.hz) > 0.5) return false; const c = cos(s.rot || 0), n = sin(s.rot || 0), lx = (x - s.x) * c - (z - s.z) * n, lz = (x - s.x) * n + (z - s.z) * c; return s.hx > s.hz ? abs(lx) > s.hx : abs(lz) > s.hz; };
   function walk(dt, input, yaw) {
     const load = LOAD[st.carry || st.prop] ?? 1, s = sin(yaw), c = cos(yaw), dx = -s * input.my + c * input.mx, dz = -c * input.my - s * input.mx, mag = min(1, hypot(dx, dz)), topV = min((input.run || st.top ? lerp(WALK, RUN, 1) : WALK) * load * st.slow, st.top || 99);      // st.top: working along a fence, at the pace of the work (fence/passes/common.js stride)
     const want = mag > 0.05 ? Math.atan2(-dx, -dz) : null, off = want === null ? 0 : wrap(want - st.heading), v0 = hypot(st.vx, st.vz);
@@ -40,16 +42,26 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
     const face = max(0.12, cos(off * 0.62) ** 2), tv = mag * topV * (abs(off) > 0.5 ? face : 1), tx = mag > 0.05 ? dx / hypot(dx, dz) * tv : 0, tz = mag > 0.05 ? dz / hypot(dx, dz) * tv : 0;
     const ex = tx - st.vx, ez = tz - st.vz, e = hypot(ex, ez), a = (mag > 0.05 ? (st.vx * tx + st.vz * tz < 0 ? 78 : 46) : 52) * dt, k = e > a ? a / e : 1; st.vx += ex * k; st.vz += ez * k;
     let nx = st.x + st.vx * dt, nz = st.z + st.vz * dt;
-    if (world) { const r = world.slide(nx, nz, BODY); if (r.hit) { nx = r.x; nz = r.z; const into = st.vx * r.nx + st.vz * r.nz; if (into < 0) { st.vx -= into * r.nx; st.vz -= into * r.nz; } } }
+    if (world) {
+      const r = world.slide(nx, nz, BODY), { hit, nx: hx, nz: hz } = r;
+      if (hit) {
+        nx = r.x; nz = r.z; const into = st.vx * hx + st.vz * hz; if (into < 0) { st.vx -= into * hx; st.vz -= into * hz; }
+        // the end of a fence, a post, a tree: he goes round it at a walk, he does not catch on it
+        const tl = hypot(tx, tz), v = hypot(st.vx, st.vz), side = -hz * tx + hx * tz >= 0 ? 1 : -1, gx = -hz * side, gz = hx * side; if (into < 0 && tl > 1 && v < tl * 0.7 && tip(hit, st.x, st.z)) { const w = tl * 0.7, q = world.slide(st.x + gx * w * dt, st.z + gz * w * dt, BODY); if (hypot(q.x - st.x, q.z - st.z) > w * dt * 0.5) { nx = q.x; nz = q.z; st.vx = gx * w; st.vz = gz * w; } }
+      }
+      if (world.crosses(st.x, st.z, nx, nz)) { nx = st.x; nz = st.z; }      // wedged between two things: never out the other side of a fence
+    }
     st.x = nx; st.z = nz; st.speed = hypot(st.x - prev.x, st.z - prev.z) / dt;
   }
-  /** With a wheelbarrow in his hands (actors/handles.js). The keys go by the wheelbarrow, wherever the camera looks: W pushes it the way it points, S pulls it back, D brings its
-   *  nose round to the right and A to the left. A stick the same. The one in the yard leans in mayhem/barrow.js, the tool here. */
-  let clock = 0;
+  /** With a wheelbarrow in his hands (actors/handles.js). The keys go by the wheelbarrow, wherever the camera looks: W pushes it the way it points, S pulls it back. Walking, D brings its
+   *  nose round to the right and A to the left. Standing still he walks round the wheel himself: D he goes to the right, A to the left. Which of the two it is, is settled when he starts to
+   *  push sideways; held on while he gets going forward it turns into the other one as he picks up speed, and it never turns back under his thumb. A stick the same. The one in the yard leans in mayhem/barrow.js, the tool here. */
+  let clock = 0, feet = 0, aside = false;
   function wheel(dt, input, kind) {
+    { const go = hypot(input.mx, input.my), on = input.my > 0.3 * go, v = barOf(st).on === kind ? barOf(st).v : 0; if (abs(input.mx) < 0.15) { aside = false; feet = 0; } else { if (!aside) { aside = true; feet = !on && v < 1.5 ? 1 : 0; } if (on) feet = min(feet, 1 - smooth(clamp((v - 0.4) / 2.6, 0, 1))); } }
     // a stick a little off straight ahead swings it a little. From 45 degrees on, which is W and D together, it is what it is
     let { mx, my } = input; const off = Math.atan2(mx, my) / (PI / 4), l = hypot(mx, my); if (l > 0.05 && abs(off) < 1) { const a = off * (0.22 + 0.565 * off * off * off * Math.sign(off)); mx = sin(a) * l; my = cos(a) * l; }
-    const s = sin(st.heading), c = cos(st.heading), dx = -s * my + c * mx, dz = -c * my - s * mx, m = max(1, hypot(dx, dz)), was = st.heading, b = push(st, kind, { dx: dx / m, dz: dz / m, top: min((input.run ? RUN : WALK) * (LOAD[kind] ?? 1) * st.slow, st.top || 99) }, dt, world); spinV = 0; clock += dt;
+    const s = sin(st.heading), c = cos(st.heading), dx = -s * my + c * mx, dz = -c * my - s * mx, m = max(1, hypot(dx, dz)), was = st.heading, b = push(st, kind, { dx: dx / m, dz: dz / m, top: min((input.run ? RUN : WALK) * (LOAD[kind] ?? 1) * st.slow, st.top || 99), feet }, dt, world); spinV = 0; clock += dt;
     if (kind === 'mixbarrow') { lean(b, { sp: max(0, b.v), turn: wrap(st.heading - was) / dt, wet: 0.6, level: 0.6, time: clock }, dt); b.tilt = clamp(b.tilt, -0.42, 0.42); st.steer = clamp(b.tilt / 0.65, -1, 1); }      // the mix in it is dry: it leans and wobbles, but it stays on its wheel
     if (b.hit > 4) emit('clang', { what: 'barrow', x: st.x - sin(st.heading) * b.L, y: 1.2, z: st.z - cos(st.heading) * b.L, q: clamp(b.hit / 28, 0.12, 0.5) });
   }
@@ -57,7 +69,7 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
     const p = st.path, L = hypot(p.bx - p.ax, p.bz - p.az) || 1, ux = (p.bx - p.ax) / L, uz = (p.bz - p.az) / L, rx = -uz, rz = ux, want = (p.auto ? 1 : input.my > 0 ? input.my : input.my * 0.6) * p.max * st.slow;
     let s = (st.x - p.ax) * ux + (st.z - p.az) * uz, r = (st.x - p.ax) * rx + (st.z - p.az) * rz, v = st.vx * ux + st.vz * uz;
     v = near(v, want, dt * (p.max === 0 ? 46 : abs(want) < abs(v) ? 30 : 26)); const s1 = clamp(s + v * dt, min(s, 0), max(s, L)); if (s1 - s !== v * dt) v = (s1 - s) / dt; s = s1;
-    const gap = p.side - r, go = clamp(gap * 5, -9, 9); r += clamp(go * dt, -abs(gap), abs(gap)); st.x = p.ax + ux * s + rx * r; st.z = p.az + uz * s + rz * r; st.vx = ux * v; st.vz = uz * v; st.speed = v; st.along = s;
+    const gap = p.side - r, go = clamp(gap * 5, -9, 9); r += clamp(go * dt, -abs(gap), abs(gap)); { const x = p.ax + ux * s + rx * r, z = p.az + uz * s + rz * r; if (world?.cross?.(st.x, st.z, x, z)) v = 0; else { st.x = x; st.z = z; } }      /* work never takes him through a fence or a wall */ st.vx = ux * v; st.vz = uz * v; st.speed = v; st.along = s;
     const ahead = Math.atan2(-ux, -uz) + (st.facing < 0 ? PI : 0), wide = abs(gap) > 1.5 ? Math.atan2(-(ux * v + rx * go), -(uz * v + rz * go)) : ahead, d = wrap(wide - st.heading); st.heading = wrap(st.heading + clamp(d * min(1, dt * 11), -9 * dt, 9 * dt));
   }
 

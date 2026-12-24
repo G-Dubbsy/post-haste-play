@@ -14,8 +14,8 @@ const BY = new Map(GOODS.map((g) => [g.id, g])), { max, min, round, floor } = Ma
 export const goodOf = (id) => BY.get(id) || null;
 const isTruck = (id) => TRUCKS.some((t) => t.id === id), isTrailer = (id) => TRAILERS.some((t) => t.id === id);
 
-/** What a line can be: money in by Project, then money out. bought: what he chose to buy, apart from the day's costs. */
-export const KINDS = { in: 'Projects', rent: 'Rent', wages: 'Wages', shop: 'The shop', load: 'The yard crew', lawn: 'Lawn repair', fines: 'Fines and mishaps', buy: 'Bought' };
+/** What a line can be: money in by Project (its price), then money out, then the tips on top. bought: what he chose to buy, apart from the day's costs. */
+export const KINDS = { in: 'Projects', mat: 'Material', work: 'Bad work', rent: 'Rent', wages: 'Wages', shop: 'The shop', load: 'The yard crew', lawn: 'Lawn repair', fines: 'Fines and mishaps', tip: 'Tips', buy: 'Bought' };
 
 /** The new parts of a company, and whatever a save has in them put right. A save from before there was anything to buy: the truck, the trailer and the auger he had. */
 export function tidyOwn(c = {}) {
@@ -31,7 +31,7 @@ export const has = (co, id) => owns(co, id) || co.today.rented.includes(id);
 /** Not for sale to this company yet: what it takes, { own, built, has }, or null when he can buy it. */
 export const locked = (co, id) => { const g = BY.get(id), l = g?.lock; return !l || owns(co, id) || owns(co, l.own) || (co.built || 0) >= l.built ? null : { ...l, has: co.built || 0 }; };
 export const short = (co, price) => max(0, price - co.money);
-/** Money in or out, in the book. Fines count against a Project's pay, so its line is what the work earned and the fines have their own. */
+/** Money in or out, in the book. */
 export function book(co, k, t, m) { m = round(m); if (!m) return; const L = co.today.lines, was = k !== 'in' && k !== 'buy' && L.find((l) => l.k === k && l.t === t); if (was) was.m += m; else L.push({ k, t, m }); if (k !== 'in') co.spent[k] = max(0, (co.spent[k] || 0) - m); }
 const pay = (co, k, t, m) => { co.money -= m; book(co, k, t, -m); };
 
@@ -77,6 +77,6 @@ export const rutsLeft = (co) => (owns(co, 'mats') ? PERK.ruts : 1);
 /** What the fence work gets from the extras (fence/passes/ties.js, set.js). null: nothing. */
 export const perkOf = (co) => ({ ties: owns(co, 'twister') ? PERK.ties : 1, pull: owns(co, 'laser') ? PERK.pull : 1 });
 /** What today comes to, for the day sheet. lines by kind; left: what the day made, before anything he bought. */
-export function sums(today) { const by = Object.fromEntries(Object.keys(KINDS).map((k) => [k, today.lines.filter((l) => l.k === k)])), t = (L) => L.reduce((a, l) => a + l.m, 0), out = Object.keys(KINDS).filter((k) => k !== 'in' && k !== 'buy').reduce((a, k) => a + t(by[k]), 0); return { by, came: t(by.in), out, bought: t(by.buy), left: t(by.in) + out }; }
+export function sums(today) { const by = Object.fromEntries(Object.keys(KINDS).map((k) => [k, today.lines.filter((l) => l.k === k)])), t = (L) => L.reduce((a, l) => a + l.m, 0), out = Object.keys(KINDS).filter((k) => !['in', 'tip', 'buy'].includes(k)).reduce((a, k) => a + t(by[k]), 0); return { by, came: t(by.in), out, tips: t(by.tip), bought: t(by.buy), left: t(by.in) + out + t(by.tip) }; }
 /** What he could buy tomorrow with this much, dearest first (no truck or trailer that carries less than one he has), and the next thing up that he can't yet. */
 export function canAfford(co, tools = []) { const best = (L) => max(...L.filter((g) => owns(co, g.id)).map((g) => g.load)), worse = (g) => [TRUCKS, TRAILERS].some((L) => L.includes(g) && g.load < best(L)), all = [...GOODS.filter((g) => g.price > 0 && !owns(co, g.id) && !locked(co, g.id) && !worse(g)), ...tools].sort((a, b) => b.price - a.price); return { yes: all.filter((g) => g.price <= co.money), next: all.filter((g) => g.price > co.money).at(-1) || null }; }

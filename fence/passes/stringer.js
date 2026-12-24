@@ -8,7 +8,7 @@
 // On the bay: ws = [tilt in degrees of each stringer nailed, bottom up], wt = the one in your hands (null: none), wf = which post
 // is the near end (1: the run's far post of the bay), wq = the bay's stringer quality. On the run: wood.st once all are up,
 // wood.at = the bay being worked (for the friend who holds it).
-import { clamp, lane, brake, wob, mine, handOn, shaky } from './common.js';
+import { clamp, lane, brake, wob, mine, handOn, shaky, EARLY } from './common.js';
 import { beatQ, fallQ, beatBands, fallBands, row, tighten } from '../grade.js';
 import { standOn } from '../route.js';
 import { rowsAt } from '../wood.js';
@@ -20,7 +20,7 @@ export function makeStringer(ctx, run, rev = false) {
   const bays = run.bays.map((id, j) => ({ b: f.bays[id], j })); if (rev) bays.reverse();
   const todo = bays.filter((o) => (o.b.ws?.length || 0) < R && mine(ctx, o.b)), total = bays.length * R;
   const P = { kind: 'stringer', wood: true, run, side, progress: 0, done: !todo.length, phase: 'walk', bay: todo[0] || null, t: 0, err: null, tilt: 0, help: 0, row: 0 };
-  let spot = 1, n = 0, wait = 0, travel = 0, tries = 0, vel = 0, seed = run.id * 31 + 7, nq = 0;
+  let spot = 1, n = 0, wait = 0, travel = 0, vel = 0, seed = run.id * 31 + 7, nq = 0;
   const gun = () => (ctx.has?.('nailer') === false ? 'hammer' : 'nailer');
   const knock = () => (gun() === 'hammer' ? 'knockNail' : 'nail');
   const count = () => bays.reduce((a, o) => a + (o.b.ws?.length || 0), 0);
@@ -30,7 +30,7 @@ export function makeStringer(ctx, run, rev = false) {
   P.enter = (st) => { standOn(f, L, st, LANE); return L.at(clamp(P.bay ? mid(P.bay) : L.along(st), 0.8, L.len - 0.8), L.st * LANE); };
   P.progress = count() / total;
   const next = () => { n++; P.bay = todo[n] || null; P.phase = 'walk'; run.wood.at = -1; if (!P.bay) { if (bays.every((o) => (o.b.ws?.length || 0) >= R)) run.wood.st = true; P.done = true; P.progress = 1; } };
-  const start = (o) => { const b = o.b; b.ws ||= []; P.row = b.ws.length; b.wf = rev ? 1 : 0; P.phase = 'nail'; travel = 0; tries = 0; nq = 0; run.wood.at = b.i; };
+  const start = (o) => { const b = o.b; b.ws ||= []; P.row = b.ws.length; b.wf = rev ? 1 : 0; P.phase = 'nail'; travel = 0; nq = 0; run.wood.at = b.i; };
   const near = (o, up) => { const [a] = ends(o), sg = 1; return { x: a.x + L.ux * sg * 0.2, z: a.z + L.uz * sg * 0.2, y: rows[P.row] ?? up }; };
   const far = (o) => { const [, c] = ends(o); return { x: c.x - L.ux * 0.2, z: c.z - L.uz * 0.2, y: rows[P.row] }; };
 
@@ -47,10 +47,10 @@ export function makeStringer(ctx, run, rev = false) {
     P.help = ctx.help?.() || 0;
     if (P.phase === 'nail') {                                    // 1: the near end onto the post
       player.pose = 'tie'; player.carry = gun(); b.wt = 0; travel += dt * (1.25 + 0.5 * ctx.flow()) * (ctx.pace?.('stringer') ?? 1); const HD = handOn(ctx, 'stringer'); spot = HD.spot; P.err = travel - GUN + shaky(HD, seed + b.i * 3 + P.row, P.t, 0.3);
-      if (act.pressed && P.err > -0.5) {
-        const tap = beatQ(P.err, 0.3, spot), less = 1 - 0.15 * Math.min(2, tries), w = near(o); nq = tap * less; ctx.hit(tap, PAY[0], { x: w.x, y: w.y + 1, z: w.z }, false, less); ctx.emit(knock(), { ...w, q: nq }); ctx.kick(0.08);
+      if ((act.pressed && travel > EARLY) || P.err > 0.55) {
+        const w = near(o); nq = beatQ(P.err, 0.3, spot); b.wn = [...(b.wn || []).slice(0, P.row), nq]; ctx.hit(nq, PAY[0], { x: w.x, y: w.y + 1, z: w.z }); ctx.emit(knock(), { ...w, q: nq }); ctx.kick(0.08);
         const s = wob(seed + P.row * 13 + b.i * 7, P.t) > 0 ? 1 : -1; P.tilt = b.wt = s * (2.2 + 3.5 * (1 - nq) + 1.5 * f.hard); vel = 0; P.phase = 'level'; wait = 0.12;
-      } else if (act.pressed || P.err > 0.55) { tries++; travel = 0; ctx.miss(0.7); wait = 0.15; }
+      }
       return;
     }
     // 2: the far end floats; hold it level and nail it
@@ -62,7 +62,7 @@ export function makeStringer(ctx, run, rev = false) {
     const b = o.b, [a, c] = ends(o); P.tilt = fixed;
     const q = fallQ(P.tilt, 0.35, 3.2), w = far(o), all = 0.35 * nq + 0.65 * q; b.ws.push(Math.round(P.tilt * 100) / 100); b.wsq = ((b.wsq || 0) * (b.ws.length - 1) + all) / b.ws.length; b.wt = null;
     ctx.hit(q, PAY[1], { x: w.x, y: w.y + 1, z: w.z }); ctx.emit(knock(), { ...w, q }); ctx.kick(0.12); P.progress = count() / total;
-    if (b.ws.length >= R) { ctx.emit('railJoin', { x: (a.x + c.x) / 2, y: rows[R - 1], z: (a.z + c.z) / 2, q: b.wsq, wood: true }); next(); } else { P.row = b.ws.length; P.phase = 'nail'; travel = 0; tries = 0; wait = 0.25; }
+    if (b.ws.length >= R) { ctx.emit('railJoin', { x: (a.x + c.x) / 2, y: rows[R - 1], z: (a.z + c.z) / 2, q: b.wsq, wood: true }); next(); } else { P.row = b.ws.length; P.phase = 'nail'; travel = 0; wait = 0.25; }
   };
   const step = (k, t) => `${t} (step ${k} of 2)`;
   P.guide = () => {
