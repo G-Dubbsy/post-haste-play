@@ -2,7 +2,7 @@
 // The passes own the work (fence/), and duo/work.js says what can be done where you stand: any side, any step the fence itself is ready
 // for, in whatever order you like. This keeps the clock, makes what is finished solid, and ends the Project.
 import { lotToWorld } from '../gen/lot.js';
-import { makeGround } from '../fence/ground.js';
+import { makeGround, LOTS } from '../fence/ground.js';
 import { makeFence, insideBy } from '../fence/model.js';
 import { makeRoom } from './room.js';
 import { needs, layout } from './spots.js';
@@ -23,6 +23,8 @@ import { makeFenceSync } from '../duo/fencesync.js';
 const { hypot, atan2 } = Math, NAMES = { house: 'the house', tree: 'a tree', yardfence: 'your own fence', yardgate: 'the gate', truck: 'your truck', pole: 'a pole', deck: 'the deck', shed: 'the shed', pool: 'the pool', hedge: 'the hedge', fence: "the neighbour's fence" };
 /** ?shape= ?height= ?colour= ?weight= ?kind= ?style= ?stain= ?old= ?posts= on the link force what the Project rolls. */
 export function ask() { const q = typeof location === 'undefined' ? null : new URLSearchParams(location.search), w = {}; if (!q) return w; for (const k of ['shape', 'colour', 'weight', 'kind', 'style', 'stain', 'old', 'posts', 'gate', 'hot']) if (q.get(k)) w[k] = q.get(k); if (+q.get('height')) w.height = +q.get('height'); return w; }
+/** ?ground=clay on the link: what the ground is like in Quick Build (LOTS in fence/ground.js). */
+const askSoil = () => { const k = typeof location === 'undefined' ? '' : new URLSearchParams(location.search).get('ground'); return LOTS[k] ? k : ''; };
 /** Where the machine with the post pounder is dropped off, and where the step ladder stands. Out of the way of the line, the piles, the house and the trees; worked out from the yard alone, so everybody has them in the same place. */
 function dropOff({ fence, world, lay, auger, keep }) {
   const skip = (s) => /^yard|traffic|auger|loader|^ex$/.test(s.tag || ''), clear = (x, z, r) => world.free(x, z, r, skip) && lay.spots.every((q) => hypot(q.x - x, q.z - z) > 9 + r * 0.6) && (keep || hypot(auger.state.x - x, auger.state.z - z) > 8) && fence.sides.every((s) => { const k = Math.max(0, Math.min(s.len, (x - s.ax) * s.ux + (z - s.az) * s.uz)); return hypot(s.ax + s.ux * k - x, s.az + s.uz * k - z) > 4 + r; });
@@ -33,7 +35,7 @@ function dropOff({ fence, world, lay, auger, keep }) {
 export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, duo = null, project = null, keep = false, digger = null }) {      // Career: keep the machines where they are; digger: the one that digs this Project
   const C = S.customer, at = (x, z) => lotToWorld(C, x, z), J = project || makeProject(S, seed, ask()), { points, inside } = J; void at;
   const trees = S.trees.filter((t) => hypot(t.x - inside[0], t.z - inside[1]) < 55 && t.near).map((t) => ({ x: t.x, z: t.z, r: 10 * t.s }));
-  const ground = makeGround({ seed, along: points, trees, from: S.customer.from }), fence = oldOn(makeFence({ points, ground, inside, gates: J.gates, closed: J.closed, pads: J.pads || [], spec: J.spec, house: J.house, gaps: J.gaps, pads: J.pads || [] }), J, { ground, inside, seed }), free = (x, z) => world.free(x, z, 1, (s) => /^yard|traffic/.test(s.tag || '')), st = me.state;
+  const ground = makeGround({ seed, along: points, trees, from: S.customer.from, kind: J.soil || askSoil() || 'easy' }), fence = oldOn(makeFence({ points, ground, inside, gates: J.gates, closed: J.closed, pads: J.pads || [], spec: J.spec, house: J.house, gaps: J.gaps, pads: J.pads || [] }), J, { ground, inside, seed }), free = (x, z) => world.free(x, z, 1, (s) => /^yard|traffic/.test(s.tag || '')), st = me.state;
   if (keep && isLong(J)) { fence.cure = cures(J); fence.book = makeFenceSync(fence, { boss: true }); }      // Career: one of several days (play/site.js)
   S.cut = fence.posts.map((p) => [p.x, p.z]);      // where a post goes through the front path the path is sawn out (play/place.js)
   fence.freeAt = (x, z) => world.free(x, z, 0.8, (s) => /^yard|traffic|auger/.test(s.tag || ''));      // nobody pulls mesh from inside the house
@@ -55,6 +57,8 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
   dropOff({ fence, world, lay, auger, keep }); if (fence.spec.hot) plugAt(fence, (x, z) => lay.spots.every((q) => hypot(q.x - x, q.z - z) > 10));      // the energizer, not under a pile
   const G = {
     room, lay, onWall: null, fence, build, rig, /** Career: this is the machine the work waits for now. */ digWith(m) { if (digs(m)) lastRig = m; }, ground, points, inside, spot, ahead, project: J, feet: fence.sides.reduce((a, s) => a + s.len, 0), par: J.par || fence.sides.reduce((a, s) => a + s.len, 0) * 2.6, get clock() { return clock; }, /** Back at a yard of several days: the clock goes on where it was, once somebody works. */ wind(t) { clock = t; cold = true; },
+    /** Quick Build: easy ground, a bit of everything on the hardest level. Before the work starts. True when it changed. */
+    groundFor(level) { if (J.soil || askSoil() || !ground.turn(level >= 1 ? 'mixed' : 'easy')) return false; for (const p of fence.posts) p.ground = ground.at(p.mx, p.mz); return true; },
     /** The next thing it would suggest is digging, and nobody is on the machine yet. */
     get waiting() { return !build.pass && !build.done && !build.hands && build.plan?.kind === 'dig' && !build.cut?.has(build.plan.side.i); },
     get working() { return build.working && !build.done; },

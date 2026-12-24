@@ -99,7 +99,7 @@ export function makeExcavator({ x = 0, z = 0, heading = 0, world = null, surface
     const on = !!input, mx = on ? input.mx || 0 : 0, my = on ? input.my || 0 : 0, v0 = st.speed, inGround = bit.depth > 0.05, fine = alone ? 1 : api.fine, slow = fine > 0 ? lerp(0.25, 1, fine) : 0; st.on = on; st.hit = 0; st.surface = surface(st.x, st.z);
     if (inGround) { st.speed = near(st.speed, 0, 50 * dt); st.turn = near(st.turn, 0, 12 * dt); st.swingV = near(st.swingV, 0, 20 * dt); want = st.swing; reachWant = st.reach; }
     else {
-      const top = (on && input.run ? 9 : 6.5) * (1 - 0.3 * abs(mx)) * fine, go2 = my > 0 ? my * top : my * top * 0.8; st.speed = near(st.speed, go2, dt * (abs(go2) < abs(st.speed) || go2 * st.speed < 0 ? 22 : 12));
+      const top = (on && input.run ? 9 : 6.5) * (1 - 0.3 * abs(mx)) * fine * (alone ? 1 : api.mire), go2 = my > 0 ? my * top : my * top * 0.8; st.speed = near(st.speed, go2, dt * (abs(go2) < abs(st.speed) || go2 * st.speed < 0 ? 22 : 12));
       const tw = api.aim != null ? clamp(wrap(api.aim - st.heading) * 6, -1.6, 1.6) : -mx * lerp(1.55, 1.1, min(1, abs(st.speed) / 8)) * slow; st.turn = near(st.turn, tw, dt * (abs(tw) < abs(st.turn) ? 12 : 7)); st.heading += st.turn * dt;
       st.x -= sin(st.heading) * st.speed * dt; st.z -= cos(st.heading) * st.speed * dt;
       // the house and the stick: looking round says where, the slew ring gets there in its own time
@@ -136,7 +136,7 @@ export function makeExcavator({ x = 0, z = 0, heading = 0, world = null, surface
   const ram = (g, ay, az, by, bz, tube) => { dir.set(0, by - ay, bz - az); const l = dir.length(); g.position.set(0, ay, az); g.quaternion.setFromUnitVectors(UP, dir.normalize()); g.userData.tube.scale.y = tube; g.userData.rod.scale.y = l; };
   function draw(dt, a = 1) {
     t += dt; const x = lerp(prev.x, st.x, a), z = lerp(prev.z, st.z, a), h = prev.heading + wrap(st.heading - prev.heading) * a, sw = lerp(prev.swing, st.swing, a), sp = abs(st.speed) + abs(st.turn) * 1.4;
-    { const up = api.lift?.(x, z); gy += ((up ?? (world?.y ? world.y(x, z) : 0)) - gy) * (dt ? min(1, dt * (up != null ? 30 : 10)) : 1); } G.obj.position.set(x, gy, z); G.obj.rotation.set(0, h, 0);
+    { const up = api.lift?.(x, z); gy += ((up ?? (world?.y ? world.y(x, z) : 0)) - gy) * (dt ? min(1, dt * (up != null ? 30 : 10)) : 1); } G.obj.position.set(x, gy - (st.low || 0), z); G.obj.rotation.set(0, h, 0);
     const n = min(4, Math.ceil(dt / 0.008)), k = dt / n, buzz = st.on ? 0.005 + st.load * 0.007 : 0, dig = bit.depth > 0 ? bit.spin * (0.005 + bit.load * 0.022) : 0, rough = min(1, sp / 6) * 0.012;
     const od = (st.left + st.right) * 0.5, rT = sin(od * 1.1) * rough + sin(t * 31) * dig * 0.5, tT = sin(od * 1.7 + 1) * rough * 0.8 - (bit.depth > 0 ? 0.012 + bit.load * 0.02 : 0);
     for (let i = 0; i < n; i++) { rockV += ((rT - rock) * 140 - rockV * 9) * k; rock += rockV * k; tiltV += ((tT - tilt) * 130 - tiltV * 9) * k; tilt += tiltV * k; }
@@ -158,7 +158,7 @@ export function makeExcavator({ x = 0, z = 0, heading = 0, world = null, surface
     clear(p) { const L = hypot(p.bx - p.ax, p.bz - p.az) || 1, k = (p.side || 1) < 0 ? -1 : 1; go = Math.atan2(k * (p.bz - p.az) / L, -k * (p.bx - p.ax) / L); goT = 3.4; api.aim = null; bit.spin = bit.load = bit.lean = 0; },
     /** Drive itself to a spot and face h. */
     send(nx, nz, h) { dest = { x: nx, z: nz, h }; destT = 0; }, get sent() { return !!dest; },
-    fine: 1, nudge: 0, surfaceAt: surface, lift: null, over: null, ride: null, jolt(k) { tiltV += k; rockV += k * (Math.random() - 0.5) * 2; st.speed *= 0.8; },
+    fine: 1, nudge: 0, mire: 1, surfaceAt: surface, lift: null, over: null, ride: null, jolt(k) { tiltV += k; rockV += k * (Math.random() - 0.5) * 2; st.speed *= 0.8; },
     kind: 'ex', digs: true, name: 'mini excavator', boom: true, obj: G.obj, body: G.body, state: st, bit, aim: null, solid, seat: G.seat, update, follow: led, draw, at: spot, pose: 'drive', tool: G.tool, reach: 5.2, gauge: EX.gauge, get shake() { return bob; },
     /** Which way the house faces, and so which way is "ahead" for whoever is in it. */
     face: () => st.heading + st.swing,

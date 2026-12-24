@@ -11,6 +11,7 @@ import { hue } from './fxpool.js';
 import { makeRuts, RUT, DRAG, SKID, WET, SPILL, CLEAT } from './ruts.js';
 import { wear } from './fx.js';
 import { SOILS } from '../fence/ground.js';
+import { softOf } from '../play/bog.js';
 
 const { sin, cos, abs, min, max, hypot, random, sign } = Math, clamp = (v, a = 0, b = 1) => max(a, min(b, v)), wrap = (a) => Math.atan2(sin(a), cos(a));
 const DUST = { grass: '#a8a076', dirt: '#b79a72', gravel: '#c4b69c', road: '#dedbd5', concrete: '#c8c4ba' }, EARTH = '#6b4a2c', SOFT = new Set(['grass', 'dirt']);      // what gives under a tire or a boot. Gravel is packed hard: dust, no ruts
@@ -19,6 +20,7 @@ export function makeMarks({ scene, S, place, surface, yard = null, fence = null,
   let C = S.customer; const lots = S.lots.filter((l) => l.inner), inLot = (l, x, z) => abs(x - l.u) < l.w / 2 && (z - l.v) * l.side > 0 && (z - l.v) * l.side < l.depth;
   const lawn = (x, z) => { if (surface(x, z) !== 'grass') return ''; if (inLot(C, x, z)) return C.field ? '' : 'customer'; for (const l of lots) if (inLot(l, x, z)) return l.field ? '' : 'neighbour'; return 'verge'; };
   const R = makeRuts({ N, clock: () => U.uTime.value, lawn }), { ring, pen, lay, stamp, boot } = R, off = [];
+  const softAt = (x, z) => softOf(yard?.ground?.soilAt(x, z), R.damp || 0);      // R.damp: how rained on it is, 0 to 1
   const soilAt = (x, z) => SOILS[yard?.ground?.soilAt(x, z)] || SOILS.loam, LIFT = { grass: 0.035, dirt: 0.035, gravel: 0.1, concrete: 0.095, road: 0.05 }, high = (s, x, z) => place.y(x, z) + (LIFT[s] ?? 0.05);
 
   const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, -1, 0.5, 0, -1, 1, 0, -1, 0, 0, 1, 0.5, 0, 1, 1, 0, 1]), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(18).map((v, i) => (i % 3 === 1 ? 1 : 0)), 3)); g.setIndex([0, 3, 1, 1, 3, 4, 1, 4, 2, 2, 4, 5]); g.instanceCount = 0;
@@ -69,7 +71,7 @@ export function makeMarks({ scene, S, place, surface, yard = null, fence = null,
       const x = s.x + w.x * c + w.z * n, z = s.z - w.x * n + w.z * c, on = surface(x, z), soft = SOFT.has(on), loose = soft || on === 'gravel';
       if (!soft) { const k = on !== 'gravel' && r.truck && w.rear && r.spin > 0.25 ? r.spin * 0.75 : 0; lay(w.pen, x, z, 0.8, k, SKID, EARTH, high(on, x, z), 90); }
       else if (r.truck && !w.rear && lean < 0.06) w.pen.on = false;                       // running straight, the back wheels go over the front ones' marks
-      else { const so = soilAt(x, z), deep = clamp(base + lean * 0.42 + r.spin * 0.55 + (so === SOILS.wet ? 0.22 : 0)) * (R.soft ?? 1); lay(w.pen, x, z, r.wide * (1 + 0.25 * r.spin), deep, r.truck || r.tow ? RUT : CLEAT, so.dirt, high(on, x, z)); }
+      else { const so = soilAt(x, z), sf = softAt(x, z), deep = clamp(base + lean * 0.42 + r.spin * 0.55 + sf * 0.45) * (R.soft ?? 1); lay(w.pen, x, z, r.wide * (1 + 0.25 * r.spin + 0.25 * min(1, sf)), deep, r.truck || r.tow ? RUT : CLEAT, so.dirt, high(on, x, z)); }
       if (!air || !w.rear) continue; const vv = r.truck || r.tow ? sp : (sp + tw * 1.6) * 0.9, fx = -n * v, fz = -c * v;
       w.dust += dt * (loose ? (on === 'grass' ? 0.55 : 1) * max(0, vv - 4) * (r.tow ? 0.25 : 0.55) + r.spin * 20 : r.spin > 0.3 ? r.spin * 22 : 0);
       if (w.dust >= 1) { w.dust = min(w.dust, 4); for (; w.dust >= 1; w.dust--) { PUFF.x = x; PUFF.y = place.y(x, z) + 0.2; PUFF.z = z; PUFF.color = loose ? DUST[on] : DUST.road; PUFF.size = 1.5 + vv * 0.035; PUFF.up = 1.2 + vv * 0.03; PUFF.vx = fx * 0.18; PUFF.vz = fz * 0.18; PUFF.alpha = loose ? 0.32 : 0.26; air.puff(PUFF); } }

@@ -29,7 +29,7 @@ export function makeReadyView({ scene, ready, y = () => 0 }) {
     get obj() { return M?.g || null; },
     draw(dt) {
       const S = ready.state, show = S.mode === 'come' || S.mode === 'wait' || S.mode === 'go'; if (!show) { if (M) M.g.visible = false; return; } if (!M) { M = build(); M.g.name = 'concrete truck'; scene.add(M.g); }
-      const g = M.g; if (!g.visible) { wx = S.x; wz = S.z; } g.visible = true; g.position.set(S.x, y(S.x, S.z), S.z); g.rotation.y = S.h; const go = hypot(S.x - wx, S.z - wz); wx = S.x; wz = S.z; for (const w of M.wheels) w.rotation.x -= min(go, 3) / 1.75; M.drum.rotation.z += dt * (S.pour > 0 ? 2.6 : 0.8);
+      const g = M.g; if (!g.visible) { wx = S.x; wz = S.z; } g.visible = true; g.position.set(S.x, y(S.x, S.z), S.z); g.rotation.y = S.h; const go = hypot(S.x - wx, S.z - wz); wx = S.x; wz = S.z; for (const w of M.wheels) w.rotation.x -= (S.back ? -1 : 1) * min(go, 3) / 1.75; M.drum.rotation.z += dt * (S.pour > 0 ? 2.6 : 0.8);
       // the chute: to where it pours, or folded to the side while it drives. Nothing reaches further than its three lengths
       let a = S.mode === 'wait' ? 0 : 1.35, l = S.mode === 'wait' ? 6 : 4.2; if (S.aim) { const dx = S.aim[0] - S.x, dz = S.aim[1] - S.z, c = cos(S.h), n = sin(S.h), lx = dx * c - dz * n, lz = dx * n + dz * c - 12.6; a = atan2(lx, lz); l = max(3, min(22, hypot(lx, lz))); }
       const k = 1 - Math.exp(-dt * 5); turn += (max(-1.9, min(1.9, a)) - turn) * k; len += (l - len) * k; const fall = min(3.4, len * 0.45), long = hypot(len, fall); M.chute.rotation.y = turn; M.tilt.rotation.x = atan2(fall, len); M.trough.scale.z = long; M.run.scale.z = long * 0.98; M.run.visible = S.pour > 0;

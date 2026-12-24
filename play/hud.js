@@ -101,9 +101,10 @@ export function makeHud({ S, yard, me, auger, truck, input, cam, phone, duo = nu
       const D = P && !/^Drive to /.test(h) ? { now: h, next: '' } : split(h), drive = !build.done && !D.next && api.haul && mark?.[4] ? `Drive to ${mark[3]}` : ''; todo.update(dt, { next: D.next || drive, loud: loud && !!D.next, first: build.done ? '' : api.haul?.next?.() || '', pass: build.pass, on: !build.done || !!D.next, list: api.loadList?.() || null }); h = D.now;
       if (D.next && !h && me.on?.digs) h = K('E', `Get off the ${me.on.name || 'auger'}`); if (D.next) loud = false;
       if (!h && TW?.idle && !build.done) h = TW.h; { const l = api.leap?.(K); if (l) h = h ? `${h} &nbsp; ${l}` : l; }
+      const bg = api.bog?.(K); if (bg) { h = bg; loud = true; }      // bogged down in soft ground (play/bog.js)
       show(el.hint, !!h); if (h && h !== text) { text = h; el.hint.innerHTML = h; } el.hint.style.color = loud ? '#ffd84a' : '#fff';
       // E is said on the thing itself (play/pick.js), so the line at the bottom never says it too, and never says something else
-      const PK = api.picking?.(); if (PK?.point) {      // pointing (play/aim.js): the label is on the thing itself, so all this line has to say about the keys is what is in his hands
+      const PK = bg ? null : api.picking?.(); if (PK?.point) {      // pointing (play/aim.js): the label is on the thing itself, so all this line has to say about the keys is what is in his hands
         let b = st.carry === 'barrow' ? h : h.split(' &nbsp; ').filter((s) => !/<b>(hold )?E<|<b>[QR]<|<b>wheel<|<i>/.test(s) && !(/<b>Space</.test(s) && !/help|swing/i.test(s))).join(' &nbsp; '); if (PK.put) b = [b, K('E', PK.put)].filter(Boolean).join(' &nbsp; ');
         if (b !== h) { h = b; if (h && h !== text) { text = h; el.hint.innerHTML = h; } show(el.hint, !!h); el.hint.style.color = '#fff'; }
       } else if (PK) { let b = h.split(' &nbsp; ').filter((s) => !/<b>(hold )?E<|<b>wheel<|<i>/.test(s)).join(' &nbsp; '); if (!b && PK.now?.idle) b = K('E', PK.now.say); if (b !== h) { h = b; if (h && h !== text) { text = h; el.hint.innerHTML = h; } show(el.hint, !!h); el.hint.style.color = '#fff'; } }

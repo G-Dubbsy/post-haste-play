@@ -99,7 +99,7 @@ export function makeAuger({ x = 0, z = 0, heading = 0, world = null, surface = (
       const h = api.aim ?? Math.atan2(-ux, -uz), d = wrap(h - st.heading); st.turn += (clamp(d * 7, -3, 3) - st.turn) * ease(dt, 16); st.heading += st.turn * dt;
     } else if (inGround) { st.speed = near(st.speed, 0, 50 * dt); st.turn = near(st.turn, 0, 12 * dt); }
     else {                                                                    // free: tracks pull against each other, turns on the spot
-      const fine = alone ? 1 : api.fine, top = (on && input.run ? 13 : 9.5) * (1 - 0.35 * abs(mx)) * fine, want = my > 0 ? my * top : my * top * 0.75; st.speed = near(st.speed, want, dt * (abs(want) < abs(st.speed) || want * st.speed < 0 ? 26 : 17));
+      const fine = alone ? 1 : api.fine, top = (on && input.run ? 13 : 9.5) * (1 - 0.35 * abs(mx)) * fine * (alone ? 1 : api.mire), want = my > 0 ? my * top : my * top * 0.75; st.speed = near(st.speed, want, dt * (abs(want) < abs(st.speed) || want * st.speed < 0 ? 26 : 17));
       const tw = api.aim != null ? clamp(wrap(api.aim - st.heading) * 6, -2.1, 2.1) : -mx * lerp(2.05, 1.35, min(1, abs(st.speed) / 10)) * (fine > 0 ? lerp(0.2, 1, fine) : 0) + (alone ? 0 : api.nudge); st.turn = near(st.turn, tw, dt * (abs(tw) < abs(st.turn) ? 15 : 9)); st.heading += st.turn * dt;
       st.x -= sin(st.heading) * st.speed * dt; st.z -= cos(st.heading) * st.speed * dt;
     }
@@ -125,7 +125,7 @@ export function makeAuger({ x = 0, z = 0, heading = 0, world = null, surface = (
 
   const dir = new THREE.Vector3(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p3 = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), ex = new THREE.Euler(), UP = new THREE.Vector3(0, 1, 0);
   function draw(dt, a = 1) {
-    t += dt; const x = lerp(prev.x, st.x, a), z = lerp(prev.z, st.z, a), h = prev.heading + wrap(st.heading - prev.heading) * a, sp = abs(st.speed) + abs(st.turn) * 1.4; let pitch = 0; { const L = api.lift, up = L?.(x, z), y = up ?? (world?.y ? world.y(x, z) : 0); gy += (y - gy) * (dt ? min(1, dt * (up != null ? 30 : 10)) : 1); if (up != null || L?.(x - sin(h) * 1.7, z - cos(h) * 1.7) != null) { const f = L(x - sin(h) * 1.7, z - cos(h) * 1.7) ?? 0, b = L(x + sin(h) * 1.7, z + cos(h) * 1.7) ?? 0; pitch = Math.atan2(f - b, 3.4); } } G.obj.position.set(x, gy, z); G.obj.rotation.set(pitch, h, 0);      // on the deck or the ramps: their height and slope
+    t += dt; const x = lerp(prev.x, st.x, a), z = lerp(prev.z, st.z, a), h = prev.heading + wrap(st.heading - prev.heading) * a, sp = abs(st.speed) + abs(st.turn) * 1.4; let pitch = 0; { const L = api.lift, up = L?.(x, z), y = up ?? (world?.y ? world.y(x, z) : 0); gy += (y - gy) * (dt ? min(1, dt * (up != null ? 30 : 10)) : 1); if (up != null || L?.(x - sin(h) * 1.7, z - cos(h) * 1.7) != null) { const f = L(x - sin(h) * 1.7, z - cos(h) * 1.7) ?? 0, b = L(x + sin(h) * 1.7, z + cos(h) * 1.7) ?? 0; pitch = Math.atan2(f - b, 3.4); } } G.obj.position.set(x, gy - (st.low || 0), z); G.obj.rotation.set(pitch, h, 0);      // on the deck or the ramps: their height and slope
     // engine buzz, lurch on the throttle, and the drill working back through the frame
     const n = min(4, Math.ceil(dt / 0.008)), k = dt / n, buzz = st.on ? 0.006 + st.load * 0.008 : 0, dig = bit.depth > 0 ? bit.spin * (0.006 + bit.load * 0.03) : 0, rough = min(1, sp / 8) * 0.016;
     const od = (st.left + st.right) * 0.5, rT = sin(od * 1.1) * rough + sin(t * 31) * dig * 0.5 + bit.lean * 0.0022 * (bit.depth > 0 ? 1 : 0), tT = sin(od * 1.7 + 1) * rough * 0.8 - (bit.depth > 0 ? 0.02 + bit.load * 0.035 : 0);
@@ -146,7 +146,7 @@ export function makeAuger({ x = 0, z = 0, heading = 0, world = null, surface = (
     /** Drive itself to a spot and face h. */
     send(x, z, h) { dest = { x, z, h }; destT = 0; }, get sent() { return !!dest; },
     /** fine: 0..1 of full throttle, for lining up. nudge: a little turn of its own. */
-    fine: 1, nudge: 0, surfaceAt: surface, /** lift(x, z): a deck under it, or null. over(solid): drive over this one. ride(): pinned, { x, z, heading, speed } or null. */ lift: null, over: null, ride: null, jolt(k) { tiltV += k; rockV += k * (Math.random() - 0.5) * 2; st.speed *= 0.8; },
+    fine: 1, nudge: 0, /** Soft ground (play/bog.js): 1 as always, near 0 bogged down. */ mire: 1, surfaceAt: surface, /** lift(x, z): a deck under it, or null. over(solid): drive over this one. ride(): pinned, { x, z, heading, speed } or null. */ lift: null, over: null, ride: null, jolt(k) { tiltV += k; rockV += k * (Math.random() - 0.5) * 2; st.speed *= 0.8; },
     kind: 'auger', digs: true, obj: G.obj, body: G.body, state: st, bit, aim: null, solid, seat: G.seat, update, follow: led, draw, at: spot, pose: 'operate', reach: 3.6, REACH, get shake() { return bob; },
     doorsAt: () => [{ side: 0, ...spot(0, 4.6) }, { side: -1, ...spot(-3.3, 2.6) }, { side: 1, ...spot(3.3, 2.6) }], door() {},
     place(nx, nz, hd) { st.x = nx; st.z = nz; st.heading = hd ?? st.heading; st.speed = st.turn = 0; Object.assign(prev, st); follow(); if (world) { world.remove(solid); solid.x = nx; solid.z = nz; solid.rot = st.heading; world.add(solid); } draw(0); },

@@ -40,7 +40,7 @@ export function makeHandDig(ctx, side, from = null, can = () => true, { taken = 
     }
     player.path = L.path(-4, L.len + 4, 0, 0); player.facing = way; const g = p.ground, band = g.bands.find((b) => P.depth >= b.d0 && P.depth < b.d1), bar = P.bar = !!band && BAR.has(band.kind); player.carry = bar ? 'bar' : 'clamshell';
     if (!act) { player.pose = 'carry'; return; }
-    player.pose = bar ? 'pry' : 'clam'; player.gas = clamp(P.depth / 4); P.depth += dt * (bar ? HAND.hard : HAND.feet / Math.max(0.8, Math.min(1.6, g.hard))) * (1 + 0.25 * ctx.flow());
+    player.pose = bar ? 'pry' : 'clam'; player.gas = clamp(P.depth / 4); P.depth += dt * (bar ? HAND.hard : HAND.feet / (g.hand || 1)) * (1 + 0.25 * ctx.flow());
     const h = P.hole; h.depth = Math.min(P.depth, P.target); h.wide = 0.12; h.pile = P.depth * 1.1;
     if ((beat -= dt) <= 0) { beat = bar ? 0.95 : 0.85; if (bar) { ctx.emit('rock', { x: h.x, y: 0.1, z: h.z, q: 0.35 }); ctx.kick(0.08); } else ctx.emit('dirt', { x: h.x, y: 0.3, z: h.z, q: 0.7, soil: g.soil, color: g.dirt }); }
     if (P.depth >= P.target) { player.gas = 0; finish(); }

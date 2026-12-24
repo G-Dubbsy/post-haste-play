@@ -16,7 +16,7 @@ import { clearBehind, LONG } from './curb.js';
 import { pack, jobSeed } from './town.js';
 import { drivenWords } from '../gen/project.js';
 import { KINDS } from './spots.js';
-import { loadCompany, newCompany, saveCompany, morning, finish, bank, endDay, tick, sundown, leftToday, routeTo, curbOf, carsInWay, clockWords, DAY, MACHINES, digs, kindWord, fame, bid, askFor, priceAll } from './career.js';
+import { loadCompany, newCompany, saveCompany, morning, finish, bank, endDay, tick, sundown, leftToday, routeTo, curbOf, carsInWay, clearDrive, clockWords, DAY, MACHINES, digs, kindWord, fame, bid, askFor, priceAll } from './career.js';
 import { BIG, STEPPED, LEVELS, TOP, ROOM, roomOf, toolsFor, kindsOfCall, buyTool, upTool, levelOf, nextOf, titleOf, loadTool, packFor, timesOf } from './toolrules.js';
 import { makePics } from './toolpics.js';
 import { SKINS } from '../shared/skins.js';
@@ -46,7 +46,7 @@ export function boot(duo = null) {
   if (!G) { saveCompany(co, LS); if (duo) parent.PHLINK.day(JSON.stringify(co)); }      // the friend starts from the very same morning: same town, same board
   for (const c of day.calls) if (co.sites[c.at]?.dr) { c.J0 = c.J; c.J = c.Jd = driveAll(c.J); }      // begun with every post driven: it stays that way
   const old = new Set(Object.keys(co.done)), left = leftToday(co, day.calls), first = left.find((c) => c.at === co.today.at) || left[0], S = makeStreet(day.seed, first.at), shop = S.sites.find((l) => l.shop);
-  for (const c of left) { const lot = S.sites.find((l) => l.key === c.at); dressProject(lot === S.customer ? S : siteOf(S, lot), c.J); }      // every call's sheds, pools and trees, before the town is drawn
+  for (const c of left) { const lot = S.sites.find((l) => l.key === c.at); dressProject(lot === S.customer ? S : siteOf(S, lot), c.J); clearDrive(S, lot, c.J); }      // every call's sheds, pools and trees, before the town is drawn
   const lots = [shop, ...left.map((c) => S.sites.find((l) => l.key === c.at))], gone = new Set(carsInWay(S, lots));
   if (gone.size) { S.cars = S.cars.filter((c) => !gone.has(c)); S.solids = S.solids.filter((o) => !gone.has(o.of)); } sortSolids(S);
   const since = G ? Object.fromEntries(Object.entries(G.done || {}).filter(([k, v]) => /^[a-z]\d+$/.test(k) && typeof v === 'string')) : null; if (since) Object.assign(co.done, since);      // came in later in the day: what went up since this morning
@@ -196,7 +196,7 @@ export function makeCareer(X) {
   const costs = () => { const r = co.today.lines.filter((l) => l.k === 'rent').reduce((a, l) => a - l.m, 0), d = due(co); return `<p>Today's costs: ${r ? `rent ${cash(r)} (paid), ` : ''}${d.wages ? `wages ${cash(d.wages)}, ` : 'wages once a Project is begun, '}the shop ${cash(d.shop)}.</p>`; };
   /** What a machine costs him today, in a few words. */
   const rentWords = (id) => { const g = goodOf(id); return owns(co, id) ? 'Yours' : has(co, id) ? 'Rented today' : short(co, g.rent) ? `${cash(g.rent)} a day: ${cash(short(co, g.rent))} short` : `Rent, ${cash(g.rent)} today`; }, canTake = (id) => has(co, id) || !short(co, goodOf(id).rent);
-  const callBtn = (c, attr) => { const w = why(c); return `<button class="pick${c.at === pickAt && attr === 'data-pick' ? ' on' : ''}" ${w ? 'disabled style="opacity:.5"' : `${attr}="${c.at}"`}>${c.num} ${c.street}<small>${c.kind}, ${c.feet} ft, ${cash(c.pays)}, material ${cash(c.mat)}${w === 'Done' ? '' : moodWords(c) + longWords(c)}${w ? '' : (siteRec(c) ? '' : loadWords(c)) + missing(c)}${w && w !== 'Done' ? `<br>${w}` : ''}</small></button>`; };
+  const callBtn = (c, attr) => { const w = why(c); return `<button class="pick${c.at === pickAt && attr === 'data-pick' ? ' on' : ''}" ${w ? 'disabled style="opacity:.5"' : `${attr}="${c.at}"`}>${c.num} ${c.street}<small>${c.kind}, ${c.feet} ft, ${cash(c.pays)}, material ${cash(c.mat)}${w === 'Done' ? '' : (c.ground ? `<br>${c.ground}` : '') + moodWords(c) + longWords(c)}${w ? '' : (siteRec(c) ? '' : loadWords(c)) + missing(c)}${w && w !== 'Done' ? `<br>${w}` : ''}</small></button>`; };
   const head = () => { const s = starsOf(co); return `<p class="big">Day ${co.day}${calm() ? '' : `, ${clockWords(co.today.hour)}`}. ${cash(co.money)} in the company${s.n ? `. <span style="color:#d28d0c">★</span> ${s.avg.toFixed(1)}` : ''}</p>`; };
   /** The forecast: today and tomorrow. Nothing on Calm: it is always clear there. */
   const sky = () => (calm() || !X.weather ? '' : `<b>Weather:</b> ${saysOf(X.weather.today())}. Tomorrow: ${saysOf(X.weather.at(co.day + 1)).toLowerCase()}.`);

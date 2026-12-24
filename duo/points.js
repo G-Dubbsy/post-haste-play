@@ -31,7 +31,7 @@ export function makePoints({ fence: f, holes, marks, st, rev = () => null, drivi
   const rows = f.spec.wood ? rowsAt(f.spec).length : 0, posts = (sd) => sd.posts.map((i) => f.posts[i]), on = (sd, p) => (p.x - sd.ax) * sd.ux + (p.z - sd.az) * sd.uz;
   /** He works toward the far end from where he stands: past the post means he works back. */
   const past = (sd, x, z) => on(sd, st) > (x - sd.ax) * sd.ux + (z - sd.az) * sd.uz;
-  const post = (q, kind, p, x = p.x, z = p.z) => ({ id: `${q.id}:${p.id}`, x, z, say: HERE[kind], cp: p.id, post: p, rev: past(q.side, x, z) });
+  const post = (q, kind, p, x = p.x, z = p.z) => ({ id: `${q.id}:${p.id}`, x, z, say: kind === 'handdig' && p.ground?.word ? `${HERE[kind]}, ${p.ground.word}` : HERE[kind], cp: p.id, post: p, rev: past(q.side, x, z) });
   const bay = (q, kind, j) => { const r = q.run, b = f.bays[r.bays[j]], sd = q.side, k = r.s0 + (r.at[j] + r.at[j + 1]) / 2, x = sd.ax + sd.ux * k, z = sd.az + sd.uz * k; return { id: `${q.id}:b${b.id ?? b.i ?? r.bays[j]}`, x, z, say: HERE[kind], cp: 1000 + r.bays[j], bay: b, rev: past(sd, x, z) }; };
   /** On a stretch: s feet from the end it is worked from, n feet to the yard side of the line. */
   const on1 = (q, R, s, n = 0, more = {}) => { const r = q.run, sd = q.side, k = r.s0 + (R ? r.len - s : s); return { id: `${q.id}:${R ? 'z' : 'a'}`, x: sd.ax + sd.ux * k + sd.nx * n, z: sd.az + sd.uz * k + sd.nz * n, rev: R, ...more }; };

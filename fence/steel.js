@@ -126,6 +126,13 @@ export function heap(R) {
   for (let i = 0; i < 26; i++) { const a = R.range(0, 6.28), r = Math.sqrt(R.next()) * 1.15, s = R.range(0.05, 0.16), c = new THREE.IcosahedronGeometry(s, 0); c.scale(1, 0.75, 1.1); c.translate(Math.cos(a) * r, Math.max(0.02, (1 - Math.min(1, r)) * 0.62), Math.sin(a) * r); parts.push(c); }
   return glue(parts);
 }
+/** Cracks in dry clay, drawn once: lines that run out from the middle and join. */
+export function cracks(R, size = 256) {
+  const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d'), m = size / 2, P = []; x.strokeStyle = '#ffffff'; x.lineCap = 'round';
+  for (let ring = 1; ring < 5; ring++) for (let i = 0, n = 3 + ring * 2; i < n; i++) { const a = (i + R.range(-0.3, 0.3)) / n * 6.283, r = ring / 5 * m * R.range(0.8, 1.02); P.push([m + Math.cos(a) * r, m + Math.sin(a) * r, ring]); }
+  for (const p of P) { const near = P.filter((q) => q !== p).sort((a, b) => Math.hypot(a[0] - p[0], a[1] - p[1]) - Math.hypot(b[0] - p[0], b[1] - p[1])).slice(0, 3); for (const q of near) { x.globalAlpha = 1 - Math.max(p[2], q[2]) * 0.19; x.lineWidth = R.range(1.2, 3.4); x.beginPath(); x.moveTo(p[0], p[1]); x.quadraticCurveTo((p[0] + q[0]) / 2 + R.range(-7, 7), (p[1] + q[1]) / 2 + R.range(-7, 7), q[0], q[1]); x.stroke(); } }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
 /** A soft splat of paint, or a patch of different grass, drawn once. */
 export function splat(R, { size = 128, spots = 60, hard = 0.5 } = {}) {
   const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d'), m = size / 2;

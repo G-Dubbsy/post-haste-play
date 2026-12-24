@@ -90,14 +90,20 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
       const g = new THREE.BufferGeometry(), m = new THREE.Mesh(g, pink); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); m.frustumCulled = false; root.add(m); strings.push(m);
     }
   // ── what the ground is telling you ──
-  if (ground) {
-    const by = (k) => ground.clues.filter((c) => c.kind === k), map = K.splat(R, { spots: 90, hard: 0.35, size: 256 });
-    for (const [k, color, op, off] of [['lush', '#2f6a1c', 0.85, 0.012], ['bare', '#7d6142', 0.9, 0.013], ['pale', '#dcc391', 0.8, 0.014]]) { const L = by(k), m = decal(map, color, op, L.length, -1, ORDER.patch + off); for (const c of L) lay(m, c.x, c.z, c.r * 2.4, c.r * 1.9, c.rot, off); }
+  const said = []; let spots = null; function soilView() {
+    for (const m of said.splice(0)) { m.removeFromParent(); m.dispose?.(); } if (!ground) return;
+    const by = (k) => ground.clues.filter((c) => c.kind === k), map = spots ||= K.splat(R, { spots: 90, hard: 0.35, size: 256 }), was = new Set(root.children);
+    for (const [k, color, op, off] of [['lush', '#2f6a1c', 0.85, 0.012], ['bare', '#7d6142', 0.9, 0.013], ['pale', '#dcc391', 0.8, 0.014], ['clay', '#b0683a', 0.8, 0.0135], ['puddle', '#55666c', 0.9, 0.016]]) { const L = by(k), m = decal(map, color, op, L.length, -1, ORDER.patch + off); for (const c of L) lay(m, c.x, c.z, c.r * 2.4, c.r * 1.9, c.rot, off); }
     const st = by('stones'), g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const k = 0.86 + 0.28 * Math.abs(Math.sin(p.getX(i) * 7 + p.getY(i) * 11 + p.getZ(i) * 5)); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k); } g.computeVertexNormals();
     const m = inst(g, std({ color: '#ffffff', metalness: 0, roughness: 0.95, flatShading: true }), st.length); st.forEach((c, i) => { m.setMatrixAt(i, M4.compose(A.set(c.x, c.r * 0.12, c.z), Q.setFromAxisAngle(UP, c.rot), Sc.set(c.r, c.r * 0.55, c.r * 0.8))); m.setColorAt(i, col.setHSL(0.09, 0.06, 0.2 + 0.14 * ((i * 37) % 10) / 10)); }); m.count = st.length;
     const rt2 = by('roots'), tor = new THREE.TorusGeometry(1, 0.055, 6, 18, 2.4); tor.rotateZ((Math.PI - 2.4) / 2); tor.scale(1, 0.16, 1);
     const w = inst(tor, std({ color: '#6f573d', metalness: 0, roughness: 1 }), rt2.length); rt2.forEach((c, i) => w.setMatrixAt(i, M4.compose(A.set(c.x, -0.06, c.z), Q.setFromAxisAngle(UP, c.rot), Sc.set(c.r, c.r * 0.75, c.r * 1.2)))); w.count = rt2.length;
+    // bare clay dries and cracks, and at every paint mark the grass is scuffed off: there he sees what he is going to dig in
+    const cl = by('clay'), cr = decal(K.cracks(R), '#4e2816', 0.85, cl.length, -1, ORDER.patch + 0.0145); for (const c of cl) lay(cr, c.x, c.z, c.r * 1.5, c.r * 1.3, c.rot, 0.0145);
+    const L = f.posts.filter((p) => !p.plate && p.ground && p.ground.word), sc = decal(map, '#ffffff', 0.95, L.length, -1, ORDER.patch + 0.02); L.forEach((p, i) => { lay(sc, p.mx ?? p.x, p.mz ?? p.z, 2.6, 2.6, p.id * 2.4, 0.018); sc.setColorAt(i, col.set(p.ground.dirt)); });
+    for (const m of root.children) if (!was.has(m)) said.push(m);
   }
+  soilView();
 
   // ── mesh, one sheet per run ──
   const meshMat = K.meshMaterial(dress, { black: S.colour === 'black', wire: S.wire }), shadeMat = K.meshShadowMaterial(S.wire); if (worn) meshMat.color.set('#8a8172');
@@ -279,5 +285,5 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
   }
   /** The light changed: let the steel reflect the new sky. day 0..1 */
   function relight(r, day = 0) { const w = day ** 1.4, m = (a, b) => '#' + new THREE.Color(a).lerp(new THREE.Color(b), w).getHexString(), old = steel.envMap, e = K.steelSky(r, { top: m('#7fa6cf', '#5f6f9a'), hor: m('#f3ead6', '#ffb878'), low: m('#5c6645', '#4f4a35'), sunDir: K.SUN.uSunDir.value, sun: 1 }); root.traverse((o) => { if (o.material?.envMap) o.material.envMap = e; }); old?.dispose(); }
-  return { root, update, relight, steel, zinc, envMap, /** Where the come-along's handle is, for a hand. null when nobody pulls. */ grip: (v) => (come.on && puller.visible ? (puller.updateMatrixWorld(), v.copy(come.grip).applyMatrix4(come.handle.matrixWorld)) : null), strung: (i) => !!strings[i]?.visible, dispose() { offKit(); offRust(); panels?.dispose?.(); scene.remove(root); root.traverse((o) => { o.geometry?.dispose?.(); }); } };
+  return { root, update, relight, /** The ground was dealt again: draw it again. */ soilView, steel, zinc, envMap, /** Where the come-along's handle is, for a hand. null when nobody pulls. */ grip: (v) => (come.on && puller.visible ? (puller.updateMatrixWorld(), v.copy(come.grip).applyMatrix4(come.handle.matrixWorld)) : null), strung: (i) => !!strings[i]?.visible, dispose() { offKit(); offRust(); panels?.dispose?.(); scene.remove(root); root.traverse((o) => { o.geometry?.dispose?.(); }); } };
 }

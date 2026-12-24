@@ -15,6 +15,7 @@ import { tidyCrew } from './hire.js';
 import { tidyStars, rankAt } from './stars.js';
 import { moodOf, MOODS } from './moods.js';
 import { lvlOf } from '../gen/places.js';
+import { lotSoil, soilWords } from '../fence/ground.js';
 import { tidyOwn, tidyDay, newDay, book, closeDay, has } from './spend.js';
 
 export const KEY = 'ph3d.career', V = 1;
@@ -61,7 +62,7 @@ export function loadCompany(store) {
 export function saveCompany(co, store) { try { store?.setItem(KEY, JSON.stringify(co)); return true; } catch { return false; } }
 
 /** One call on the board: the address and what it is. A company that isn't known for that kind yet: the houses ask it for plain chain link, the farm, the storage yard, the park, the school and the ball diamond don't ring at all. From the top level on the farmer wants the whole field done. */
-export function callOf(S0, seed, lot, lvl = ALL) { let J = projectAt(S0, seed, lot, lot.field && lvl === RANKS.length - 1 ? { big: true } : {}); if (J && needs(J) > lvl) J = lot.field || lot.works || lot.shop || lot.place ? null : projectAt(S0, seed, lot, { kind: 'chain', old: 'none' }); return J && { at: lot.key, num: lot.num, street: S0.name, words: J.words, kind: kindWord(J), feet: Math.round(J.feet), pays: pays(J), mat: material(J), digs: digs(J), mood: moodOf(seed, lot), J }; }
+export function callOf(S0, seed, lot, lvl = ALL) { let J = projectAt(S0, seed, lot, lot.field && lvl === RANKS.length - 1 ? { big: true } : {}); if (J && needs(J) > lvl) J = lot.field || lot.works || lot.shop || lot.place ? null : projectAt(S0, seed, lot, { kind: 'chain', old: 'none' }); if (J) J.soil = lotSoil(seed, lot, J, S0.trees); return J && { at: lot.key, num: lot.num, street: S0.name, words: J.words, kind: kindWord(J), feet: Math.round(J.feet), pays: pays(J), mat: material(J), digs: digs(J), ground: digs(J) || J.spec?.driven ? soilWords(J.soil) : '', mood: moodOf(seed, lot), J }; }
 /** The addresses still waiting for a fence, as calls. The shop is home, never a call. */
 export const openCalls = (S0, seed, done, lvl = ALL) => S0.sites.filter((l) => !l.shop && done[l.key] === undefined).map((l) => callOf(S0, seed, l, lvl)).filter(Boolean);
 /** Today's board: 3 to 5 of them, the same all day (a reload keeps it). */
@@ -115,6 +116,12 @@ export function endDay(co) { closeDay(co); const card = { day: co.day, n: co.tod
 export function curbOf(lot) { const H = lot.house, { cw } = lineOf(lot), s = lot.side > 0 ? -1 : 1, dm = (H.drive.x0 + H.drive.x1) / 2, tx = lot.curb !== undefined ? lot.curb : dm > 0 ? -cw + 13 : cw - 13; return { x: lot.u + s * tx, z: lot.side * 10.9, heading: lot.side > 0 ? -Math.PI / 2 : Math.PI / 2 }; }
 /** The parked cars in the way of the truck at these curbs: the street only clears the first customer's. */
 export function carsInWay(S, lots) { return S.cars.filter((c) => lots.some((C) => Math.sign(c.v) === C.side && Math.abs(c.v) <= 15 && Math.abs(c.u - C.u) <= C.w / 2 + 26)); }
+
+/** The customer moves the car out of the driveway where a concrete truck may come (a long fence with holes to dig: play/ready.js). S: the town, before it is drawn. */
+export function clearDrive(S, lot, J) {
+  if (!digs(J) || J.spec?.farm || !(J.feet >= 150)) return 0; const d = lot.house?.drive, cars = (lot.items || []).filter((q) => q.t === 'car' && d && q.x > d.x0 - 2 && q.x < d.x1 + 2);
+  if (cars.length) { lot.items = lot.items.filter((q) => !cars.includes(q)); S.solids = S.solids.filter((o) => !cars.includes(o.of)); } return cars.length;
+}
 
 /** A way by road from here to a curb: the street corners to pass, then the curb. { points, feet, start } for play/drive.js. */
 export function routeTo(S, from, to) {

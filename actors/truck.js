@@ -151,12 +151,12 @@ export function makeTruck({ x = 0, z = 0, heading = 0, world = null, surface = (
   function update(dt, input) {
     prev.x = st.x; prev.z = st.z; prev.heading = st.heading; prev.odo = st.odo;
     const drive = !!input, gas = drive ? input.my : 0, turn = drive ? input.mx : 0, hand = drive && input.act?.down, run = drive && input.run, v0 = st.speed; st.on = drive; st.hit = 0;
-    st.surface = surface(st.x, st.z); const soft = (GRIP[st.surface] ?? 0.8) < 0.8, grip = max(D.grip, GRIP[st.surface] ?? 0.8) * (1 - (soft ? WEATHER.truck : WEATHER.road) * WX.slick), top = D.top[run ? 1 : 0] * (soft ? D.off : 1);
+    st.surface = surface(st.x, st.z); const soft = (GRIP[st.surface] ?? 0.8) < 0.8, grip = max(D.grip, GRIP[st.surface] ?? 0.8) * (1 - (soft ? WEATHER.truck : WEATHER.road) * WX.slick), top = D.top[run ? 1 : 0] * (soft ? D.off : 1) * api.mire;
     let v = st.speed, brake = hand;
     if (hand) v = near(v, 0, 25 * dt);
     else if (gas > 0.02 && v < -0.5 || gas < -0.02 && v > 0.8) { v = near(v, 0, 38 * abs(gas) * dt); brake = true; }
     else if (gas > 0.02) { const want = top * min(1, gas * 1.15); if (v < want) v = min(want, v + D.pull * (1 - st.drag) * (1.15 - max(0, v / top) ** 1.6) * grip ** 0.5 * gas * dt); else v = near(v, want, 12 * dt); }
-    else if (gas < -0.02) v = max(-17 * -gas, v - 13 * -gas * dt);
+    else if (gas < -0.02) v = max(-17 * -gas * api.mire, v - 13 * -gas * dt);
     else v = near(v, 0, (drive ? 4 + abs(v) * 0.22 : 16) * dt);
     if (soft && abs(v) > 45 && abs(v) > top) v = near(v, max(45, top) * sign(v), 10 * dt);
     st.brake = brake || (drive && abs(v) < 0.4 && gas === 0); st.reverse = v < -0.3 || (gas < 0 && v <= 0.8);
@@ -200,7 +200,7 @@ export function makeTruck({ x = 0, z = 0, heading = 0, world = null, surface = (
   }
   function draw(dt, a = 1) {
     t += dt; const x = lerp(prev.x, st.x, a), z = lerp(prev.z, st.z, a), h = prev.heading + wrap(st.heading - prev.heading) * a, odo = lerp(prev.odo, st.odo, a), v = abs(st.speed), rough = st.surface === 'road' || st.surface === 'concrete' ? 0.12 : D.rough, FRONT = P.front, REAR = P.rear, R = P.r;
-    { const y = world?.y, s = sin(h), c = cos(h), f = y ? y(x + s * FRONT, z + c * FRONT) : 0, b = y ? y(x + s * REAR, z + c * REAR) : 0, k = dt ? min(1, dt * 12) : 1; gf += (f - gf) * k; gb += (b - gb) * k; } obj.position.set(x, gf + (gb - gf) * FRONT / (FRONT - REAR), z); obj.rotation.set(Math.atan2(gf - gb, REAR - FRONT), h, 0);
+    { const y = world?.y, s = sin(h), c = cos(h), f = y ? y(x + s * FRONT, z + c * FRONT) : 0, b = y ? y(x + s * REAR, z + c * REAR) : 0, k = dt ? min(1, dt * 12) : 1; gf += (f - gf) * k; gb += (b - gb) * k; } obj.position.set(x, gf + (gb - gf) * FRONT / (FRONT - REAR) - (st.low || 0), z); obj.rotation.set(Math.atan2(gf - gb, REAR - FRONT), h, 0);
     // body on its springs: rolls out of turns, squats and dives, jiggles on rough ground
     const n = min(4, Math.ceil(dt / 0.008)), k = dt / n, j = (f, p) => sin(odo * f + p) * sin(odo * f * 0.37 + p * 2); shake = st.on ? 0.0035 + st.rate * 0.004 : 0;
     const rT = clamp(lat * 0.0042, -0.1, 0.1) * D.lean + j(0.43, 1) * 0.02 * rough * min(1, v / 14), pT = clamp(long * 0.0021, -0.062, 0.05) + j(0.31, 4) * 0.014 * rough * min(1, v / 14), hT = j(0.7, 2) * 0.09 * rough * min(1, v / 14);
@@ -217,9 +217,9 @@ export function makeTruck({ x = 0, z = 0, heading = 0, world = null, surface = (
   /** Where you stand to get in: left door first, then the right. */
   const doorsAt = () => [-1, 1].map((k) => ({ side: k, ...world2(k * P.door[0], P.door[1]) }));
   draw(0);
-  return {
+  const api = {
     get wear() { return wear.state; }, set wear(v) { wear.set(v); }, wearing: wear, wash: () => wear.wash(), repair: () => wear.repair(),
-    kind: 'truck', /** Which truck it is (actors/trucks.js), and its numbers. */ get id() { return P.id; }, get spec() { return P; }, get rackpipe() { return G.rackpipe || null; },
+    kind: 'truck', /** Soft ground (play/bog.js): 1 as always, near 0 bogged down. */ mire: 1, /** Which truck it is (actors/trucks.js), and its numbers. */ get id() { return P.id; }, get spec() { return P; }, get rackpipe() { return G.rackpipe || null; },
     /** Another truck, right where this one stands. Each keeps its own dents and mud for the day. */
     become(to) { if (truckOf(to) === P) return false; kept[P.id] = wear.state; dressAs(to); wear.set(kept[P.id]); if (world) world.remove(solid); Object.assign(solid, { hx: P.hx, hz: P.hz, top: P.top }); if (world) world.add(solid); draw(0); return true; },
     /** The tailgate and the glass over it, on a truck with a cover on its box. */
@@ -229,4 +229,5 @@ export function makeTruck({ x = 0, z = 0, heading = 0, world = null, surface = (
     place(nx, nz, h) { st.x = prev.x = nx; st.z = prev.z = nz; st.heading = prev.heading = h ?? st.heading; st.speed = st.side = st.yawRate = 0; if (world) { world.remove(solid); solid.x = nx; solid.z = nz; solid.rot = st.heading; world.add(solid); } draw(0); },
     dispose() { deaf(); if (world) world.remove(solid); obj.removeFromParent(); },
   };
+  return api;
 }
