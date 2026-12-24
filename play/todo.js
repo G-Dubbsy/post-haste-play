@@ -3,6 +3,7 @@
 //
 //   const todo = makeTodo({ yard }); document.body.append(todo.el);  const { now, next } = split(h) takes a line of help apart
 //   todo.update(dt, { next, loud, first, pass, on }) every frame.   next: the sentence that split() took out of the bottom line, '' for none.
+//   list: these lines instead of the work (loading at the shop, play/shopload.js).
 //   first: what has to happen before any fence work ("Take the skid steer off the trailer").   on: show it at all.   todo.retarget(yard): Career
 // It only suggests. Under the next thing stands what else can be done now, on which side, and then what comes after that.
 // Everybody has a list of his own: what somebody else is already at is not on it, however many of them there are.
@@ -44,11 +45,11 @@ export function makeTodo({ yard }) {
   const el = document.createElement('div'); el.id = 'todo'; el.className = 'off'; let t = 0, was = '', html = '', L = [];
   return {
     el, retarget(Y) { yard = Y; was = html = ''; t = 0; }, get lines() { return L; },
-    update(dt, { next = '', loud = false, first = '', pass = null, on = true }) {
-      const k = `${on}|${next}|${loud}|${first}`; if ((t -= dt) > 0 && k === was) return; t = 0.25; was = k;      // a new sentence at once, the rest four times a second
+    update(dt, { next = '', loud = false, first = '', pass = null, on = true, list = null }) {
+      const k = `${on}|${next}|${loud}|${first}|${list || ''}`; if ((t -= dt) > 0 && k === was) return; t = 0.25; was = k;      // a new sentence at once, the rest four times a second
       if (first && /dig the holes/i.test(next)) next = '';      // it has to be off the trailer before that
       L = []; const add = (s) => { const w = s && s.split(/[,.]/)[0]; if (s && L.length < MOST && !L.some((o) => o.split(/[,.]/)[0] === w)) L.push(s); };
-      if (on) { add(next); add(first); for (const o of steps(yard, pass)) if (!next.toLowerCase().includes(o.name.toLowerCase())) add(o.text); }
+      if (list) L = list; else if (on) { add(next); add(first); for (const o of steps(yard, pass)) if (!next.toLowerCase().includes(o.name.toLowerCase())) add(o.text); }
       const h = L.map((s, i) => `<div${loud && next && !i ? ' class="loud"' : ''}>${s}</div>`).join(''); if (h && h !== html) el.innerHTML = html = h; el.classList.toggle('off', !h);
     },
   };

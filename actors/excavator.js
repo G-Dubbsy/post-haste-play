@@ -166,7 +166,7 @@ export function makeExcavator({ x = 0, z = 0, heading = 0, world = null, surface
     whip: () => (bit.depth > 0 ? null : { x: bit.x, z: bit.z, vx: wv.x, vz: wv.z }),
     /** Put the house and the stick somewhere, now. */
     swingTo(a, r = st.reach) { st.swing = want = a; st.swingV = 0; st.reach = reachWant = clamp(r, EX.rMin, EX.rMax); if (!(bit.depth > 0)) { follow(); bp.x = bit.x; bp.z = bit.z; } Object.assign(prev, st); },
-    doorsAt: () => [{ side: -1, ...spot(-4.5, 0.2) }, { side: 1, ...spot(4.5, 0.2) }, { side: 0, ...spot(0, 5.6) }], door() {},
+    /** Off it: a front corner first, then the sides. */ offAt: () => [-1, 1].map((k) => ({ side: k, ...spot(k * 4.5, -3) })), doorsAt: () => [{ side: -1, ...spot(-4.5, 0.2) }, { side: 1, ...spot(4.5, 0.2) }, { side: 0, ...spot(0, 5.6) }], door() {},
     place(nx, nz, hd) { st.x = nx; st.z = nz; st.heading = hd ?? st.heading; st.speed = st.turn = st.swingV = 0; follow(); Object.assign(prev, st); bp.x = bit.x; bp.z = bit.z; if (world) { world.remove(solid); solid.x = nx; solid.z = nz; solid.rot = st.heading; world.add(solid); } draw(0); },
     dispose() { if (world) world.remove(solid); G.obj.removeFromParent(); },
   };

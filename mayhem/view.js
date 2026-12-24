@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import './poses.js';
 import { B } from '../actors/body.js';
 import { mats } from '../actors/mats.js';
+import { outOf, go } from '../actors/aboard.js';
 import { on } from '../shared/bus.js';
 import { P as PART, NP } from './ragdoll.js';
 import { lerp, clamp, wrap } from './people.js';
@@ -64,15 +65,17 @@ export function makeView(M, { scene, dust = null } = {}) {
   }
   function drawPerson(p, dt, a) {
     const o = p.person.obj, v = p.v, s = p.st; let lift = lerp(p.prev.y, p.y, a);
+    const out = v.sunk && p.mode === 'free' ? v.sunk : null; v.sunk = null; if (p.mode !== 'free' && p.person.going) p.person.going = null;
     if (p.mode === 'floppy') floppy(p, a);
     else {
       v.falling = false;
+      if (out && hypot(s.x - out.x, s.z - out.z) < 6) { p.person.going = outOf(out, gy); go(p.person, 0, { x: s.x, z: s.z, h: s.heading }); }      // out of a hole: up over the edge
       if (p.mode === 'rise') rise(p, dt, a);
-      else if (p.ctl || p.mode !== 'free') {
+      else if (!out && (p.ctl || p.mode !== 'free')) {
         o.position.set(lerp(p.prev.x, s.x, a), 0, lerp(p.prev.z, s.z, a)); o.rotation.set(0, p.prev.h + wrap(s.heading - p.prev.h) * a, 0); if (p.eye) { v2.set(...p.eye); p.person.look(v2); } else p.person.look(null);
-        p.person.update(dt, { pose: POSE[p.mode] || (p.kind === 'you' && s.pose === 'dust' ? 'dust' : 'idle'), carry: s.carry || s.prop, gas: p.u, speed: s.speed, steer: p.mode === 'inHole' ? (p.rock || 0) : p.pipe ? clamp(p.pipe.om / 6, -1, 1) : (s.steer || 0) }); settle(p, lift);
+        p.person.update(dt, { pose: POSE[p.mode] || (p.kind === 'you' && s.pose === 'dust' ? 'dust' : 'idle'), carry: s.carry || s.prop, gas: p.u, speed: s.speed, steer: p.mode === 'inHole' ? (p.rock || 0) : p.pipe ? clamp(p.pipe.om / 6, -1, 1) : (s.steer || 0) }); settle(p, lift); if (p.mode === 'inHole') v.sunk = { x: o.position.x, y: o.position.y, z: o.position.z, h: o.rotation.y };
       } else if (F.driving(p)) { const m = p.me; if (m?.hopping) o.position.y = max(o.position.y, gy(o.position.x, o.position.z)); }
-      else settle(p, lift + (p.person.over || 0));      // over: up a ladder, on the step box, in the air (actors/player.js, duo/puppet.js)
+      else { settle(p, lift + (p.person.over || 0)); if (s.tip) o.rotation.x += s.tip; }      // over: up a ladder, on the step box, in the air (actors/player.js, duo/puppet.js)
     }
     // hat, mud, loads
     const g = p.hat || !v.bare ? v.full : v.bare; if (p.person.mesh.geometry !== g && !(g === v.full && p.person.mesh.geometry === p.person.far)) p.person.mesh.geometry = g;

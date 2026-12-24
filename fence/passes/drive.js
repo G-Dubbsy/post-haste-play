@@ -95,7 +95,7 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
   let Y, D, T, tall; const pick = (p) => { Y = makeOf(f, p); D = tuneOf(Y, mach); T = driveDepth(f, p); tall = tallOf(f, p); };
   const P = { kind: mach ? 'drivem' : 'drive', mach, side, lane: L, progress: 0, done: !left().length, phase: 'walk', post: left()[0] || null, count: mine.length, lean: 0, leanV: 0, bias: 0, grip: 0, near: 9, t: 0, deep: 0, target: 0, gas: mach || (ctx.has?.('pounder') ?? true), swing: 0, step: 0, climb: 0, lad: false, on: false, rock: false };
   if (P.post || mine[0]) { pick(P.post || mine[0]); P.target = T; }
-  let first = P.post, F = FEEL.loam, up = 0, away = 0, want = 0, band = null, loose = 0, hit = 0, bang = 0, wobble = 0, beat = 0, went = null, me = null, h = 0, stall = 0, loosely = 1, rise = 0, pace1 = 0;
+  let first = P.post, F = FEEL.loam, up = 0, away = 0, want = 0, band = null, loose = 0, hit = 0, bang = 0, wobble = 0, beat = 0, went = null, me = null, h = 0, stall = 0, loosely = 1, rise = 0, pace1 = 0, climbs = 0;
   const across = pusher(-L.uz, L.ux, 'mx'), along = (p) => (p.mx - L.ox) * L.ux + (p.mz - L.oz) * L.uz, rig = () => rigOf(f, side), K = () => MACH[rig().kind] || MACH.loader;
   /** Which side of the line the machine works from: the yard side, unless there is no room for it there. */
   let lat = mach ? (() => { const r = K().reach, ok = (k) => !f.freeAt || mine.every((p) => { const [x, z] = L.at(along(p), k * r); return f.freeAt(x, z); }); return r * (ok(L.inR) || !ok(-L.inR) ? L.inR : -L.inR); })() : 0;
@@ -107,7 +107,7 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
   const refits = (p) => { for (const r of f.runs) if (r.posts.includes(p.id)) refit(f, r); };
   tally();
   // ── the machine ──
-  const door = () => { const R = rig(), k = K(), c = cos(R.h), n = sin(R.h), a = [[4.7, 0], [-4.7, 0]].map(([x, z]) => [R.x + x * c + z * n, R.z - x * n + z * c]); return a.find(([x, z]) => !f.freeAt || f.freeAt(x, z)) || a[0]; void k; };
+  const door = () => { const R = rig(), k = K(), c = cos(R.h), n = sin(R.h), a = [[-4.3, -3], [4.3, -3], [-4.7, 0], [4.7, 0]].map(([x, z]) => [R.x + x * c + z * n, R.z - x * n + z * c]); return a.find(([x, z]) => !f.freeAt || f.freeAt(x, z)) || a[0]; void k; };
   const put = (st) => { const R = rig(); R.v = hypot(st.x - R.x, st.z - R.z); R.x = st.x; R.z = st.z; R.h = h; st.heading = h; st.pose = 'ride'; st.carry = null; };
   /** On the machine while he is led round the fence to the next post (duo/work.js, fence/build.js walk him there). */
   P.carry = (dt, st) => { if (!P.on || hypot(st.x - rig().x, st.z - rig().z) > 4) return; h += clamp(wrap(st.heading - h), -MACH.turn * dt, MACH.turn * dt); put(st); };
@@ -180,7 +180,7 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
     if (mach && !P.on) {      // to the machine, and on
       const R = rig(); player.gas = 0; if (P.phase !== 'mount') { P.phase = 'walk'; P.near = 9; const [x, z] = door(); if (hypot(player.x - R.x, player.z - R.z) > 6.2 && !(foot ? pullTo(P, player, x, z, dt) : goTo(player, x, z))) return; P.phase = 'mount'; up = 0; ctx.emit('step', { surface: 'concrete', x: player.x, y: 1, z: player.z, q: 0.7 }); }
       player.path = { ax: player.x, az: player.z, bx: player.x - (R.x - player.x) * 0.01 + 0.01, bz: player.z, side: 0, max: 0, auto: true }; player.pose = 'idle'; if ((up += dt) < 0.35) return;
-      P.on = R.on = true; h = R.h; player.x = R.x; player.z = R.z; player.heading = h; P.phase = foot ? 'ride' : 'walk'; first = p; if (foot) { player.path = null; return; } const to = L.at(stand(p)[0], lat); if (hypot(to[0] - R.x, to[1] - R.z) > 9) ctx.walk?.go(player, to); return;
+      P.on = R.on = true; h = R.h; player.x = R.x; player.z = R.z; player.heading = h; P.phase = foot ? 'ride' : 'walk'; first = p; if (foot) { player.path = null; climbs = 1.1; return; } const to = L.at(stand(p)[0], lat); if (hypot(to[0] - R.x, to[1] - R.z) > 9) ctx.walk?.go(player, to); return;
     }
     if (P.phase === 'ride') return ride(dt, input, player);
     const [to, way] = stand(p), s = L.along(player), d = to - s, out = abs((player.x - L.ox) * L.rx + (player.z - L.oz) * L.rz - lat); P.near = max(abs(d), out > (mach ? 0.3 : 0.5) ? out : 0);      // along the line and on it
@@ -216,6 +216,7 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
   };
   /** He drives it himself, wherever there is room for it. Close to a post Space squares it up and drives that one. */
   function ride(dt, input, player) {
+    if (climbs > 0) { climbs -= dt; player.x = rig().x; player.z = rig().z; player.vx = player.vz = player.speed = 0; player.heading = h; }      // still climbing on (actors/aboard.js): it does not roll yet
     const R = rig(), room = (x, z, a) => !f.freeAt || [[0, 0], [0, 4], [0, -4], [2.4, 2.6], [-2.4, 2.6], [2.4, -2.6], [-2.4, -2.6]].every(([u, v]) => f.freeAt(x + u * cos(a) - v * sin(a), z - u * sin(a) - v * cos(a))), h0 = h;
     h += clamp(wrap(player.heading - h), -MACH.turn * 0.8 * dt, MACH.turn * 0.8 * dt); if (!room(player.x, player.z, h) && room(R.x, R.z, h0)) { player.x = R.x; player.z = R.z; h = h0; player.vx = player.vz = 0; } put(player); player.path = null; player.facing = 0; player.top = MACH.roll; player.gas = clamp((player.speed || 0) / 6); P.walks = true;
     let b = null, bd = 1e9; const far = (p) => { const s = stand(p)[0], a = [K().reach, -K().reach].map((r) => L.at(s, r)).map(([x, z]) => hypot(x - player.x, z - player.z)); return min(...a); }; for (const p of left()) { const d = far(p); if (d < bd) { bd = d; b = p; } }

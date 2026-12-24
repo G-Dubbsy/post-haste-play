@@ -38,7 +38,7 @@ export function makeLifeState({ street, seed = 1, player, truck = null, emit = s
     const key = `${K && slow ? `${K.x.toFixed(0)},${K.z.toFixed(0)},${(K.heading || 0).toFixed(1)}` : '-'}|${up}|${list.length}`; if (key !== blockKey) { blockKey = key; T.nav.block(list); W.fenceTop = tops; }
   }
   // The cows, in a town with a field: street.field says where. They only get out on the farm fence Project (herdHold) (life/herd.js). A new Project, new cows or none.
-  let herd = null, field = null; const newHerd = () => { if (street.field === field) return; field = street.field; herd = field ? makeHerd(street, { rng: stream(seed, 'herd'), blockers: () => cowWalls(opt.fence), emit: tell }) : null; };
+  let herd = null, field = null; const newHerd = () => { if (street.field === field) return; field = street.field; herd = field ? makeHerd(street, { rng: stream(seed, 'herd'), blockers: () => cowWalls(opt.fence), fence: () => opt.fence, emit: tell }) : null; };
   function cows(dt) {
     newHerd(); if (!herd || quiet) return; if (opt.herdFrom) { opt.herdFrom(herd, dt); return; } const F = opt.fence, busy = (s) => !!(s.path || s.busy || (s.pose && s.pose !== 'idle' && Math.abs(s.speed || 0) < 0.6)), P = player, L = [{ x: P.x, z: P.z, busy: P.mode !== 'walk' || busy(P), who: 'you' }];
     for (const o of opt.others) if (o.x !== undefined) L.push({ x: o.x, z: o.z, busy: o.mode !== 'walk' || busy(o), who: 'pal' }); for (const o of opt.crew?.() || []) L.push({ x: o.x, z: o.z, busy: true }); herd.update(dt, { people: L, movers: opt.boxes?.() || [], pulling: !!F?.runs?.some((r) => r.mesh?.state === 'pull'), hold: !!opt.herdHold?.() });

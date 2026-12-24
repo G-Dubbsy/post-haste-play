@@ -12,6 +12,7 @@
 import { emit } from '../shared/bus.js';
 import { E as EP, mine as myE } from '../shared/press.js';
 import { stool } from './poses.js';
+import { boarding, boxUp, go } from './aboard.js';
 import { wheeled, push, lean, barOf } from './handles.js';
 
 const { sin, cos, abs, min, max, hypot, PI, exp } = Math;
@@ -64,12 +65,14 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
   /** Every machine whose door you are at, for play/pick.js. */
   function doors() { const L = []; for (const m of machines) if (!m.taken) { let b = null, bd = m.reach; for (const d of m.doorsAt()) { const l = hypot(d.x - st.x, d.z - st.z); if (l < bd) { bd = l; b = d; } } if (b) L.push({ m, d: b, l: bd }); } return L; }
   function nearest() { let best = null, bd = 99; for (const m of machines) if (!m.taken) for (const d of m.doorsAt()) { const l = hypot(d.x - st.x, d.z - st.z); if (l < m.reach && l < bd) { bd = l; best = { m, d }; } } return best; }
-  function getIn(m, d) { const l = hypot(d.x - st.x, d.z - st.z); hop = { m, d, dir: 1, t: 0, walk: clamp(l / 11, 0.02, 0.45), climb: m.kind === 'truck' ? 0.5 : 0.34, fx: st.x, fz: st.z, fh: st.heading }; st.busy = true; st.mode = m.kind; st.near = null; on = m; st.vx = st.vz = 0; if (m.kind === 'truck') emit('door', { x: d.x, y: 3, z: d.z, open: true }); }
+  const ground = world?.y ? (x, z) => world.y(x, z) : null;
+  function getIn(m, d) { const g = person.going = boarding(m, { x: st.x, z: st.z, h: st.heading }, 1, ground); hop = { m, d, dir: 1, t: 0, walk: g.flat, climb: g.T - g.flat }; st.busy = true; st.mode = m.kind; st.near = null; on = m; st.vx = st.vz = 0; if (m.kind === 'truck') emit('door', { x: d.x, y: 3, z: d.z, open: true }); }
   function getOut(quick = false) {
-    const m = on; let d = m.doorsAt().find((q) => !world || world.free(q.x, q.z, BODY)) || null;
+    const m = on; let d = [...(m.offAt?.() || []), ...m.doorsAt()].find((q) => !world || world.free(q.x, q.z, BODY)) || null;
     if (!d) { for (let i = 0; i < 24 && !d; i++) { const a = i / 24 * PI * 2, q = { side: 0, x: m.state.x + sin(a) * 12, z: m.state.z + cos(a) * 12 }; if (world.free(q.x, q.z, BODY)) d = q; } d ||= m.doorsAt()[0]; }
-    st.x = d.x; st.z = d.z; st.heading = m.state.heading + (m.kind === 'truck' ? -d.side * PI / 2 : 0); st.mode = 'walk'; st.speed = st.vx = st.vz = 0; if (quick) { on = null; hop = null; st.busy = false; prev.x = st.x; prev.z = st.z; prev.heading = st.heading; person.jump(st.x, st.z, st.heading); return; }
-    hop = { m, d, dir: -1, t: 0, walk: 0, climb: m.kind === 'truck' ? 0.46 : 0.32, fx: d.x, fz: d.z, fh: st.heading }; st.busy = true; if (m.kind === 'truck') emit('door', { x: d.x, y: 3, z: d.z, open: true });
+    st.x = d.x; st.z = d.z; st.heading = m.state.heading + (m.kind === 'truck' ? -d.side * PI / 2 : 0); st.mode = 'walk'; st.speed = st.vx = st.vz = 0; if (quick) { person.going = null; on = null; hop = null; st.busy = false; prev.x = st.x; prev.z = st.z; prev.heading = st.heading; person.jump(st.x, st.z, st.heading); return; }
+    const g = person.going = boarding(m, { x: d.x, z: d.z, h: st.heading }, -1, ground), L = g.at(g.spot), a = L[1]; if (!g.keep) st.heading = g.spot.h = Math.atan2(-(d.x - a[0]), -(d.z - a[2])); if (g.dur[0] < 0.05 && !g.keep) st.heading = g.spot.h = Math.atan2(-(d.x - L[2][0]), -(d.z - L[2][2]));      // off a machine he looks the way he stepped down
+    hop = { m, d, dir: -1, t: 0, walk: 0, climb: g.T }; st.busy = true; if (m.kind === 'truck') emit('door', { x: d.x, y: 3, z: d.z, open: true });
   }
 
   /** Off the ladder: he drops to the grass, the way anything falls, and steps in again. */
@@ -80,10 +83,10 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
   /** The whole fixed step: him, whatever he is driving, and the parked ones. */
   function step(dt, input, yaw = 0) {
     prev.x = st.x; prev.z = st.z; prev.heading = st.heading; let drive = null; ladder(dt);
-    const should = st.mode === 'walk' ? null : find(st.mode); if (should !== on && !(hop && hop.dir < 0)) { if (on) { if (!should && st.path) on.clear?.(st.path); getOut(!!should); } if (should) { on = should; hop = null; st.busy = false; } st.mode = should ? should.kind : 'walk'; } // a pass changed the mode
+    const should = st.mode === 'walk' ? null : find(st.mode); if (should !== on && !(hop && hop.dir < 0)) { if (on) { if (!should && st.path) on.clear?.(st.path); getOut(!!should); } if (should) { on = should; hop = null; person.going = null; st.busy = false; } st.mode = should ? should.kind : 'walk'; } // a pass changed the mode
     if (hop) {
       hop.t += dt; const T = hop.walk + hop.climb; hop.m.door(hop.d.side, hop.t > hop.walk - 0.15 && hop.t < T - 0.06);
-      if (hop.t >= T) { if (hop.dir < 0) { on = null; } else emit(hop.m.kind === 'truck' ? 'door' : 'step', { surface: 'concrete', x: hop.d.x, y: 3, z: hop.d.z, open: false, q: 0.7 }); hop.m.door(hop.d.side, false); hop = null; st.busy = false; }
+      if (hop.t >= T) { if (hop.dir < 0) { on = null; } else emit(hop.m.kind === 'truck' ? 'door' : 'step', { surface: 'concrete', x: hop.d.x, y: 3, z: hop.d.z, open: false, q: 0.7 }); hop.m.door(hop.d.side, false); hop = null; person.going = null; st.busy = false; }
     } else if (on) { if (input.use.pressed && !st.path && abs(on.state.speed) < 14) { if (on.bit?.depth > 0) later = 1.5; else if (abs(on.state.speed) < 2) getOut(); else leaving = true; } else if (later > 0) { later -= dt; if (!st.path && !(on.bit?.depth > 0)) { later = 0; getOut(); } } if (on) drive = input; }
     else {
       const cart = st.path ? null : wheeled(st); if (!cart && st.bar) st.bar.on = null; if (st.path) follow(dt, input); else if (cart) wheel(dt, input, cart); else walk(dt, input, yaw);      // a piece of work that moves him comes first
@@ -98,24 +101,21 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
   let leaving = false, later = 0;
 
   // ── Picture ──
-  const P = person.obj.position, seatAt = P.clone(), seatQ = person.obj.quaternion.clone(), q0 = seatQ.clone(); let wasIn = false, box = 0, lift = world?.y ? world.y(x, z) : 0;
+  const P = person.obj.position, seatAt = P.clone(), seatQ = person.obj.quaternion.clone(); let wasIn = false, box = 0, lift = world?.y ? world.y(x, z) : 0;
   function draw(dt, a = 1) {
     for (const m of machines) m.draw(dt, a);
-    const O = person.obj;
-    if (on) {
+    const O = person.obj; let off = !!hop && hop.dir < 0 && !person.going;
+    if (on && !off) {
       on.obj.updateMatrixWorld(true); on.seat.getWorldPosition(seatAt); on.seat.getWorldQuaternion(seatQ); const s = on.state, act = { pose: on.pose, carry: 'none', steer: on.kind === 'truck' ? clamp(s.steer * 2.6, -1, 1) : s.steer, gas: s.gas || 0, shake: 0 };
-      if (hop) {
-        const t = hop.t + dt * a * 0, d = hop.d, h0 = on.state.heading, face = on.kind === 'truck' ? h0 - (d.side || -1) * -PI / 2 : h0; let k, hx, hz, hh;
-        if (t < hop.walk) { const u = t / hop.walk; hx = lerp(hop.fx, d.x, u); hz = lerp(hop.fz, d.z, u); hh = hop.fh + wrap(Math.atan2(-(d.x - hop.fx), -(d.z - hop.fz)) - hop.fh) * min(1, u * 2); k = 0; } else { k = smooth(clamp((t - hop.walk) / hop.climb, 0, 1)); if (hop.dir < 0) k = 1 - k; hx = d.x; hz = d.z; hh = face; }
-        P.set(lerp(hx, seatAt.x, k), lerp(world?.y ? world.y(hx, hz) : 0, seatAt.y, min(1, k * 1.25)) + sin(k * PI) * 0.25, lerp(hz, seatAt.z, k)); O.rotation.set(0, hh, 0); q0.copy(O.quaternion); O.quaternion.copy(q0).slerp(seatQ, k);
-        person.update(dt, k > 0.45 ? act : { pose: 'idle', carry: 'none' }); wasIn = true; return;
-      }
-      P.copy(seatAt); O.quaternion.copy(seatQ); person.update(dt, act); wasIn = true; return;
+      if (hop && person.going) { person.going.t = max(0, hop.t - dt); if (go(person, dt, { x: st.x, z: st.z, h: st.heading, act })) { wasIn = hop.dir > 0; if (!wasIn) { prev.x = st.x; prev.z = st.z; prev.heading = st.heading; } return; } off = hop.dir < 0; }
+      if (!off) { P.copy(seatAt); O.quaternion.copy(seatQ); person.update(dt, act); wasIn = true; return; }
     }
     if (wasIn) { wasIn = false; person.jump(st.x, st.z, st.heading); prev.x = st.x; prev.z = st.z; prev.heading = st.heading; }
-    const px = lerp(prev.x, st.x, a), pz = lerp(prev.z, st.z, a), gy = world?.y ? world.y(px, pz) : 0; lift += (gy - lift) * min(1, dt * 14); const hh = prev.heading + wrap(st.heading - prev.heading) * a, bk = lerp(prev.back, st.back, a); box = near(box, stool(st.pose), dt * 4.5); person.over = (st.fly || 0) + lerp(prev.up, st.up, a) + box; P.set(px + sin(hh) * bk, lift + person.over, pz + cos(hh) * bk); O.rotation.set(st.tip || 0, hh, 0);
-    person.update(dt, { pose: st.pose || 'idle', carry: st.carry || st.prop, speed: st.speed, steer: st.steer || 0, gas: st.gas || 0 });
+    const px = lerp(prev.x, st.x, a), pz = lerp(prev.z, st.z, a), gy = world?.y ? world.y(px, pz) : 0; lift += (gy - lift) * min(1, dt * 14); const hh = prev.heading + wrap(st.heading - prev.heading) * a, bk = lerp(prev.back, st.back, a), want = stool(st.pose), act = { pose: st.pose || 'idle', carry: st.carry || st.prop, speed: st.speed, steer: st.steer || 0, gas: st.gas || 0 };
+    if (want && !box && !person.going) { person.going = boxUp({ x: P.x, z: P.z, h: hh }, want, ground); box = want; } if (person.going) { lift = gy; if (go(person, dt, { x: px, z: pz, h: hh, act })) return; if (st.mode === 'ride') O.visible = false; }
+    box = near(box, want, dt * 4.5); person.over = (st.fly || 0) + lerp(prev.up, st.up, a) + box; P.set(px + sin(hh) * bk, lift + person.over, pz + cos(hh) * bk); O.rotation.set(st.tip || 0, hh, 0);
+    person.update(dt, act);
   }
-  return { state: st, step, draw, person, machines, doors, /** Up onto this machine by this door, now (play/grabs.js). */ getOn(m, d) { if (on || hop || st.busy || st.path || m.taken) return false; getIn(m, d); return true; }, /** Out of the seat, now. */ eject() { if (on) getOut(true); later = 0; leaving = false; }, get on() { return on; }, get hopping() { return !!hop; },
-    jump(nx, nz, h = st.heading) { st.x = prev.x = nx; st.z = prev.z = nz; st.heading = prev.heading = h; st.vx = st.vz = st.speed = 0; person.jump(nx, nz, h); } };
+  return { state: st, step, draw, person, machines, doors, /** Up onto this machine by this door, now (play/grabs.js). */ getOn(m, d) { if (on || hop || st.busy || st.path || m.taken) return false; getIn(m, d); return true; }, /** Out of the seat, now. */ eject() { person.going = null; if (on) getOut(true); later = 0; leaving = false; }, get on() { return on; }, get hopping() { return !!hop; },
+    jump(nx, nz, h = st.heading) { if (person.going && !person.going.seat) person.going = null; st.x = prev.x = nx; st.z = prev.z = nz; st.heading = prev.heading = h; st.vx = st.vz = st.speed = 0; person.jump(nx, nz, h); } };
 }

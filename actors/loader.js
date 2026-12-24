@@ -155,7 +155,7 @@ export function makeLoader({ x = 0, z = 0, heading = 0, world = null, surface = 
   const api = {
     kind: 'loader', name: 'skid steer', obj: G.obj, body: G.body, state: st, bit, forks: F, aim: null, fine: 1, nudge: 0, solid, seat: G.seat, update, follow: led, draw, at: spot, pose: 'drive', carriage: G.carriage, reach: 4.6, gauge: FORK.gauge, lift: null, over: null, ride: null,
     clear() {}, send() {}, get sent() { return false; }, jolt(k) { tiltV += k; rockV += k * (Math.random() - 0.5) * 2; st.speed *= 0.8; }, get shake() { return bob; },
-    doorsAt: () => [{ side: -1, ...spot(-4.5, -1.2) }, { side: 1, ...spot(4.5, -1.2) }, { side: 0, ...spot(0, 6.4) }], door() {},
+    /** Off it: a front corner first, then the sides. */ offAt: () => [-1, 1].map((k) => ({ side: k, ...spot(k * 4.6, -4.4) })), doorsAt: () => [{ side: -1, ...spot(-4.5, -1.2) }, { side: 1, ...spot(4.5, -1.2) }, { side: 0, ...spot(0, 6.4) }], door() {},
     place(nx, nz, hd) { st.x = nx; st.z = nz; st.heading = hd ?? st.heading; st.speed = st.turn = 0; Object.assign(prev, st); if (world) { world.remove(solid); solid.x = nx; solid.z = nz; solid.rot = st.heading; world.add(solid); } draw(0); },
     dispose() { if (world) world.remove(solid); G.obj.removeFromParent(); },
   };

@@ -36,8 +36,8 @@ export const PERK = { ruts: 0.35, ties: 1.5, pull: 0.5 };
 export const TOOL = { mixbarrow: 180, winch: 260, bandsaw: 280, nailer: 320, saw: 240, pounder: 600 };
 export const STEPS = [0, 1, 2.5, 6, 13, 28];
 
-/** Money that goes out whatever you buy. wage: a day for each helper who works beside you. shop: a day. rut: a foot of rutted lawn. rutMost: the most for one Project. */
-export const COST = { wage: 160, shop: 60, rut: 0.5, rutMost: 250 };
+/** Money that goes out whatever you buy. wage: a day for each helper who works beside you. shop: a day. rut: a foot of rutted lawn. rutMost: the most for one Project. armful: what the yard crew asks for every armful you leave them to load (play/shopload.js). */
+export const COST = { wage: 160, shop: 60, rut: 0.5, rutMost: 250, armful: 5 };
 
 /** How much room a foot of fence takes, against a foot of chain link. Temp fence is not in here: its panels stand on any trailer, all of them. */
 export const BULK = { farm: 0.5, over: 0.1 };      // over: how much too much the crew still squeezes on, so nobody drives back for three pieces

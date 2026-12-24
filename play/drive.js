@@ -37,7 +37,7 @@ export function makeDrive({ S, route, truck, trailer, me, build, scene, say = ()
       const words = skipped ? `You're here. ${addr}` : `You're here! ${clock(secs)} drive. ${tip ? `$${tip} tip` : 'No tip'}${clean ? ', nothing lost: $100' : ''}`; say(words, 5); emit('arrive', { x: truck.state.x, y: 3, z: truck.state.z, tip, clean });
     },
     step(dt) {
-      if (!on) return; t += dt; if (me.on === truck || me.state.mode === 'truck' || secs > 0) secs += dt; const s = truck.state, p = route.points;
+      if (!on) return; t += dt; if (me.on === truck || me.state.mode === 'truck' || truck.taken || secs > 0) secs += dt; const s = truck.state, p = route.points;
       if (wp < p.length - 1 && hypot(p[wp][0] - s.x, p[wp][1] - s.z) < 34) wp++;
       { const rest = (k) => { let d = hypot(p[k][0] - s.x, p[k][1] - s.z); for (let j = k; j < p.length - 1; j++) d += hypot(p[j + 1][0] - p[j][0], p[j + 1][1] - p[j][1]); return d; }; for (let k = p.length - 1; k > wp; k--) if (rest(k) < rest(wp) - 20) { wp = k; break; } }      // took a short cut: the arrow follows
       const d = left(); if (d < best - 5) { best = d; still = 0; } else still += dt;
@@ -48,6 +48,7 @@ export function makeDrive({ S, route, truck, trailer, me, build, scene, say = ()
     },
     hint(K) {
       if (!on) return null; const p = route.points[wp], last = wp === route.points.length - 1, d = round(left() / 10) * 10, mark = [p[0], last ? 4 : 8, p[1], addr, last ? `${addr}, ${d.toLocaleString('en-CA')} ft` : `${addr}, ${d.toLocaleString('en-CA')} ft`];
+      if (truck.taken) return { h: held > 0 ? 'Not while your friend is driving' : '', mark };      // the friend at the wheel: just the way there
       if (held > 0) return { h: 'Skipping the drive…', mark, loud: true };
       if (still > 12 || me.on !== truck) return { h: me.on !== truck && hypot(me.state.x - truck.state.x, me.state.z - truck.state.z) > 6 ? `Back to the truck. ${K('hold Enter', 'skip the drive')}` : K('hold Enter', 'skip the drive'), mark: me.on === truck ? mark : [truck.state.x, 8, truck.state.z, 'Truck'], loud: still > 12 };
       return { h: last && d < 200 ? 'Park in the orange box' : '', mark };

@@ -122,9 +122,9 @@ export function makePerson({ seed = 1, role = 'crew', colours = {}, shadow = tru
   }
 
   /** Once per drawn frame. steer, gas (-1..1) and shake (ft) only matter for drive, operate and bike. */
-  let step = null;      // the step stool, for a fence too tall to reach: made the first time it is wanted
-  function update(dt, { pose = 'idle', carry = null, speed = 0, steer = 0, gas = 0, shake = 0 } = {}) {
-    const up = stool(pose); if (up && !step) { step = new THREE.Mesh(new THREE.BoxGeometry(1.5, up, 1.1), new THREE.MeshStandardMaterial({ color: '#d9a62e', roughness: 0.7 })); step.position.set(0, -up / 2, -0.2); obj.add(step); } if (step) step.visible = !!up;
+  let mounts = { f: 1, r: 0, d: 0, k: 1, low: 0, box: null }, step = null;      // the step stool, for a fence too tall to reach: made the first time it is wanted
+  function update(dt, { pose = 'idle', carry = null, speed = 0, steer = 0, gas = 0, shake = 0, mount = null } = {}) {
+    if (mount) mounts = mount; const box = pose === 'mount' && mounts.box, up = box ? box[0] : stool(pose); if (up && !step) { step = new THREE.Mesh(new THREE.BoxGeometry(1.5, up, 1.1), new THREE.MeshStandardMaterial({ color: '#d9a62e', roughness: 0.7 })); step.position.set(0, -up / 2, -0.2); obj.add(step); } if (step) { step.visible = !!up; if (box) step.position.set(0, box[1], box[2]); else step.position.set(0, -up / 2, -0.2); }
     dt = clamp(dt || 0, 1e-4, 0.1); m.clock += dt; walkFeet(dt);
     glanceIn -= dt; if (glanceIn < 0) { glanceIn = 1.6 + (m.clock * 7.31 % 1) * 3.4; glanceTo = (m.clock * 3.77 % 1) < 0.45 ? 0 : (m.clock * 5.13 % 1 - 0.5) * 1.4; } m.glance += (glanceTo - m.glance) * ease(dt, 4);
     if (pose === 'bike') crank = (crank + (speed || m.v) * dt / 2.6) % (PI * 2);
@@ -133,7 +133,7 @@ export function makePerson({ seed = 1, role = 'crew', colours = {}, shadow = tru
     // blend whatever poses are still fading in or out over it
     const load = carry && carry !== 'none' ? carry : null, now = POSES[pose] ? pose : load ? 'carry' : null; if (now && !playing.has(now)) playing.set(now, { w: 0, t: 0 });
     let sum = 0; for (const [n, p] of playing) { p.w += ((n === now ? 1 : 0) - p.w) * ease(dt, 9.5); p.t += dt; if (n !== now && p.w < 0.01) playing.delete(n); else sum += p.w; }
-    const keep = max(0, 1 - sum), norm = sum > 1 ? 1 / sum : 1, ctx = { carry: load || propKind, pt: 0, speed: m.v, bob: m.gait * cos(4 * PI * m.phase), steer, gas, shake, crank };
+    const keep = max(0, 1 - sum), norm = sum > 1 ? 1 / sum : 1, ctx = { carry: load || propKind, pt: 0, speed: m.v, bob: m.gait * cos(4 * PI * m.phase), steer, gas, shake, crank, mount: mounts };
     for (let i = 0; i < NCH; i++) Q[i] = base[i] * keep;
     for (const [n, p] of playing) { P.set(base); ctx.pt = p.t; POSES[n](P, ctx); for (let i = 0; i < NCH; i++) Q[i] += P[i] * p.w * norm; }
     P.set(Q); const legW = P[K.legs]; turned += (twist - turned) * ease(dt, 8); if (abs(turned) > 0.005) { P[K.hy] += turned * 0.22; P[K.sy] += turned * 0.33; P[K.cy] += turned * 0.45; P[K.ny] += turned * 0.5; } bent += (bend - bent) * ease(dt, 7); if (bent > 0.005) { P[K.drop] += bent * 0.85; P[K.back] += bent * 0.36; P[K.hp] += bent * 0.42; P[K.sp] += bent * 0.32; P[K.cp] += bent * 0.18; P[K.np] -= bent * 0.12; P[K.wide] += bent * 0.18; }

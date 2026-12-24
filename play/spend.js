@@ -15,7 +15,7 @@ export const goodOf = (id) => BY.get(id) || null;
 const isTruck = (id) => TRUCKS.some((t) => t.id === id), isTrailer = (id) => TRAILERS.some((t) => t.id === id);
 
 /** What a line can be: money in by Project, then money out. bought: what he chose to buy, apart from the day's costs. */
-export const KINDS = { in: 'Projects', rent: 'Rent', wages: 'Wages', shop: 'The shop', lawn: 'Lawn repair', fines: 'Fines and mishaps', buy: 'Bought' };
+export const KINDS = { in: 'Projects', rent: 'Rent', wages: 'Wages', shop: 'The shop', load: 'The yard crew', lawn: 'Lawn repair', fines: 'Fines and mishaps', buy: 'Bought' };
 
 /** The new parts of a company, and whatever a save has in them put right. A save from before there was anything to buy: the truck, the trailer and the auger he had. */
 export function tidyOwn(c = {}) {
@@ -54,6 +54,10 @@ const SHARE = { posts: 0.25, concrete: 0.3, gate: 0.03, pipe: 0.21, panel: 0.42,
 export function weights(total, feet) { const k = ORDER.filter((q) => total[q] > 0), sum = k.reduce((a, q) => a + SHARE[q], 0); return Object.fromEntries(ORDER.map((q) => [q, k.includes(q) ? feet * SHARE[q] / sum / total[q] : 0])); }
 /** What of these pieces goes on in the room there is, in the order the work wants them: posts first, mesh last. Always at least one piece. */
 export function fill(want, room, w) { const out = {}; let left = room * (1 + BULK.over), any = false; for (const k of ORDER) { const n = want[k] || 0, fit = w[k] > 0 ? min(n, floor(left / w[k] + 1e-6)) : n; out[k] = fit; left -= fit * w[k]; any ||= fit > 0; } if (!any) { const k = ORDER.find((q) => want[q] > 0); if (k) out[k] = 1; } return out; }
+/** How many more of a kind go on with this on it already. The first piece always does. */
+export function fits(on, k, n, room, w) { const has = bulk(on, w), c = w[k] > 0 ? min(n, floor((room * (1 + BULK.over) - has) / w[k] + 1e-6)) : n; return max(c, has > 0 ? 0 : min(n, 1)); }
+/** What of these goes on top of that, in the order the work wants them. */
+export function topOff(on, want, room, w) { const n = { ...on }, out = {}; for (const k of ORDER) { out[k] = fits(n, k, want[k] || 0, room, w); n[k] = (n[k] || 0) + out[k]; } return out; }
 /** What it all takes, in feet of fence. */
 export const bulk = (n, w) => ORDER.reduce((a, k) => a + (n[k] || 0) * w[k], 0);
 

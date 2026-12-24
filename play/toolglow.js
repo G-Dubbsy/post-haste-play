@@ -25,14 +25,14 @@ export function makeToolGlow({ scene, cam, me, y = () => 0, kit, pick = () => nu
   return {
     /** For the checks. */ get state() { return { id: was, pin: k > 0.5, flash: hit < FLASH }; },
     draw(dt, on = true) {
-      const K = kit(), id = (on && K?.need) || '', t = id && K.list.get(id), o = t && t.o?.visible ? t.o : null, m = K?.missed || 0; hit += dt; if (m !== seen) { seen = m; if (m) { hit = 0; words.textContent = `You need ${K.nameOf(K.need || id)}`; emit('handsFull', { x: st.x, y: 4, z: st.z, q: 0.3 }); } }
-      const lit = o && pick()?.now?.key === `tool:${id}`, fl = hit < FLASH ? 1 - hit / FLASH : 0; if (id !== was) { was = id; k = 0; }
-      glow.set(dt, o && (!lit || fl) ? { obj: o, sort: 'need', beat: true, flash: fl } : null, y);      // the circle is on it: then it has the blue edge that says E takes it
+      const K = kit(), id = (on && K?.need) || '', t = id && K.list.get(id), c = !!t && t.s === 'c', o = t && (c || t.o?.visible) ? t.o || true : null, m = K?.missed || 0; hit += dt; if (m !== seen) { seen = m; if (m) { hit = 0; words.textContent = `You need ${K.nameOf(K.need || id)}`; emit('handsFull', { x: st.x, y: 4, z: st.z, q: 0.3 }); } }
+      const lit = o && !c && pick()?.now?.key === `tool:${id}`, fl = hit < FLASH ? 1 - hit / FLASH : 0; if (id !== was) { was = id; k = 0; }
+      glow.set(dt, o && !c && (!lit || fl) ? { obj: o, sort: 'need', beat: true, flash: fl } : null, y);      // the circle is on it: then it has the blue edge that says E takes it
       let show = false; if (o) {
-        V.setFromMatrixPosition(o.matrixWorld); const [x, z] = t.s === 'd' ? K.midOf(t) : [V.x, V.z], low = t.s === 'd' ? y(x, z) : V.y, d = hypot(x - st.x, z - st.z), [u, v, inside] = screen(x, low + (id === 'mixbarrow' ? 3.6 : 2), z); 
+        if (c) V.set(t.x, y(t.x, t.z) + 5.4, t.z); else V.setFromMatrixPosition(o.matrixWorld);      /* c: the helper is bringing it (play/bring.js) */ const [x, z] = t.s === 'd' ? K.midOf(t) : [V.x, V.z], low = t.s === 'd' ? y(x, z) : V.y, d = hypot(x - st.x, z - st.z), [u, v, inside] = screen(x, low + (id === 'mixbarrow' ? 3.6 : 2), z); 
         show = !lit;
         if (show || k > 0.02) {
-          const s = `${K.nameOf(id).replace(/^the ./, (q) => q[4].toUpperCase())}, ${Math.round(d)} ft`; if (s !== text) { text = name.textContent = s; w = pin.offsetWidth; h = pin.offsetHeight; }
+          const s = `${K.nameOf(id).replace(/^the ./, (q) => q[4].toUpperCase())}${c ? ' on its way' : ''}, ${Math.round(d)} ft`; if (s !== text) { text = name.textContent = s; w = pin.offsetWidth; h = pin.offsetHeight; }
           const W = innerWidth, H = innerHeight, X = (u + 1) / 2 * W, Y = (1 - v) / 2 * H, [tx, ty] = keepOff(max(w / 2 + 14, min(W - w / 2 - 14, X)), max(H * 0.14, min(H * 0.74, Y)) - (inside ? h : h / 2), w, h), e = k < 0.05 ? 1 : min(1, dt * 14); px += (tx - px) * e; py += (ty - py) * e;
           pin.style.transform = `translate(${(px - w / 2).toFixed(1)}px,${py.toFixed(1)}px)`; svg.style.transform = inside ? '' : `rotate(${(atan2(Y - H / 2, X - W / 2) - PI / 2).toFixed(2)}rad)`;
         }

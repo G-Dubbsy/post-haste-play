@@ -36,20 +36,22 @@ export function makeHelp({ S, yard, world, truck, auger, seed }) {
   const marks = () => { const list = []; if (fence.old || fence.spec.temp || fence.spec.panel || fence.spec.farm) return list; fence.sides.slice(1).forEach((s) => { for (const k of s.posts) { const p = fence.posts[k], g = [p.x + s.nx * 1.7, p.z + s.nz * 1.7]; if ((p.state !== 'mark' && p.state !== 'stake') || !world.free(g[0], g[1], 1) || list.length > 60) continue; list.push({ go: g, carry: 'tape' }, { do: 'stoop', secs: 1.8, carry: 'tape', face: [p.x, p.z] }, { do: 'spray', secs: 2.2, carry: 'paint', face: [p.x, p.z] }); } }); return list; };
   /** The crew get their own shovel, from where the big tools were set down. Nobody tells them. */
   const fetch = () => { const p = yard.build.kit?.at; return p && !room.tight && world.free(p[0], p[1], 1) ? [{ go: p }, { do: 'stoop', secs: 1.1, face: near(p, 1, 0) }] : []; };
+  /** What the one who rakes does. While they are away with a tool (play/bring.js) it waits. */
+  let lent = false, chores = null; const rake = (l) => { chores = l; if (!lent) tidy.give(l); };
   function orders() {
     const i = Math.min(last, Math.max(0, yard.build.pass?.side?.i ?? 2)), face = (s) => { const q = fence.sides[i]; return [s[0] - q.nx * 10, s[1] - q.nz * 10]; };
-    if (yard.build.done) { [hauler, tidy, pipe].forEach((c, k) => { if (!c) return; const p = roam(2, 14); c.give([{ go: p }, { do: 'wave', secs: 2.4, face: yard.spot(Math.min(last, k % 3), 30, 0) }, { do: 'idle', secs: 5, face: yard.spot(Math.min(last, (k + 1) % 3), 30, 0) }]); }); return; }
+    if (yard.build.done) { [hauler, tidy, pipe].forEach((c, k) => { if (!c) return; const p = roam(2, 14), give = c === tidy ? rake : c.give; give([{ go: p }, { do: 'wave', secs: 2.4, face: yard.spot(Math.min(last, k % 3), 30, 0) }, { do: 'idle', secs: 5, face: yard.spot(Math.min(last, (k + 1) % 3), 30, 0) }]); }); return; }
     const a = beside(i, 11, 16), b = beside(i, 11, 16), home = near(pile, 2.6, 1);
     if (!H.hauling && fence.spec.farm) hauler.give([{ go: home }, { do: 'set', secs: 1.4, face: pile }, { go: a, carry: 'frails' }, { do: 'idle', secs: 1.4, carry: 'frails', face: face(a) }, { do: 'set', secs: 1.2, face: face(a) }, { go: home }, { do: 'set', secs: 1.4, face: pile }, { go: b, carry: 'bucket' }, { do: 'idle', secs: 2.2, face: face(b) }]);      // farm fence has no concrete: rails, and a bucket of staples
     else if (!H.hauling) hauler.give([{ go: home }, { do: 'set', secs: 1.4, face: pile }, { go: a, carry: 'bag' }, { do: 'idle', secs: 1.2, carry: 'bag', face: face(a) }, { do: 'set', secs: 1.2, face: face(a) }, { go: home }, { do: 'set', secs: 1.4, face: pile }, { go: b, carry: 'bucket' }, { do: 'idle', secs: 2.2, face: face(b) }]);
     // the dirt beside every post on the side you just finished needs raking out
-    if (i > 0) { const s = fence.sides[i - 1], list = []; for (const k of s.posts.slice(1, -1)) { const p = fence.posts[k], g = [p.x + s.nx * 3.4, p.z + s.nz * 3.4]; if (!world.free(g[0], g[1], 1)) continue; list.push({ go: g, carry: 'shovel' }, { do: 'dig', secs: 4.5, face: [p.x + s.nx, p.z + s.nz] }); } if (list.length) tidy.give([...fetch(), ...list]); }
-    else if (marks().length) tidy.give(marks());
-    else { const p = [tidy.state.x, tidy.state.z], q = beside(1, 11, 16); tidy.give([...fetch(), { do: 'dig', secs: 7, face: near(p, 3, 1), carry: 'shovel' }, { go: q, carry: 'shovel' }, { do: 'dig', secs: 8, face: near(q, -3, 1), carry: 'shovel' }, { do: 'idle', secs: 2, face: near(q, 4, 4), carry: 'shovel' }, { go: p, carry: 'shovel' }]); }       // raking out the far end, not standing on the hauler's toes
+    if (i > 0) { const s = fence.sides[i - 1], list = []; for (const k of s.posts.slice(1, -1)) { const p = fence.posts[k], g = [p.x + s.nx * 3.4, p.z + s.nz * 3.4]; if (!world.free(g[0], g[1], 1)) continue; list.push({ go: g, carry: 'shovel' }, { do: 'dig', secs: 4.5, face: [p.x + s.nx, p.z + s.nz] }); } if (list.length) rake([...fetch(), ...list]); }
+    else if (marks().length) rake(marks());
+    else { const p = [tidy.state.x, tidy.state.z], q = beside(1, 11, 16); rake([...fetch(), { do: 'dig', secs: 7, face: near(p, 3, 1), carry: 'shovel' }, { go: q, carry: 'shovel' }, { do: 'dig', secs: 8, face: near(q, -3, 1), carry: 'shovel' }, { do: 'idle', secs: 2, face: near(q, 4, 4), carry: 'shovel' }, { go: p, carry: 'shovel' }]); }       // raking out the far end, not standing on the hauler's toes
     if (pipe) { const c = roam(3, 13), d = roam(3, 13); pipe.give([{ go: c, carry: 'rail' }, { do: 'idle', secs: 7, carry: 'rail', face: near(c, 8, 3) }, { go: d, carry: 'rail' }, { do: 'idle', secs: 8, carry: 'rail' }]); }
   }
   const H = {
-    crew, pile, tap, roam, hauler, hauling: false,
+    crew, pile, tap, roam, hauler, tidy, hauling: false, take() { lent = true; }, free() { if (lent) { lent = false; tidy.give(chores || [{ do: 'idle', secs: 5 }]); } },
     /** Some Projects get a third man, with a length of pipe on his shoulder (play/cast.js). */
     third() { pipe = man(3, apart(), 4.6); return pipe; },
     /** What's lying around. mh.add does nothing on Calm. */

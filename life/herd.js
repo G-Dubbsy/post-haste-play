@@ -20,7 +20,7 @@ const { sin, cos, abs, min, max, hypot, atan2, floor, ceil, sqrt, exp, PI } = Ma
 export const COW = {
   r: 3.9, first: 90, every: [180, 240], stay: 180,                              // how much room she takes, when the first one gets out, how long until the next, how long before she goes home by herself
   walk: 2.4, herded: 4.6, hurry: 8.5, turn: 1.7,                                // how fast
-  shy: 12, step: 5, patience: 3, near: 22, bonus: 1,                            // herded from this close, makes room from this close after this long, the last feet by herself, seconds of herding that count as help
+  shy: 12, step: 5, patience: 3, near: 22, bonus: 1, line: [45, 80],                      // herded from this close, makes room from this close after this long, the last feet by herself, seconds of herding that count as help
   edge: 2, wire: 1.6, room: 5.5, ahead: 2.4, runs: 22,                          // kept from the old fence, from new wire, from both when she picks a spot, and how early and how fast she clears off for a machine
 };
 export const COWSTATES = ['graze', 'look', 'stroll', 'gap', 'wait', 'home', 'away', 'aside'];
@@ -38,7 +38,7 @@ export function cowWalls(f) {
   return out;
 }
 
-export function makeHerd(S, { rng, blockers = () => [], emit = () => {}, count = 4 } = {}) {
+export function makeHerd(S, { rng, blockers = () => [], fence = () => null, emit = () => {}, count = 4 } = {}) {
   const F = S?.field; if (!F?.paddock?.length || !F.work?.length || !F.gap) return null;
   const R = { next: () => rng.next(), range: (a, b) => a + (b - a) * rng.next(), chance: (p) => rng.next() < p }, G = F.gap, P = F.paddock, K = F.work, nl = hypot(G.nx, G.nz) || 1, nx = G.nx / nl, nz = G.nz / nl, wide = max(1.6, G.w / 2 - 1.6);
 
@@ -89,6 +89,11 @@ export function makeHerd(S, { rng, blockers = () => [], emit = () => {}, count =
       let s = R.range(0, 5) + (e < COW.room ? -12 : 0) + (w < COW.room ? -14 : 0) - abs(w - 8) * 0.5; if (from) s += hypot(from.x - x, from.z - z) * 1.2; else if (!c.out) s -= hypot(homeAt[0] - x, homeAt[1] - z) * 0.05; if (abs(gapS(x, z)) < 9 && abs(gapT(x, z)) < 9) s -= 15; if (s > top) { top = s; best = [x, z]; }
     } return best;
   }
+  /** A spot on the line of the new fence where no wire is up yet, that she can see from here. */
+  function onLine(c) {
+    const f = fence(), L = []; for (const r of f?.runs || []) { const s = f.sides[r.side]; if (!s || r.gate || (r.mesh && r.mesh.state !== 'none')) continue; for (let k = r.s0 + 6; k < r.s0 + r.len - 5; k += 7) for (const o of [0, 4, -4]) { const x = s.ax + s.ux * k + s.nx * o, z = s.az + s.uz * k + s.nz * o, d = hypot(x - c.x, z - c.z); if (d > 6 && d < 170 && land[at(x, z)] === 2 && gapFar(x, z) < Infinity && clear(c, c.x, c.z, x, z)) { L.push([x, z]); break; } } }
+    return L.length ? L[floor(R.next() * L.length)] : null;
+  }
   /** The next bit of the way to the gap: as far along it as she can see. */
   function towardGap(c) { let i = at(c.x, c.z), g = null; if (i < 0 || !(far[i] < Infinity)) return null; for (let k = 0; k < 14 && far[i] > C; k++) { const a = i % nc, b = (i - a) / nc; let n = i; for (const [u, v] of D8) { const p = a + u, q = b + v; if (p < 0 || q < 0 || p >= nc || q >= nr) continue; const j = q * nc + p; if (far[j] < far[n] && !(u && v && (far[b * nc + p] === Infinity || far[q * nc + a] === Infinity))) n = j; } if (n === i) break; i = n; if (g && !clear(c, c.x, c.z, cx(i), cz(i))) break; g = [cx(i), cz(i)]; } return g; }
   /** One step towards (dx, dz). boxes: parked machines are in the way too. */
@@ -134,7 +139,7 @@ export function makeHerd(S, { rng, blockers = () => [], emit = () => {}, count =
       else if (c.state === 'gap') { const g = towardGap(c), d = gapFar(c.x, c.z); if (d < -sIn + 5 || c.until < 0) { if (c.until < 0) { next = 20; set(c, 'graze', 5); } else set(c, 'wait', R.range(2.5, 4.5)); } else if (g) { dx = g[0] - c.x; dz = g[1] - c.z; v = COW.walk; } else { next = 20; set(c, 'graze', 5); } }
       else if (c.state === 'wait') { const w = wrap(headTo(nx, nz) - c.h); c.h = wrap(c.h + clamp(w, -dt, dt)); if (!wayOut) { next = 20; set(c, 'graze', 6); } else if (c.until < 0 && !pulling && !people.some((p) => hypot(p.x - G.x, p.z - G.z) < 14)) { c.out = true; c.went = false; c.outFor = 0; c.helped = 0; c.home = false; emit('cowOut', { x: G.x, y: 4, z: G.z }); set(c, 'stroll', 30, [pOut[0], pOut[1]]); c.first = true; } else if (c.until < -40) { next = 30; set(c, 'graze', 6); } }
       else if (c.state === 'stroll' || c.state === 'aside') {
-        const g = c.goal, d = g ? hypot(g[0] - c.x, g[1] - c.z) : 0; if (!g || d < 2 || c.until < 0) { if (c.first && c.out && d < 3) { c.first = false; const q = pick(c, 18, 60) || pick(c, 6, 20); if (q) set(c, 'stroll', 40, q); else set(c, 'graze', 8); } else { c.first = false; set(c, 'graze', R.range(8, 22)); } } else { if (c.first) [dx, dz] = through(c, g, 1); else { dx = g[0] - c.x; dz = g[1] - c.z; } v = COW.walk * (c.state === 'aside' ? 1.5 : clamp(d / 5, 0.5, 1)); }
+        const g = c.goal, d = g ? hypot(g[0] - c.x, g[1] - c.z) : 0; if (!g || d < 2 || c.until < 0) { if (c.first && c.out && d < 3) { c.first = false; const l = onLine(c), q = l || pick(c, 18, 60) || pick(c, 6, 20); c.line = !!l; if (q) set(c, 'stroll', l ? 90 : 40, q); else set(c, 'graze', 8); } else if (c.line) { c.line = c.first = false; set(c, 'graze', R.range(...COW.line)); } else { c.first = false; set(c, 'graze', R.range(8, 22)); } } else { if (c.first) [dx, dz] = through(c, g, 1); else { dx = g[0] - c.x; dz = g[1] - c.z; } v = COW.walk * (c.state === 'aside' ? 1.5 : clamp(d / 5, 0.5, 1)); }
       } else if (c.state === 'away') { if (c.until < 0) set(c, 'look', R.range(1.5, 3)); }
       else if (c.state === 'look') { if (c.until < 0) set(c, 'graze', R.range(7, 18)); }
       else if (c.until < 0) { const r = R.next(); if (r < 0.3) set(c, 'look', R.range(2.5, 6)); else { const g = !c.out && trough && r > 0.88 && !cows.some((o) => o !== c && hypot(o.x - trough[0], o.z - trough[1]) < 11) && hypot(trough[0] - c.x, trough[1] - c.z) > 8 ? (() => { const l = hypot(trough[0] - c.x, trough[1] - c.z), g2 = [trough[0] - (trough[0] - c.x) / l * 5.5, trough[1] - (trough[1] - c.z) / l * 5.5]; return can(c, ...g2) && clear(c, c.x, c.z, ...g2) ? g2 : null; })() : pick(c, 5, c.out ? 26 : 34); if (g) set(c, 'stroll', 30, g); else set(c, 'graze', 6); } }

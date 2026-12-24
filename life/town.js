@@ -47,17 +47,24 @@ export function makeTown(street) {
   for (const l of lots) if (!l.near) for (const v of l.house.vols) { const [x, z] = lotToWorld(l, (v.x0 + v.x1) / 2, (v.z0 + v.z1) / 2); solids.push({ x, z, hx: (v.x1 - v.x0) / 2, hz: (v.z1 - v.z0) / 2, rot: l.rot, top: 20, tag: 'house' }); }
 
   // ── Doors and driveways ──
-  const homes = lots.map((lot, i) => {
+  const homeOf = (lot, i) => {
     const H = lot.house, P = H.porch, d = H.drive, wide = d.x1 - d.x0 > 15, cars = (lot.items || []).filter((it) => it.t === 'car');
     const at = (x, z) => lotToWorld(lot, x, z), dx = wide ? d.x0 + (d.x1 - d.x0) * 0.75 : (d.x0 + d.x1) / 2;
     const bent = Math.abs(bend(lot.u)) > 0.01 || (land?.slope && Math.abs(land.slope(lot.u)) > 1e-4);
     return { i, lot, side: lot.side, u: lot.u, v: lot.v, door: at(H.door.x, H.door.z), inside: at(H.door.x, H.door.z - 3.5), sill: at(H.door.x, H.door.z + 1.8), top: at(P.stair ?? H.door.x, P.z1 - 0.6), foot: at(P.stair ?? H.door.x, P.z1 + 3.4), out: wrap(lot.rot + Math.PI), porchY: P.y, doorCol: H.doorCol || '#5c3a26', porch: P,
       drive: { x: at(dx, 0)[0], lx: dx, z0: d.z0, depth: -d.z0 }, carThere: cars.length > 0, bent };
-  });
+  }, homes = lots.map(homeOf);
 
   const town = { street: S, place, ground, driveGround, bend, height, onRoad, cross, homes, solids, box: { X0, X1, Z0, Z1 }, customer: homes.find((h) => h.lot === S.customer) || homes[0] };
-  town.nav = makeNav(town, X0, X1, Z0, Z1, CELL);
+  const main = makeNav(town, X0, X1, Z0, Z1, CELL); town.nav = main;
   for (const h of homes) h.ok = !h.bent && town.nav.open(...h.foot) && !!town.nav.path(...h.foot, h.foot[0], h.side * WALK, 'person');
+  // The farm and the industrial yard are far outside the part people walk in. Each has its own door and its own piece of ground to walk on, made when somebody first asks for it.
+  const sites = (S.sites || []).filter((l) => (l.field || l.works) && !lots.includes(l)).map((lot) => { const m = 50, P = [[-1, m], [1, m], [-1, -lot.depth - m], [1, -lot.depth - m]].map(([a, z]) => lotToWorld(lot, a * (lot.w / 2 + m), z)), xs = P.map((p) => p[0]), zs = P.map((p) => p[1]); return { lot, box: [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)], nav: null, home: null }; }); let stood = [];
+  const open1 = (s) => { if (!s.nav) { s.home = homeOf(s.lot, -1); const own = s.lot.house.vols.map((v) => { const [x, z] = lotToWorld(s.lot, (v.x0 + v.x1) / 2, (v.z0 + v.z1) / 2); return { x, z, hx: (v.x1 - v.x0) / 2, hz: (v.z1 - v.z0) / 2, rot: s.lot.rot, tag: 'house' }; }); s.nav = makeNav({ ...town, solids: [...solids, ...own], homes: [s.home] }, ...s.box, CELL); s.nav.block(stood); s.home.ok = !!s.nav.nearest(...s.home.foot, 6); } return s; };
+  const here = (x, z) => { if (x >= X0 && x <= X1 && z >= Z0 && z <= Z1) return main; for (const s of sites) if (x > s.box[0] && x < s.box[1] && z > s.box[2] && z < s.box[3]) return open1(s).nav; return main; };
+  if (sites.length) town.nav = { open: (x, z) => here(x, z).open(x, z), sight: (ax, az, ...r) => here(ax, az).sight(ax, az, ...r), nearest: (x, z, r) => here(x, z).nearest(x, z, r), path: (ax, az, ...r) => here(ax, az).path(ax, az, ...r), cost: (x, z) => here(x, z).cost(x, z), block(list) { stood = list; main.block(list); for (const s of sites) s.nav?.block(list); } };
+  /** The home of a lot, also one out of town. */
+  town.homeOf = (lot) => { const s = sites.find((q) => q.lot === lot); return s ? open1(s).home : homes.find((h) => h.lot === lot) || null; };
   return town;
 }
 

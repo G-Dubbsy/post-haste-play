@@ -21,7 +21,8 @@ import { BIG, STEPPED, LEVELS, TOP, ROOM, roomOf, toolsFor, kindsOfCall, buyTool
 import { makePics } from './toolpics.js';
 import { SKINS } from '../shared/skins.js';
 import { makeShop, cardKeys, daySheet } from './shopcard.js';
-import { book, owns, has, rent, short, goodOf, due, payLawn, rutsLeft, perkOf, loadOf, loadsFor, bulkOf, weights, fill as fillUp, bulk, dropOff } from './spend.js';
+import { makeShopLoad } from './shopload.js';
+import { book, owns, has, rent, short, goodOf, due, payLawn, rutsLeft, perkOf, loadOf, loadsFor, bulkOf, weights, dropOff } from './spend.js';
 import { emit, on } from '../shared/bus.js';
 import { byMachine } from '../fence/driven.js';
 
@@ -71,11 +72,12 @@ export function makeCareer(X) {
   let watched = null, fined = 0; const watch = (Bd) => { watched = Bd; fined = 0; let v = Bd.money; Object.defineProperty(Bd, 'money', { configurable: true, enumerable: true, get: () => v, set(n) { if (n < v) fined += v - n; v = n; } }); };
   on('money', (d) => { if (!d.far && d.amount < 0) fined = Math.max(0, fined + d.amount); });
   /** Everybody's money: what he earned, and what the friend did. */
-  const earned = () => X.build.money + (duo && !guest ? duo.earned : 0);
+  /** Everybody's money of this Project. With two the customer's tip is shared on the finished card (duo/game.js), so it is not in anybody's own money. */
+  const earned = () => X.build.money + (duo && !guest ? duo.earned + (X.build.done && duo.ended ? duo.ended.two.reduce((a, p) => a + (p.tip || 0), 0) : 0) : 0);
   let lawn = null; const nameOfCall = (c) => `${c.num} ${c.street || S.name}`;
   function settle() { if (!current || going) return; /* on the way to the next one: that yard's money is in already */ const Bd = X.build; if (Bd.done && banked === null) { banked = earned(); finish(co, current.at, pack(X.fence, current.J), banked, nameOfCall(current), (watched === Bd ? fined : 0) + (Number(duo?.now.fz) || 0)); didIt(); const F = X.marks.feet, ft = calm() ? 0 : F.customer + F.neighbour; lawn = { ft, cost: payLawn(co, ft) }; if (haul.cargo) co.machine = haul.cargo.kind; save(); } else if (banked !== null && Math.round(earned()) !== Math.round(banked)) { const v = earned(); bank(co, v - banked); banked = v; } }
   /** Who did what today, for the day sheet: the host first. */
-  function didIt() { if (!duo?.had || !duo.ended) return; const L = co.today.did ||= []; duo.ended.two.forEach((p, i) => { const q = L[i] ||= { name: '', n: 0, money: 0, posts: 0, holes: 0, downs: 0 }; q.name = p.name; q.n++; for (const k of ['money', 'posts', 'holes', 'downs']) q[k] += Math.round(p[k] || 0); }); }
+  function didIt() { if (!duo?.had || !duo.ended) return; const L = co.today.did ||= []; duo.ended.two.forEach((p, i) => { const q = L[i] ||= { name: '', n: 0, money: 0, posts: 0, holes: 0, downs: 0 }; q.name = p.name; q.n++; for (const k of ['money', 'tip', 'posts', 'holes', 'downs']) q[k] = (q[k] || 0) + Math.round(p[k] || 0); }); }
   /** Nothing that digs came along, and nothing is on its way: the holes are dug by hand (fence/passes/handdig.js). */
   // no post of this Project within 160 ft of the machine. Every post counts: a farm's first side runs a long way past its first post
   const farOff = (d) => X.fence.posts.every((p) => hypot(d.state.x - p.mx, d.state.z - p.mz) > 160);
@@ -124,10 +126,10 @@ export function makeCareer(X) {
   };
   // ── the load: what the truck and the trailer hold, in feet of fence. The rest waits at the shop ──
   const piecesOf = (L) => weights(L.total, bulkOf({ ...X.fence, feet: X.yard.feet })), roomNow = () => loadOf(co, !!haul.cargo && haul.onDeck(haul.cargo));
-  /** The crew fills the truck: what the work still wants, as far as it fits. */
-  function stockUp(L, want) { const w = piecesOf(L), on = Object.fromEntries(KINDS.map((k) => [k, L.onTruck[k] || 0])), room = roomNow() - bulk(on, w), put = room > 0.5 ? fillUp(want, room, w) : {}; let n = 0; L.rest = {}; for (const k of KINDS) { const p = put[k] || 0; n += p; L.onTruck[k] = on[k] + p; L.rest[k] = Math.max(0, (want[k] || 0) - p); } L.refresh(); return n; }
+  /** Loading by hand, and what the crew asks for the rest (play/shopload.js). Calm and temp fence: the truck stands ready, as it always did. */
+  const SL = makeShopLoad({ X, co, shop, cash, curb, inShopBox, room: () => roomNow(), weights: (L) => piecesOf(L), homes: () => [[hs.x0 + 9, -11], [hs.x0 + 29, -11], [hs.x0 + 19.5, -13]], pay(m) { co.money -= m; book(co, 'load', 'The yard crew, loading', -m); save(); packed = ''; } }), byHand = () => !calm() && !X.fence.spec.temp;
   const restOf = (L) => (L?.rest ? KINDS.reduce((a, k) => a + L.rest[k], 0) : 0);
-  function firstLoad(L) { L.byFoot = true; if (calm() || X.fence.spec.temp) return; const all = { ...L.onTruck }; for (const k of KINDS) L.onTruck[k] = 0; stockUp(L, all); }
+  function firstLoad(L) { L.byFoot = true; if (byHand()) { SL.step(0); SL.first(L); } }
   const loadWords = (c) => { const n = calm() ? 1 : loadsFor(co, c.J, c.digs); return n > 1 ? `<br>${n} loads with your truck` : ''; };
   // ── the post pounder machine along today: every post of every call that can be driven is ──
   const canDrive = (J) => !J.spec?.temp && !J.spec?.farm && !J.old && J.shape !== 'dogrun' && J.spec?.driven !== 'machine'; let built = B.project; for (const c of calls) c.J0 = c.J;
@@ -152,7 +154,7 @@ export function makeCareer(X) {
     const draw = () => {
       if (!canTake(machine)) machine = 'auger'; const c = calls.find((q) => q.at === pickAt), fee = c.digs && !has(co, machine) ? goodOf(machine).rent : 0, el = card(`<h1>POST HASTE</h1><p class="big">Career: a day at the shop</p>${head()}${B.day.moved ? '<p>The company moved to a new part of town: every address on the last street has its fence.</p>' : ''}<p><b>Today's calls.</b> Pick one:</p><div class="row calls">${left().map((q) => callBtn(q, 'data-pick')).join('')}</div>
         ${c.digs ? `<p><b>On the trailer:</b></p><div class="row" id="mach">${MACHINES.map((m) => `<button class="pick${m.id === machine ? ' on' : ''}" ${canTake(m.id) ? `data-m="${m.id}"` : 'disabled'}>${m.name}<small>${m.note}<br><b>${rentWords(m.id)}</b></small></button>`).join('')}</div>` : c.J.spec?.temp ? '<p>Temp fence: the trailer is full of panels, bases, clamps and sandbags. No machine.</p>' : `<p>Every post on this one is driven: no holes, so no machine on the trailer.${c.J.spec?.driven === 'machine' ? ' The one with the post pounder is dropped off there.' : ''}</p>`}
-        ${onTruck()}<div class="row"><button class="pick" id="shop">Buy and rent<small>Trucks, trailers, machines, tools: what is yours and what is for sale</small></button></div><p>The yard crew loads the material. Come back to the shop any time to swap the machine or top up the load.</p><div class="row" id="dial"></div><div class="row"><button class="go">Start the day${fee ? `<small style="display:block;font-size:13px;margin-top:4px">${cash(fee)} rent</small>` : ''}</button><button class="pal" id="friend">Play with a friend</button>${duo ? '' : '<button class="pal" onclick="location.href=\'index.html\'">Quick Build instead</button>'}</div>${duo ? '<p class="mate"></p>' : ''}
+        ${onTruck()}<div class="row"><button class="pick" id="shop">Buy and rent<small>Trucks, trailers, machines, tools: what is yours and what is for sale</small></button></div><p>You load the truck yourself. What you leave behind when you drive off, the yard crew loads, for money. Come back to the shop any time to swap the machine or for another load.</p><div class="row" id="dial"></div><div class="row"><button class="go">Start the day${fee ? `<small style="display:block;font-size:13px;margin-top:4px">${cash(fee)} rent</small>` : ''}</button><button class="pal" id="friend">Play with a friend</button>${duo ? '' : '<button class="pal" onclick="location.href=\'index.html\'">Quick Build instead</button>'}</div>${duo ? '<p class="mate"></p>' : ''}
         <p class="keys"><b>B</b> today's board &nbsp; <b>WASD</b> move &nbsp; <b>mouse</b> look &nbsp; <b>Space</b> work &nbsp; <b>E</b> get in and out &nbsp; <b>Esc</b> free the mouse</p>`, ' day');
       hud.onIntro?.($('dial')); for (const b of el.querySelectorAll('[data-pick]')) b.onclick = () => { pickAt = b.dataset.pick; pack1(); draw(); }; el.querySelector('#shop').onclick = () => store.open('trucks', '', draw); for (const b of el.querySelectorAll('[data-m]')) b.onclick = () => { machine = b.dataset.m; draw(); }; el.querySelector('#friend').onclick = friend; duo?.onMate?.();
       const go = el.querySelector('.go'); go.onclick = async () => { go.onclick = null; go.textContent = 'Loading the trailer…'; await begin(start); }; go.focus();
@@ -165,7 +167,7 @@ export function makeCareer(X) {
     const c = calls.find((q) => q.at === pickAt); if (c.digs && rent(co, machine)) bring(machine); if (!has(co, machine)) machine = 'auger'; const m = c.digs ? rigOf(machine) : null; co.machine = machine; haul.carry(m, park); X.kit?.refresh();
     going = c; if (c.at !== S.customer.key || c.J !== built) { duo?.turn(callNow()); await X.switchTo(lotOf(c.at), c.J, route); } else { haul.retarget(X.yard, route(S.truck)); if (digsM(m)) X.yard.digWith?.(m); }
     current = c; going = null; built = c.J; banked = null; lawn = null; phase = 'work'; machineIn(c); co.today.at = c.at; save(); hud.hideCard();
-    const t = truck.state; me.jump(t.x, t.z, t.heading); me.state.mode = 'truck'; haul.look(t.heading); await start(); haul.look(t.heading); hud.say(`Day ${co.day}. Drive to ${c.num} ${S.name}`, 5);
+    const t = truck.state; const foot = !X.how.level || c.J.spec?.temp ? null : SL.stand(); if (foot) { me.jump(...foot); me.state.mode = 'walk'; } else { me.jump(t.x, t.z, t.heading); me.state.mode = 'truck'; } const look = foot ? foot[2] : t.heading; haul.look(look); await start(); haul.look(look); hud.say(`Day ${co.day}. ${foot ? 'Load the truck for' : 'Drive to'} ${c.num} ${S.name}`, 5);
   }
   // ── the next call, in the same page ──
   async function take(at) {
@@ -174,17 +176,18 @@ export function makeCareer(X) {
     current = c; built = c.J; banked = null; lawn = null; seen = false; machineIn(c); co.today.at = at; save(); hud.say(`Next: ${c.num} ${S.name}. Follow the arrow`, 5); return true;
   }
   function board() {
-    if (phase !== 'work') return; const L = left(), el = card(`<h2>Today's board</h2>${head()}${L.length ? `<div class="row next">${L.map((q) => callBtn(q, 'data-at')).join('')}</div>` : '<p>No more calls today. Back to the shop and call it a day.</p>'}<div class="row">${up?.linked || (!duo && begun()) ? '' : `<button id="friend">${duo ? 'Invite a friend' : 'Play with a friend'}</button>`}<button class="stay">Close</button></div>`); const fr = el.querySelector('#friend'); if (fr) fr.onclick = friend;
+    if (phase !== 'work') return; const L = left(), el = card(`<h2>Today's board</h2>${head()}${L.length ? `<div class="row next">${L.map((q) => callBtn(q, 'data-at')).join('')}</div>` : '<p>No more calls today. Back to the shop and call it a day.</p>'}<div class="row">${SL.on ? `<button class="pick" id="top">${crewWords()}</button>` : ''}${up?.linked || (!duo && begun()) ? '' : `<button id="friend">${duo ? 'Invite a friend' : 'Play with a friend'}</button>`}<button class="stay">Close</button></div>`); const fr = el.querySelector('#friend'); if (fr) fr.onclick = friend; const tp = el.querySelector('#top'); if (tp) tp.onclick = () => { hud.say(loadUp(), 5); close(); };
     for (const b of el.querySelectorAll('[data-at]')) b.onclick = () => take(b.dataset.at); el.querySelector('.stay').onclick = close;
   }
   // ── at the shop: swap the machine, top up, the board, call it a day ──
-  function topUp() { const L = haul.load; if (!L) return 0; const want = {}; for (const k of KINDS) want[k] = Math.max(0, L.spots.reduce((a, sp) => a + Math.max(0, (sp.want[k] || 0) - (sp.used[k] || 0) - (sp.have[k] || 0)), 0) - (L.onTruck[k] || 0)); if (!calm() && !X.fence.spec.temp) return stockUp(L, want); let n = 0; for (const k of KINDS) { L.onTruck[k] = (L.onTruck[k] || 0) + want[k]; n += want[k]; } L.refresh(); return n; }
+  function topUp() { const L = haul.load; if (!L) return 0; const want = {}; for (const k of KINDS) want[k] = Math.max(0, L.spots.reduce((a, sp) => a + Math.max(0, (sp.want[k] || 0) - (sp.used[k] || 0) - (sp.have[k] || 0)), 0) - (L.onTruck[k] || 0)); let n = 0; for (const k of KINDS) { L.onTruck[k] = (L.onTruck[k] || 0) + want[k]; n += want[k]; } L.refresh(); return n; }
   function swapTo(id) { if (id !== 'none' && !has(co, id)) return ''; const q = id === 'none' ? null : rigOf(id); haul.carry(q, park); if (digsM(q)) X.yard.digWith?.(q); if (q) co.machine = q.kind; save(); return q ? `The crew put the ${nameOf(q)} on the trailer` : 'Machine parked'; }
-  function loadUp() { const n = topUp(), more = restOf(haul.load); return n ? `${n} more pieces on the truck${more ? '. One more load after this one' : ', and that is all of it'}` : more ? 'The truck is full' : 'The truck already has everything this one needs'; }
+  function loadUp() { if (byHand()) { SL.visit(); return SL.crew() || 'The truck already has everything this one needs'; } const n = topUp(); return n ? `${n} more pieces on the truck, and that is all of it` : 'The truck already has everything this one needs'; }
+  const crewWords = () => (SL.on ? `The yard crew loads it<small>${SL.fee ? cash(SL.fee) : 'Nothing more fits'}. Yourself: free</small>` : 'Top up the load');
   function shopCard(note = '') {
-    const m = haul.cargo, on = m && haul.onDeck(m), temp = !!X.fence.spec.temp && busy(), here = rigs.filter((q) => q !== (on ? m : null) && (atShop(q) || !has(co, q.kind)) && me.on !== q && duo?.body?.machine !== q), priced = (q) => (has(co, q.kind) ? '' : `<small>${rentWords(q.kind)}</small>`);
+    if (busy() && byHand()) SL.visit(); const m = haul.cargo, on = m && haul.onDeck(m), temp = !!X.fence.spec.temp && busy(), here = rigs.filter((q) => q !== (on ? m : null) && (atShop(q) || !has(co, q.kind)) && me.on !== q && duo?.body?.machine !== q), priced = (q) => (has(co, q.kind) ? '' : `<small>${rentWords(q.kind)}</small>`);
     const swap = temp ? '<p>Panels fill the trailer for this one: no machine.</p>' : `<p><b>On the trailer:</b> ${on ? `the ${nameOf(m)}` : 'no machine'}</p><div class="row">${here.map((q) => `<button class="pick" ${canTake(q.kind) ? `data-m="${q.kind}"` : 'disabled'}>${on ? 'Swap for the' : 'Load the'} ${nameOf(q)}${priced(q)}</button>`).join('')}${on ? `<button class="pick" data-m="none">Leave the ${nameOf(m)} here</button>` : ''}</div>`;
-    const el = card(`<h2>At the shop</h2>${head()}${note ? `<p><b>${note}</b></p>` : ''}${swap}${costs()}${onTruck()}<div class="row"><button class="pick" id="shop">Buy and rent<small>Trucks, trailers, machines, tools</small></button>${busy() && haul.load ? `<button class="pick" id="top">${restOf(haul.load) ? 'Load the rest' : 'Top up the load'}</button>` : ''}<button class="pick" id="wash">Wash and repair<small>Truck and trailer. Free for now</small></button>${!busy() && left().length && !sundown(co, calm()) ? '<button class="pick" id="brd">Today\'s board</button>' : ''}<button class="pick" id="end">Call it a day${begun() ? '<small>The fence you started is dropped, unpaid</small>' : ''}</button></div><div class="row"><button class="stay">Back on the road</button></div>`, ' day');      // ' day': it scrolls on a low screen
+    const el = card(`<h2>At the shop</h2>${head()}${note ? `<p><b>${note}</b></p>` : ''}${swap}${costs()}${onTruck()}<div class="row"><button class="pick" id="shop">Buy and rent<small>Trucks, trailers, machines, tools</small></button>${busy() && haul.load ? `<button class="pick" id="top">${crewWords()}</button>` : ''}<button class="pick" id="wash">Wash and repair<small>Truck and trailer. Free for now</small></button>${!busy() && left().length && !sundown(co, calm()) ? '<button class="pick" id="brd">Today\'s board</button>' : ''}<button class="pick" id="end">Call it a day${begun() ? '<small>The fence you started is dropped, unpaid</small>' : ''}</button></div><div class="row"><button class="stay">${SL.on ? 'Load it yourself, or drive on' : 'Back on the road'}</button></div>`, ' day');      // ' day': it scrolls on a low screen
     for (const b of el.querySelectorAll('[data-m]')) b.onclick = () => { const id = b.dataset.m; if (id !== 'none' && rent(co, id)) bring(id); const w = swapTo(id); if (w) shopCard(w); };
     el.querySelector('#shop').onclick = () => store.open('trucks', '', () => shopCard()); const t = el.querySelector('#top'); if (t) t.onclick = () => shopCard(loadUp());
     el.querySelector('#wash').onclick = () => { const worn = [truck, trailer].some((q) => { const w = q.wear; return w.mud + w.wheels + w.dust + Object.values(w.dents).reduce((s, v) => s + v, 0) > 0.02; }); if (worn) { for (const q of [truck, trailer]) { q.wash(); q.repair(); } save(); } shopCard(worn ? 'Washed, straightened and painted' : 'It is already clean and straight'); };
@@ -214,12 +217,12 @@ export function makeCareer(X) {
   /** The friend's card on B: the board to look at, a way back to the truck, and the loading when the truck is at the shop. */
   function mateCard(say = '') {
     const m = haul.cargo, on = m && haul.onDeck(m), here = inShopBox() && abs(truck.state.speed) < 2, state = (c) => (co.done[c.at] !== undefined ? 'Done' : c === current ? 'You are on this one' : `About ${cash(c.pays)}`), swaps = here && !(X.fence.spec.temp && busy()) ? rigs.filter((q) => q !== (on ? m : null) && has(co, q.kind) && atShop(q) && me.on !== q && duo.body?.machine !== q) : [];
-    const el = card(`<h2>Today's board</h2>${head()}${say ? `<p><b>${say}</b></p>` : ''}<table>${calls.map((c) => `<tr><td>${c.num} ${c.street}<br><small>${c.kind}, ${c.feet} ft</small></td><td>${state(c)}</td></tr>`).join('')}</table><p>It is ${boss()}'s company: ${boss()} picks the calls and does the buying.</p>${here ? `<div class="row">${busy() && haul.load ? `<button class="pick" id="top">${restOf(haul.load) ? 'Load the rest' : 'Top up the load'}</button>` : ''}${swaps.map((q) => `<button class="pick" data-m="${q.kind}">${on ? 'Swap for the' : 'Load the'} ${nameOf(q)}</button>`).join('')}${on ? `<button class="pick" data-m="none">Leave the ${nameOf(m)} here</button>` : ''}</div>` : ''}<div class="row">${me.on || haul.ride ? '' : '<button id="seat">Sit in the truck</button>'}<button class="stay">Close</button></div>`, ' day');
+    const el = card(`<h2>Today's board</h2>${head()}${say ? `<p><b>${say}</b></p>` : ''}<table>${calls.map((c) => `<tr><td>${c.num} ${c.street}<br><small>${c.kind}, ${c.feet} ft</small></td><td>${state(c)}</td></tr>`).join('')}</table><p>It is ${boss()}'s company: ${boss()} picks the calls and does the buying.</p>${here ? `<div class="row">${busy() && haul.load ? `<button class="pick" id="top">${crewWords()}</button>` : ''}${swaps.map((q) => `<button class="pick" data-m="${q.kind}">${on ? 'Swap for the' : 'Load the'} ${nameOf(q)}</button>`).join('')}${on ? `<button class="pick" data-m="none">Leave the ${nameOf(m)} here</button>` : ''}</div>` : ''}<div class="row">${me.on || haul.ride ? '' : '<button id="seat">Sit in the truck</button>'}<button class="stay">Close</button></div>`, ' day');
     const ask = (v) => { duo.ask('shop', v); close(); }, t = el.querySelector('#top'), s = el.querySelector('#seat'); if (t) t.onclick = () => ask({ top: 1 }); for (const b of el.querySelectorAll('[data-m]')) b.onclick = () => ask({ m: b.dataset.m }); if (s) s.onclick = catchUp; el.querySelector('.stay').onclick = close;
   }
   const mates = {
     /** The friend's page, before the host has started the day. */
-    wait() { card(`<h1>POST HASTE</h1><p class="big">Career with ${boss()}</p><p>You work for ${boss()}'s company today. You start in the truck at the shop, in the passenger seat.</p><p class="big wait">Waiting for ${boss()} to pick a call and start the day…</p><p class="keys"><b>B</b> today's board &nbsp; <b>WASD</b> move &nbsp; <b>mouse</b> look &nbsp; <b>Space</b> work &nbsp; <b>E</b> get in and out &nbsp; <b>Esc</b> free the mouse</p>`); },
+    wait() { card(`<h1>POST HASTE</h1><p class="big">Career with ${boss()}</p><p>You work for ${boss()}'s company today. You start at the shop. The two of you load the truck, then ride along or take the wheel.</p><p class="big wait">Waiting for ${boss()} to pick a call and start the day…</p><p class="keys"><b>B</b> today's board &nbsp; <b>WASD</b> move &nbsp; <b>mouse</b> look &nbsp; <b>Space</b> work &nbsp; <b>E</b> get in and out &nbsp; <b>Esc</b> free the mouse</p>`); },
     /** The friend's page: the host took this call. */
     async follow(q) {
       const c = calls.find((k) => k.at === q?.at); if (!c) return; if (!!q.dr !== (c.J !== c.J0)) setJ(c, !!q.dr); hud.hideCard(); if (c.at !== S.customer.key || c.J !== built || current) await X.switchTo(lotOf(c.at), c.J, null);
@@ -228,7 +231,7 @@ export function makeCareer(X) {
     /** The day sheet, on the friend's page. */
     dayOver(m) { if (!m) return; phase = 'over'; dusk = [api.hour(), hud.clockNote()]; hear(String(m.co)); const el = sheet(plain(m.d)), b = el.querySelector('.go'); b.disabled = true; b.textContent = `Waiting for ${duo.pal.name} to start the next morning`; },
     get call() { return callNow(); }, get fined() { return Math.round(fined); },
-    pack() { if (!packed || performance.now() - packT > 300) { packed = books(); packT = performance.now(); } return { cr: packed, hr: Math.round(co.today.hour * 100) / 100 }; },
+    pack() { if (!packed || performance.now() - packT > 300) { packed = books(); packT = performance.now(); } return { cr: packed, sl: SL.pack(), hr: Math.round(co.today.hour * 100) / 100 }; },
     /** What went up since this morning, for a friend who comes in now. */
     day: () => ({ done: Object.fromEntries(Object.entries(co.done).filter(([k]) => !B.old.has(k))) }),
     /** Host: the friend loads up. */
@@ -239,16 +242,16 @@ export function makeCareer(X) {
   };
   if (guest) duo.onCall = mates.follow; if (guest) duo.onDay = mates.dayOver;
   const api = Object.defineProperties({
-    intro, board, draw: null, get phase() { return phase; }, get current() { return current; }, co, calls, homeOf, shopCard, /** The list of what is his and what is for sale. */ store, bring, take, over, topUp, box,
+    intro, board, draw: null, get phase() { return phase; }, get current() { return current; }, co, calls, homeOf, shopCard, /** The list of what is his and what is for sale. */ store, /** Loading by hand. */ load: SL, bring, take, over, topUp, box,
     hour: () => (dusk ? dusk[0] : calm() ? 13 : Math.min(co.today.hour, DAY.end)),
     /** The machine the work at this Project waits for. */
     digger: () => (digsM(haul.cargo) ? haul.cargo : auger),
-    key() { if (behind()) catchUp(); else if (guest) { if (phase === 'work') { if (cardUp()) close(); else mateCard(); } } else if (phase === 'work' && !haul.drive.on) board(); },
+    key() { if (behind()) catchUp(); else if (guest) { if (phase === 'work') { if (cardUp()) close(); else mateCard(); } } else if (phase === 'work' && SL.on && abs(truck.state.speed) < 3) { if (cardUp()) close(); else shopCard(); } else if (phase === 'work' && !haul.drive.on) board(); },
     step(dt) {
       if (guest) {      // told, not worked out
-        const N = duo.now; if (N.hr !== undefined) co.today.hour = N.hr; if (N.cr && N.cr !== heard) hear(heard = N.cr); X.yard.byHand ||= noDigger; if (watched !== X.build) watch(X.build); X.marks.ruts.soft = rutsLeft(co); if (haul.load) haul.load.byFoot = true; X.fence.perk = perk; return;
+        const N = duo.now; if (N.hr !== undefined) co.today.hour = N.hr; SL.hear(N.sl); SL.step(dt); if (N.cr && N.cr !== heard) hear(heard = N.cr); X.yard.byHand ||= noDigger; if (watched !== X.build) watch(X.build); X.marks.ruts.soft = rutsLeft(co); if (haul.load) haul.load.byFoot = true; X.fence.perk = perk; return;
       }
-      X.yard.byHand ||= noDigger; if (watched !== X.build) watch(X.build); X.marks.ruts.soft = rutsLeft(co); if (haul.load && !haul.load.byFoot) firstLoad(haul.load); X.fence.perk = perk; if (phase !== 'work') return; if (begun()) co.today.crew = Math.max(co.today.crew, X.help.crew.length);      // wages: whoever works beside him once a Project is begun
+      X.yard.byHand ||= noDigger; if (watched !== X.build) watch(X.build); X.marks.ruts.soft = rutsLeft(co); if (haul.load && !haul.load.byFoot && phase === 'work') firstLoad(haul.load); SL.step(dt); X.fence.perk = perk; if (phase !== 'work') return; if (begun()) co.today.crew = Math.max(co.today.crew, X.help.crew.length);      // wages: whoever works beside him once a Project is begun
       if (store.up && abs(truck.state.speed) > 4) close();      // driving off closes the shop
       const h0 = co.today.hour; tick(co, dt, calm()); if (co.today.late) co.today.hour = Math.min(co.today.hour, DAY.end);
       if (!calm() && h0 < DAY.low && co.today.hour >= DAY.low) hud.say('An hour of daylight left', 4); settle();
@@ -260,10 +263,11 @@ export function makeCareer(X) {
   X.view.tall = () => { const m = haul.cargo; return !!m && m !== auger && haul.onDeck(m); };
   // ── what the HUD shows for Career: the clock, the shop, the board ──
   hud.clockNote = () => (dusk ? dusk[1] : calm() ? `Day ${co.day}` : `${clockWords(co.today.hour)}${co.today.late ? ', working late' : ''}`);
+  hud.loadList = () => (phase === 'work' ? SL.list() : null);
   hud.digger = () => X.yard.rig?.() || auger;
   hud.career = (K) => {
     if (behind()) return { h: K('B', 'Catch up: into the truck'), mark: [truck.state.x, 8, truck.state.z, 'Truck'], loud: true };
-    if (phase !== 'work' || haul.drive.on || duo?.now.dv === 1) return null; const onT = me.on === truck; if (guest && !busy()) return onT ? { h: 'Drive back to the shop', mark } : haul.ride ? { h: `${duo.pal.name} picks the next call`, mark: null } : null;
+    if (phase !== 'work' || haul.drive.on || duo?.now.dv === 1) return SL.on && phase === 'work' ? SL.hint(K) : null; if (SL.on) { const q = SL.hint(K); if (q) return q; } const onT = me.on === truck; if (guest && !busy()) return onT ? { h: 'Drive back to the shop', mark } : haul.ride ? { h: `${duo.pal.name} picks the next call`, mark: null } : null;
     if (!busy()) return onT ? { h: left().length && !sundown(co, calm()) ? `${K('B', "Today's board")} &nbsp; Drive back to the shop` : 'Drive back to the shop to call it a day', mark } : null;
     if (X.build.hands && !X.build.pass && X.build.plan?.kind === 'dig' && !inShopBox()) { if (onT) return { h: `No machine here to dig with. Back to the shop for the auger or the mini excavator, or dig by hand`, mark, loud: true }; if (!handSaid) { handSaid = true; hud.say('No machine here: dig by hand, or drive back to the shop for one', 6); } return null; }
     if (X.yard.waiting && !inShopBox()) { const d = X.yard.rig?.() || auger; if (!(d === haul.cargo && haul.onDeck(d)) && me.on !== d && (onT || (!me.on && !me.state.near && !me.state.carry && !haul.nearRamps && !haul.nearRear)) && farOff(d)) return { h: 'No machine here to dig with. Back to the shop for the auger or the mini excavator', mark, loud: true }; }

@@ -11,6 +11,7 @@ import { mats } from '../actors/mats.js';
 import { makeLoader } from '../actors/loader.js';
 import { makeExcavator } from '../actors/excavator.js';
 import { POSES } from '../actors/poses.js';
+import { boarding, go } from '../actors/aboard.js';
 import { postPoint } from '../fence/shape.js';
 import { makeOf, tallOf, driveDepth, byMachine } from '../fence/driven.js';
 import { MACH, parkRig } from '../fence/passes/drive.js';
@@ -33,9 +34,9 @@ function buildMast(high) {
 }
 
 export function makeMastRig({ scene, world = null, place = null }) {
-  let R = null, F = null, m = null, mast = null, high = 10, box = null, rode = null; const S = { x: 0, z: 0, h: 0, y: 5 }, seat = new THREE.Vector3(), q = new THREE.Quaternion();
+  const last = new Map(), ground = place?.y ? (x, z) => place.y(x, z) : null; let leaving = null, R = null, F = null, m = null, mast = null, high = 10, box = null, rode = null; const S = { x: 0, z: 0, h: 0, y: 5 }, seat = new THREE.Vector3(), q = new THREE.Quaternion();
   const solid = (on) => { if (!world) return; if (on && !box) { box = { x: R.x, z: R.z, hx: 3.1, hz: 4, rot: R.h, top: 8, tag: 'yardrig' }; world.add(box); } else if (!on && box) { world.remove(box); box = null; } };
-  function clear() { solid(false); m?.dispose(); m = mast = R = F = rode = null; }
+  function clear() { solid(false); m?.dispose(); m = mast = R = F = rode = leaving = null; last.clear(); }
   function build(f) {
     clear(); F = f; R = f.rig; const D = f.posts.filter((p) => byMachine(f, p)); high = max(...D.map((p) => tallOf(f, p))) + driveDepth(f) + 2.9; m = (R.kind === 'ex' ? makeExcavator : makeLoader)({ x: R.x, z: R.z, heading: R.h, world: place ? { y: place.y, add() {}, remove() {} } : null, surface: place?.surface }); Object.assign(S, { x: R.x, z: R.z, h: R.h, y: high * 0.6 });
     mast = buildMast(high); const hang = R.kind === 'ex' ? m.tool : m.carriage; for (const c of [...hang.children]) c.visible = false; hang.add(mast.g); scene.add(m.obj);
@@ -44,10 +45,10 @@ export function makeMastRig({ scene, world = null, place = null }) {
     clear, get machine() { return m; }, get mast() { return mast; },
     update(dt, { fence: f, riders }) {
       if (!f?.rig) { if (m) clear(); return; } if (F !== f) build(f); if (!(dt > 0)) dt = 1e-3;
-      const w = riders.find((k) => k.state?.pose === 'ride' && k.state.mode === 'walk') || null, o = w?.person.obj, x0 = S.x, z0 = S.z, h0 = S.h;
-      if (w) { if (!w.mine) { R.on = true; R.x = w.state.x; R.z = w.state.z; R.h = w.state.heading; } S.x = o.position.x; S.z = o.position.z; S.h = o.rotation.y; solid(false); }
+      const w = riders.find((k) => k.state?.pose === 'ride' && k.state.mode === 'walk') || null, o = w?.person.obj, up = w && w.person !== rode?.person, x0 = S.x, z0 = S.z, h0 = S.h;
+      if (w) { if (!w.mine && !up && !w.person.going) { R.on = true; R.x = w.state.x; R.z = w.state.z; R.h = w.state.heading; } if (up || w.person.going) { S.x = R.x; S.z = R.z; S.h = R.h; } else { S.x = o.position.x; S.z = o.position.z; S.h = o.rotation.y; } solid(false); }
       else { if (rode && !rode.mine) { R.on = false; parkRig(f); } const dx = R.x - S.x, dz = R.z - S.z, d = hypot(dx, dz), k = d > 0.01 ? min(1, dt * max(5, d * 0.8) / d) : 1; S.x += dx * k; S.z += dz * k; if (d < 0.05) { if (!box && !R.on) solid(true); } else solid(false); }
-      rode = w; const jump = hypot(S.x - x0, S.z - z0) > 8, v = jump ? 0 : ((S.x - x0) * -sin(S.h) + (S.z - z0) * -cos(S.h)) / dt; if (jump) m.place(S.x, S.z, S.h);
+      if (rode && rode.person !== w?.person) leaving = { ...rode, t: 0 }; rode = w; const jump = hypot(S.x - x0, S.z - z0) > 8, v = jump ? 0 : ((S.x - x0) * -sin(S.h) + (S.z - z0) * -cos(S.h)) / dt; if (jump) m.place(S.x, S.z, S.h);
       // a skid steer keeps its arms low with the mast on; an excavator holds its boom out
       if (R.kind === 'ex') m.bit.depth = -2.2; m.follow(dt, S.x, S.z, S.h, clamp(v, -14, 14), !!w, R.kind === 'ex' ? { swing: 0, reach: MACH.ex.reach } : { fy: 1.2, up: 0 }); m.draw(dt, 1);
       const hang = mast.g.parent; mast.g.position.set(0, -hang.position.y + 0.06, R.kind === 'ex' ? 0 : -MACH.loader.reach - hang.position.z);
@@ -55,7 +56,12 @@ export function makeMastRig({ scene, world = null, place = null }) {
       const P = w?.pass, p = P && P.post != null ? (typeof P.post === 'number' ? f.posts[P.post] : P.post) : null, at = p && p.driven && p.state === 'post' && P.kind === 'drivem' && P.phase !== 'walk'; let y = high * 0.6, lean = 0;
       if (at) { const top = tallOf(f, p) + p.high / 12, a = postPoint(f, p, 0), b = postPoint(f, p, top), s = (f.t - (p.jolt ?? -9)) / MACH.beat, ax = b[0] - a[0], az = b[2] - a[2]; y = b[1]; if (P.phase === 'stand') y = tallOf(f, p) + driveDepth(f) + 0.5; else if (s < 1) y += LIFT * (s < 0.8 ? s / 0.8 : 1 - ((s - 0.8) / 0.2) ** 2); lean = -atan2(ax * cos(S.h) - az * sin(S.h), max(1, b[1] - a[1])); if (P.phase === 'stand') lean = 0; }
       S.y += (y - S.y) * min(1, dt * (at && P.phase !== 'stand' ? 40 : 5)); mast.block.position.y = S.y; mast.g.rotation.z += (lean - mast.g.rotation.z) * min(1, dt * 14);
-      if (w) { m.obj.updateMatrixWorld(true); m.seat.getWorldPosition(seat); m.seat.getWorldQuaternion(q); o.position.copy(seat); o.quaternion.copy(q); }
+      // on it: up from where he stood, then in the seat. Off it: down to where he stands now. The friend's place comes in a moment after the news, so he sits until it does
+      const inSeat = (p) => { m.obj.updateMatrixWorld(true); m.seat.getWorldPosition(seat); m.seat.getWorldQuaternion(q); p.obj.position.copy(seat); p.obj.quaternion.copy(q); };
+      if (up) { const from = last.get(w.person); w.person.going = from && hypot(from.x - S.x, from.z - S.z) < 12 ? boarding(m, from, 1, ground) : null; if (w.person.going) go(w.person, 0); }
+      if (w && !w.person.going) inSeat(w.person);
+      if (leaving) { const L = leaving, p = L.person, s = L.state, d = hypot(s.x - S.x, s.z - S.z); L.t += dt; if (p === w?.person || s.mode !== 'walk') leaving = null; else if (d < 3 && L.t < 0.4) inSeat(p); else { leaving = null; if (d < 12) { const to = { x: s.x, z: s.z, h: s.heading }; p.going = boarding(m, to, -1, ground); go(p, 0, to); } } }
+      for (const k of riders) { const O = k.person.obj; if (k !== w && !k.person.going && hypot(O.position.x - S.x, O.position.z - S.z) > 3) last.set(k.person, { x: O.position.x, z: O.position.z, h: O.rotation.y }); }
       void abs; void wrap; void makeOf;
     },
   };

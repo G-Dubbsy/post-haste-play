@@ -53,6 +53,14 @@ export const POSES = {
     for (const [s, k] of SIDES) { const i = k > 0 ? 1 : 0, up = rungs(c.gas, i), go = sin(PI * clamp(frac((c.gas + i) / 2) / 0.5, 0, 1)); foot(P, s, k * 0.3, ANKLE + up, -0.5 - up * 0.08 + go * 0.16, go * 0.3, k * 0.55); hand(P, s, k * 0.6, 4.6 + rungs(c.gas, 1 - i) * 0.8, -1, { bar: [0, 1, 0], pole: [k, -0.6, 0.5], curl: 1.6 }); }
     const sway = sin(PI * c.gas); set(P, { legs: 1, drop: 0.16, back: 0.02, shift: sway * 0.06, hp: 0.1, hy: 0, hr: sway * 0.05, sp: 0.06, sy: 0, sr: -sway * 0.04, cp: 0.02, cy: sway * 0.06, cr: 0, np: -0.14, ny: 0, nr: 0, wide: 0 });
   },
+  mount(P, c) {                                                              // one step up or down onto something (actors/aboard.js). f: how far along, r: how high it is, d: how far ahead, k: the foot that goes first
+    const { f, r, d, k: lead, low } = c.mount, up = smooth(0.2, 0.9, f), on = lerp(f, smooth(0, 1, f), 0.6);
+    for (const [s, k] of SIDES) {
+      const first = k === lead, g = first ? smooth(0, 0.5, f) : smooth(0.5, 1, f), air = sin(PI * clamp(first ? f / 0.5 : (f - 0.5) / 0.5, 0, 1));
+      foot(P, s, k * 0.3, ANKLE + (g - up) * r + air * 0.24, -(g - on) * d, air * 0.35, k * 0.3); hand(P, s, k * 0.62, (first ? 4.5 : 4.95) - low * 0.9, -0.95 - low * 0.2, { bar: [0, 1, 0], pole: [k, -0.6, 0.5], curl: 1.5 });
+    }
+    set(P, { legs: 1, drop: 0.2 + low * 0.75, back: low * 0.25, shift: (f - 0.5) * lead * -0.12, hp: 0.12 + low * 0.4, hy: 0, hr: 0, sp: 0.1 + low * 0.3, sy: 0, sr: 0, cp: 0.05 + low * 0.2, cy: lead * 0.08, cr: 0, np: -0.08 - low * 0.35, ny: 0, nr: 0, wide: 0 });
+  },
   carry(P, c) {
     const k = c.carry;
     if (k === 'bag') { hand(P, 'r', 0.38, 3.5, -0.66, { bar: [-1, 0, 0.1], pole: [1, -0.4, 0.5], curl: 0.8 }); hand(P, 'l', -0.38, 3.5, -0.66, { bar: [1, 0, 0.1], pole: [-1, -0.4, 0.5], curl: 0.8 }); addTo(P, { cp: -0.16, sp: -0.04, np: 0.12 }); return; }
@@ -161,4 +169,4 @@ function scoop(P, c, k) {
 }
 const topY = () => (FENCE.top > 7 ? FENCE.top - 1.1 : FENCE.top);
 export const PROP_FOR = { dig: 'shovel', tie: 'pliers', pour: 'bag' };
-export const PERSON_POSES = ['idle', 'walk', 'run', 'carry', 'dig', 'set', 'pour', 'rail', 'pull', 'tie', 'wave', 'drive', 'operate', 'bike', 'mow', 'gun', 'stoop', 'spray', 'scoopL', 'scoopR', 'clam', 'pry', 'climb'];
+export const PERSON_POSES = ['idle', 'walk', 'run', 'carry', 'dig', 'set', 'pour', 'rail', 'pull', 'tie', 'wave', 'drive', 'operate', 'bike', 'mow', 'gun', 'stoop', 'spray', 'scoopL', 'scoopR', 'clam', 'pry', 'climb', 'mount'];

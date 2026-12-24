@@ -3,6 +3,7 @@
 //   const bob = makeCrew({ person, x, z, world, plan: [{ go: [x, z], carry: 'post' }, { do: 'dig', secs: 8, face: [x, z] }, ...] });
 //   fixed step: bob.step(dt, { machines, me })    drawn frame: bob.draw(dt, alpha)
 // plan loops for ever. give(list) swaps in new orders. He walks round solid things and gets out of the way of the truck.
+import { go } from './aboard.js';
 import * as THREE from 'three';
 import { on } from '../shared/bus.js';
 
@@ -19,7 +20,7 @@ export function makeCrew({ person, x = 0, z = 0, heading = 0, world = null, plan
     else if (dodge > 0) { dodge -= dt; }
     else if (wait > 0 || wave > 0) { wait -= dt; if (wait <= 0) { wave -= dt; st.pose = 'wave'; } face = [eye.x, eye.z]; eyeOn = true; }
     else if (job?.go) {
-      const dx = job.go[0] - st.x, dz = job.go[1] - st.z, d = hypot(dx, dz), v = (job.run ? 14 : pace) * min(1, d / 2.2 + 0.15); if (st.carry !== (job.carry ?? null)) st.carry = job.carry ?? null;
+      const dx = job.go[0] - st.x, dz = job.go[1] - st.z, d = hypot(dx, dz), v = (job.run ? 14 : job.pace || pace) * min(1, d / 2.2 + 0.15); if (st.carry !== (job.carry ?? null)) st.carry = job.carry ?? null;
       if (d < 0.35 || stuck > 3) { stuck = 0; i = (i + 1) % plan.length; t = 0; } else { tx = dx / d * v; tz = dz / d * v; if (st.speed < 1) stuck += dt; else stuck = max(0, stuck - dt); if (stuck > 0.4) { const s = 0.9; [tx, tz] = [tx * cos(s) - tz * sin(s), tx * sin(s) + tz * cos(s)]; } }
     } else if (job?.do) { t += dt; st.pose = job.do; st.carry = job.carry ?? null; if (job.face) face = job.face; if (t > (job.secs || 4)) { i = (i + 1) % plan.length; t = 0; } }
     if (me && !run && hypot(me.x - st.x, me.z - st.z) < 14 && !eyeOn && st.pose === 'idle' && !tx) { eye.set(me.x, 5.3, me.z); eyeOn = true; }
@@ -28,6 +29,6 @@ export function makeCrew({ person, x = 0, z = 0, heading = 0, world = null, plan
     if (world) { const r = world.slide(nx, nz, 0.8); nx = r.x; nz = r.z; } st.speed = hypot(nx - st.x, nz - st.z) / dt; st.x = nx; st.z = nz;
     const want = st.speed > 1 && (tx || tz) ? Math.atan2(-st.vx, -st.vz) : face ? Math.atan2(-(face[0] - st.x), -(face[1] - st.z)) : st.heading; st.heading = wrap(st.heading + clamp(wrap(want - st.heading) * min(1, dt * 9), -8 * dt, 8 * dt));
   }
-  function draw(dt, a = 1) { const px = lerp(prev.x, st.x, a), pz = lerp(prev.z, st.z, a); person.obj.position.set(px, world?.y ? world.y(px, pz) : 0, pz); person.obj.rotation.set(0, prev.heading + wrap(st.heading - prev.heading) * a, 0); person.look(eyeOn ? eye : null); person.update(dt, { pose: st.pose === 'wave' ? 'wave' : st.pose, carry: st.carry, speed: st.speed }); }
+  function draw(dt, a = 1) { const px = lerp(prev.x, st.x, a), pz = lerp(prev.z, st.z, a); person.over = 0; if (person.going && go(person, dt, { x: px, z: pz, h: st.heading })) return; person.obj.position.set(px, world?.y ? world.y(px, pz) : 0, pz); person.obj.rotation.set(0, prev.heading + wrap(st.heading - prev.heading) * a, 0); person.look(eyeOn ? eye : null); person.update(dt, { pose: st.pose === 'wave' ? 'wave' : st.pose, carry: st.carry, speed: st.speed }); }
   return { state: st, person, step, draw, give(list) { plan = list; i = 0; t = 0; }, dispose: off };
 }
