@@ -63,8 +63,8 @@ export const POSES = {
   },
   carry(P, c) {
     const k = c.carry;
-    if (k === 'bag') { hand(P, 'r', 0.38, 3.5, -0.66, { bar: [-1, 0, 0.1], pole: [1, -0.4, 0.5], curl: 0.8 }); hand(P, 'l', -0.38, 3.5, -0.66, { bar: [1, 0, 0.1], pole: [-1, -0.4, 0.5], curl: 0.8 }); addTo(P, { cp: -0.16, sp: -0.04, np: 0.12 }); return; }
-    if (k === 'bucket') { hand(P, 'r', 0.78, 2.9, c.bob * 0.04, { bar: [0, 0, -1], curl: 1.9 }); addTo(P, { cr: 0.1, sr: 0.07, nr: -0.1 }); return; }
+    if (k === 'bag' || k === 'tbag' || k === 'tfeet') { hand(P, 'r', 0.38, 3.5, -0.66, { bar: [-1, 0, 0.1], pole: [1, -0.4, 0.5], curl: 0.8 }); hand(P, 'l', -0.38, 3.5, -0.66, { bar: [1, 0, 0.1], pole: [-1, -0.4, 0.5], curl: 0.8 }); addTo(P, { cp: -0.16, sp: -0.04, np: 0.12 }); return; }
+    if (k === 'bucket' || k === 'tbucket') { hand(P, 'r', 0.78, 2.9, c.bob * 0.04, { bar: [0, 0, -1], curl: 1.9 }); addTo(P, { cr: 0.1, sr: 0.07, nr: -0.1 }); return; }
     if (k === 'shovel') { hand(P, 'r', 0.72, 3.1, -0.4, { bar: [0, 0.35, -1], curl: 1.8 }); return; }
     if (k === 'stick') { hand(P, 'r', 0.7, 3.3, -0.65, { bar: [0, 0.6, -0.8], curl: 1.75 }); return; }
     if (k === 'pliers' || k === 'ties' || k === 'twister' || k === 'hogrings' || k === 'ratchet' || k === 'tape' || k === 'paint' || k === 'hammer' || k === 'twiststick') { P[K.rcurl] = 1.5; return; }

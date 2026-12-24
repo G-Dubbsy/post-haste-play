@@ -37,6 +37,13 @@ export function meshRoll(S, x, y, z, r, len, c = '#a9b2b6', axis = 'z') {
   return S.merge(T, m);
 }
 
+/** One filled sandbag, tied at one end, lying along x: 1.4 long, 0.34 high, 0.8 wide, its middle at zero. */
+function sandbag() {
+  const B = new Shape(), Q = []; for (let j = 0; j <= 8; j++) { const t = j / 8 * 2 - 1, f = Math.sqrt(Math.max(0, 1 - Math.abs(t) ** 4)); Q.push({ c: [t * 0.62, 0, 0], at: (a) => [t * 0.62, Math.sin(a) * 0.17 * (0.2 + 0.8 * f), Math.cos(a) * 0.4 * (0.7 + 0.3 * f)] }); }
+  B.loft(Q, 14, (n) => (n === 0 ? '#a58c55' : '#c2a96f')); B.bar([0.58, 0, 0], [0.8, 0.03, 0], 0.06, '#c2a96f', 8, null, 0.14); return B.bar([0.62, 0.01, 0], [0.68, 0.01, 0], 0.085, '#7a3f22', 8);
+}
+let bagShape = null; export const sandbagGeo = () => (bagShape ||= sandbag().geometry());
+
 const MAKE = {
   post() { return [pipe(new Shape(), 0, 0, 9, 0.1, -0.4), 'metal', { seat: [0.06, 0.1, 0], tilt: [0.06, 0.04, 0] }]; },
   posts() { const S = new Shape(); pipe(S, 0, 0, 9, 0.1, -0.5); pipe(S, 0.21, 0, 9, 0.1, -0.1); pipe(S, 0.1, 0.18, 9, 0.1, -0.3); return [S, 'metal', { seat: [-0.02, 0.1, 0], tilt: [0.06, 0.04, 0] }]; },
@@ -57,6 +64,17 @@ const MAKE = {
   tposts() { const S = new Shape(); [[0, 0], [0.19, 0], [0.38, 0], [0.09, 0.16], [0.28, 0.16]].forEach(([x, y], i) => { const z = -0.4 + (i % 3) * 0.15; S.box(0.13, 0.13, 6.4, x - 0.1, y, z - 0.3, '#33553d', { r: 0 }); S.box(0.13, 0.13, 0.6, x - 0.1, y, z + 3.2, '#f2f2ee', { r: 0 }); }); return [S, 'cloth', { seat: [0, 0.09, 0], tilt: [0.03, 0.02, 0] }]; },
   frails() { const S = new Shape(); [[0, 0], [0.37, 0], [0.19, 0.32]].forEach(([x, y], i) => S.bar([x - 0.04, y, -4.1 + i * 0.1], [x - 0.04, y, 3.5 + i * 0.1], 0.18, i === 1 ? '#a08a5c' : '#8f7a50', 8)); return [S, 'cloth', { seat: [0, 0.18, 0], tilt: [0.04, 0.02, 0] }]; },
   fmesh() { return [meshRoll(new Shape(), 0, 0, 0, 0.6, 4, '#a3adb1'), 'cloth', { seat: [0.1, 0.56, 0], tilt: [0.04, 0.05, 0] }]; },
+  // temp fence (play/tempload.js): bases, sandbags, braces, a bucket of clamps. ends: how much to draw for 1, 2, 3 ... of them (play/armful.js)
+  tfeet() { const S = new Shape(), ends = []; for (let i = 0; i < 8; i++) { const x = (i % 2) * 0.1 - 0.05, y = -0.12 + i * 0.13, z = (i % 3) * 0.03; S.box(2.5, 0.09, 0.36, x, y, z, i % 2 ? '#aeb8bd' : '#c9d0d4', { r: 0 }); for (const k of [-0.16, 0.16]) S.bar([x + k, y, z], [x + k, y + 0.3, z], 0.05, '#8f999e', 8); ends.push(S.p.length / 3); } return [S, 'cloth', { lap: true, ends }]; },
+  tbag() {
+    const S = new Shape(), ends = []; for (let i = 0; i < 4; i++) { const k = i % 2 ? -1 : 1; S.merge(sandbag(), at(0.03 * k, -0.04 + i * 0.29, (i % 3) * 0.04, 0, k > 0 ? 0.06 : Math.PI - 0.08)); ends.push(S.p.length / 3); } return [S, 'cloth', { lap: true, ends }];
+  },
+  tbrace() { const S = new Shape(), ends = []; for (let i = 0; i < 2; i++) { const x = i * 0.2 - 0.04, z = -0.3 + i * 0.25; S.bar([x, 0, z - 3.35], [x, 0, z + 3.35], 0.065, '#b9c2c6', 9); S.box(0.3, 0.05, 0.62, x, -0.03, z + 3.2, '#8f999e', { r: 0 }); S.bar([x, 0, z - 3.5], [x, 0, z - 3.24], 0.11, '#8f999e', 9); ends.push(S.p.length / 3); } return [S, 'cloth', { seat: [0.06, 0.09, 0], tilt: [0.06, 0.04, 0], ends }]; },
+  tbucket() {
+    const S = new Shape(); S.loft([[-1.3, 0.02], [-1.3, 0.33], [-0.42, 0.42], [-0.4, 0.45], [-0.36, 0.45], [-0.36, 0.4], [-0.55, 0.38], [-0.55, 0.01]].map(([y, r]) => ring(0, y, 0, r)), 18, (i) => (i > 4 ? '#7d3a10' : '#e06a1c'));
+    for (let i = 0; i < 7; i++) { const a = i * 2.4, r = i ? 0.2 : 0; S.box(0.24, 0.13, 0.1, Math.cos(a) * r, -0.45 + (i % 3) * 0.07, Math.sin(a) * r, i % 2 ? '#c9d0d4' : '#98a3a8', { r: 0, ry: a, rz: 0.4 * ((i % 3) - 1) }); S.bar([Math.cos(a) * r, -0.45 + (i % 3) * 0.07, Math.sin(a) * r], [Math.cos(a) * r, -0.3 + (i % 3) * 0.07, Math.sin(a) * r], 0.03, '#7b868b', 6); }
+    S.add(new THREE.TorusGeometry(0.42, 0.018, 5, 16, Math.PI), '#555555', at(0, -0.38, 0)); return [new Shape().merge(S, at(0, 0, 0, Math.PI / 2)), 'cloth', {}];
+  },
   // the slow way: a claw hammer and a hand saw, and the come-along wound up for carrying
   hammer() { const S = new Shape(); S.bar([0, -0.42, 0], [0, 0.5, 0], 0.042, '#c79a5b', 8); S.bar([0, -0.42, 0], [0, -0.02, 0], 0.052, '#23282c', 8); S.box(0.085, 0.1, 0.2, 0, 0.55, -0.06, '#59636a'); S.bar([0, 0.55, -0.15], [0, 0.55, -0.25], 0.052, '#8b959b', 8); S.bar([0, 0.56, 0.02], [0, 0.5, 0.26], 0.034, '#59636a', 6, null, 0.014); return [S, 'cloth', {}]; },
   handsaw() { const S = new Shape(); S.box(0.09, 0.42, 0.2, 0, 0.02, 0.02, '#c98a45'); S.box(0.016, 0.3, 1.0, 0, 0.06, -0.6, '#c3cace', { r: 0 }); S.box(0.016, 0.16, 0.7, 0, 0.0, -1.4, '#c3cace', { r: 0 }); return [S, 'cloth', {}]; },

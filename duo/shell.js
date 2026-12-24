@@ -6,6 +6,7 @@ import { makeLink } from './link.js';
 import { VERSION } from '../shared/version.js';
 import { netFound } from '../shared/net.js';
 import { RELAY } from '../shared/relay.js';
+import { makePadCard } from '../play/padcard.js';
 
 const $ = (id) => document.getElementById(id), Q = new URLSearchParams(location.search), esc = (s) => String(s).replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const link = makeLink({ lag: Number(Q.get('lag')) || 0, late: Number(Q.get('late')) || 0 }), keep = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { return null; } };
@@ -94,4 +95,6 @@ const api = window.PHLINK = {
 };
 addEventListener('pagehide', () => { if (link.open) link.send({ t: 'Bye' }); }); addEventListener('focus', () => { if ($('card').hidden) frame?.contentWindow?.focus(); });
 addEventListener('keydown', (e) => { if (e.code === 'Escape' && frame && role === 'host' && !$('card').hidden && $('close')) hide(); });
+// a controller works these cards too. The game inside keeps still meanwhile (play/main.js, input.card)
+{ const pad = makePadCard({ up: () => ($('card').hidden ? null : $('card')) }); let t = 0; const turn = (now) => { requestAnimationFrame(turn); const g = [...(navigator.getGamepads?.() || [])].find((p) => p && p.connected), dt = Math.min(0.05, (now - t) / 1000); t = now; if (g) pad(g, dt); }; requestAnimationFrame(turn); }
 if (CAREER) { role = 'host'; yard = { seed: 0, level: keep('ph3d.mayhem') || 'some', n: 1, want: {}, career: 1, co: null }; open(); office(); } else first();

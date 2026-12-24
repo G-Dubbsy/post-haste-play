@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { stock } from '../shared/stock.js';
 import { arms, lay, showN, themeKey } from './cargo.js';
-import { kitHere } from '../shared/kit.js';
+import { kitHere, own } from '../shared/kit.js';
 import { E as EP } from '../shared/press.js';
 
 const { min, max, ceil, PI } = Math, lie = (r, l) => new THREE.CylinderGeometry(r, r, l, 8).rotateX(PI / 2);
@@ -33,7 +33,7 @@ function build(k) {
   return g;
 }
 export function pileOn(person, kind, n) {
-  if (kind === 'gate' && themeKey().startsWith('temp')) kind = null;      // a temp panel is twelve feet long: fence/tempview.js draws the real one in his arms
+  if (themeKey().startsWith('temp')) { const m = person?.prop, e = m?.userData.ends; if (e && n) { if (!m.userData.own) { m.geometry = own(m.geometry); m.userData.own = true; } m.geometry.setDrawRange(0, e[min(e.length, n) - 1]); } kind = null; }      // temp fence: as many as he has, each player his own count. A panel is twelve feet long: fence/tempview.js draws the real one in his arms
   if (kind && kind !== 'pipe' && kind !== 'gate' && themeKey() === 'farm') kind = null;      // farm fence: what he holds is all of it, only T-posts and the gate have more on top
   if (!person) return; const now = `${kitHere()} ${themeKey()}`; if (person.pilesAs !== now) { for (const k in person.piles) person.piles[k].removeFromParent(); person.piles = null; person.pilesAs = now; }      // the kit came in, or it is another kind of fence now
   const P = person.piles ||= {}; for (const k in P) if (k !== kind || !n) P[k].visible = false; if (!kind || !n) return;

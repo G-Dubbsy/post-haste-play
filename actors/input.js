@@ -14,6 +14,8 @@
 //           takes alt and swap away, and runOnly (run without RB) for run. Never the walking keys: he walks with those, list or no list.
 //   input.eye: C (pad: the right stick pressed in) is held: looking round is for the camera only, even where it steers something (the boom).
 //   input.device: keys, pad or touch, whichever he touched last. input.padId: what the browser calls the controller. input.onDevice: called when either changes (play/keys.js).
+//   input.card(pad, dt): set by play/main.js. True while a card is up: then the controller works the card (play/padcard.js) and none of it gets here, and a button that
+//           is still down when the card goes does nothing until it was let go.  input.tap(button): Share went down, or Options was pressed and let go (held is "skip the drive").
 // Pad: left stick, right stick, A act, X alt, Y use, B or L3 or RB run, RT gas, LT brake, d-pad up honk.
 
 const BTN = ['act', 'alt', 'use', 'honk', 'swap'];
@@ -25,8 +27,8 @@ export function createInput(el, opts = {}) {
   const state = { mx: 0, my: 0, lookX: 0, lookY: 0, run: false, act: button(), alt: button(), use: button(), honk: button(), swap: button() };
   const raw = Object.fromEntries(BTN.map((b) => [b, { src: new Set(), taps: 0 }]));
   const keys = new Set(), tapped = new Set(), look = { x: 0, y: 0 }, stepLook = { x: 0, y: 0 };
-  let chose = 0, padWas = 0; const stick = { x: 0, y: 0, run: false }; let device = 'keys', clean = [], padEye = false, padId = '', padDown = '', told = 'keys', moved = 0, movedAt = 0;
-  const api = { state, step, takeLook, turn, dispose, press, release, sens: 1, onDevice: null, get device() { return device; }, get padId() { return padId; }, get eye() { return keys.has('KeyC') || padEye; }, get locked() { return document.pointerLockElement === el; } };
+  let chose = 0, padWas = 0; const stick = { x: 0, y: 0, run: false }; let device = 'keys', clean = [], padEye = false, padId = '', padDown = '', mute = false, optT = 0, told = 'keys', moved = 0, movedAt = 0;
+  const api = { state, step, takeLook, turn, dispose, press, release, sens: 1, onDevice: null, card: null, tap: null, get device() { return device; }, get padId() { return padId; }, get eye() { return keys.has('KeyC') || padEye; }, get locked() { return document.pointerLockElement === el; } };
 
   function press(b, src = 'code') { const r = raw[b]; if (!r.src.has(src)) { r.src.add(src); if (r.src.size === 1) r.taps++; } }
   function release(b, src = 'code') { raw[b].src.delete(src); }
@@ -119,11 +121,14 @@ export function createInput(el, opts = {}) {
   const PADB = { 0: 'act', 2: 'alt', 3: 'use', 4: 'swap', 12: 'honk' }, curve = (v) => { const a = Math.abs(v); return a < 0.14 ? 0 : Math.sign(v) * ((a - 0.14) / 0.86) ** 1.5; };
   function readPad(dt) {
     const g = [...(navigator.getGamepads?.() || [])].find((p) => p && p.connected); if (!g) { padEye = false; return null; }
+    const isDown = (i) => !!g.buttons[i]?.pressed, some = () => g.buttons.some((b, i) => b.pressed && i !== 6 && i !== 7);
     const x = curve(g.axes[0] || 0), y = -curve(g.axes[1] || 0), rx = curve(g.axes[2] || 0), ry = -curve(g.axes[3] || 0);
-    for (const [i, b] of Object.entries(PADB)) g.buttons[i]?.pressed ? press(b, 'pad') : release(b, 'pad');
     const gas = (g.buttons[7]?.value || 0) - (g.buttons[6]?.value || 0);
     // a button that goes down, or a stick or trigger well off its rest: one that is a little worn never takes the screen away from the keyboard
-    const down = g.buttons.map((b) => (b.pressed ? 1 : 0)).join(''), fresh = [...down].some((d, i) => d === '1' && padDown[i] !== '1'); padDown = down; if (fresh || Math.max(...[0, 1, 2, 3].map((i) => Math.abs(g.axes[i] || 0))) > 0.35 || Math.abs(gas) > 0.15) { device = 'pad'; padId = g.id || ''; }
+    const down = g.buttons.map((b) => (b.pressed ? 1 : 0)).join(''), was = padDown, fresh = [...down].some((d, i) => d === '1' && was[i] !== '1'); padDown = down; if (fresh || Math.max(...[0, 1, 2, 3].map((i) => Math.abs(g.axes[i] || 0))) > 0.35 || Math.abs(gas) > 0.15) { device = 'pad'; padId = g.id || ''; }
+    const card = !!api.card?.(g, dt), old = mute; mute = card || (mute && some()); if (mute || old) { for (const b of Object.values(PADB)) release(b, 'pad'); padEye = false; optT = 0; padWas = 0; if (rx || ry) { if (!card) turn(rx * 3.1 * dt, ry * 2 * dt); } return card ? { x: 0, y: 0, gas: 0, run: false, rb: false } : { x, y, gas, run: false, rb: false }; }
+    for (const [i, b] of Object.entries(PADB)) isDown(i) ? press(b, 'pad') : release(b, 'pad');
+    if (fresh && isDown(8) && was[8] !== '1') api.tap?.(8); if (isDown(9)) optT += dt; else { if (optT > 0 && optT < 0.45) api.tap?.(9); optT = 0; }
     const c = (g.buttons[5]?.pressed || g.buttons[15]?.pressed ? 1 : 0) - (g.buttons[4]?.pressed || g.buttons[14]?.pressed ? 1 : 0); if (c && c !== padWas) chose += c; padWas = c;
     padEye = !!g.buttons[11]?.pressed; if (rx || ry) turn(rx * 3.1 * dt, ry * 2 * dt);
     return { x, y, gas, run: !!(g.buttons[1]?.pressed || g.buttons[10]?.pressed), rb: !!g.buttons[5]?.pressed };

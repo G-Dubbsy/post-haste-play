@@ -206,7 +206,7 @@ const WORLD_PROP = new Set(['barrow', 'mixbarrow', 'comealong', 'gate', 'pair', 
   function showProp(kind, pose) {
     if (WORLD_PROP.has(kind)) kind = null; if (pose === 'scoopL' || pose === 'scoopR') kind = 'shovel';
     if (kind !== propKind) { if (prop) prop.visible = false; propKind = kind; prop = kind ? props[kind] ||= makeProp(kind) : null; if (prop) prop.visible = true; }
-    if (!prop) return; const u = prop.userData, host = u.seat ? shoulder : kind === 'bag' && pose !== 'pour' ? belly : grips.r; if (prop.parent !== host) host.add(prop);
+    if (!prop) return; const u = prop.userData, host = u.seat ? shoulder : u.lap || (kind === 'bag' && pose !== 'pour') ? belly : grips.r; if (prop.parent !== host) host.add(prop);
     prop.position.set(0, 0, 0); prop.rotation.set(0, 0, 0);
     if (u.seat) { prop.position.set(...u.seat); prop.rotation.set(...u.tilt); } else if (kind === 'bag' && pose === 'pour') { prop.position.set(0.1, 0.15, -0.55); prop.rotation.set(0.2, 0.2, 1.1); } else if (kind === 'shovel') prop.position.y = pose === 'dig' || pose === 'scoopL' || pose === 'scoopR' ? u.dig : u.carry; u.tick?.(step1);
   }

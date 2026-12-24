@@ -6,6 +6,7 @@
 // wheel, two hinge clamps on the next panel's upright, a chain and lock at the other end. A panel the wind blew over lies flat.
 import * as THREE from 'three';
 import { glue } from './steel.js';
+import { sandbagGeo } from '../actors/props.js';
 import { TEMP } from './temp.js';
 
 const V3 = THREE.Vector3, { PI, sin, cos, atan2, hypot, min, max, abs } = Math;
@@ -30,7 +31,7 @@ export function createTempView({ root, fence: f, steel, zinc }) {
   const bays = f.bays.map((b) => (b.gate ? null : panel())), carried = [panel(), panel(), panel()];      // carried: in your arms (two when piled high), in your friend's
   // feet, sandbags, clamps, braces: one mesh each per joint, few enough
   const footG = glue([new THREE.BoxGeometry(TEMP.foot, 0.1, 0.34).translate(0, 0.05, 0), new THREE.CylinderGeometry(0.05, 0.05, 0.5, 6).translate(0, 0.3, -0.09), new THREE.CylinderGeometry(0.05, 0.05, 0.5, 6).translate(0, 0.3, 0.09)]);      // the two pins, 2 in. apart: one leg of each panel
-  const bagG = new THREE.BoxGeometry(1.25, 0.32, 0.8), clampG = glue([new THREE.BoxGeometry(0.22, 0.42, 0.34), new THREE.CylinderGeometry(0.035, 0.035, 0.5, 6).rotateZ(PI / 2)]);
+  const bagG = sandbagGeo(), clampG = glue([new THREE.BoxGeometry(0.22, 0.42, 0.34), new THREE.CylinderGeometry(0.035, 0.035, 0.5, 6).rotateZ(PI / 2)]);
   const per = f.posts.map((p) => { const g = new THREE.Group(), foot = one(footG, zinc), bag = one(bagG, sand), cl = one(clampG, zinc), low = one(clampG, zinc), br = one(tube(0, 0, 0, 1, 0.07), steel), bf = one(footG, zinc), bb = one(bagG, sand); for (const m of [foot, bag, cl, low, br, bf, bb]) { m.visible = false; g.add(m); } root.add(g); return { p, g, foot, bag, cl, low, br, bf, bb }; });
   // which way each joint faces: along its own side, and into the yard (a corner: halfway between its two sides)
   for (const o of per) { const sds = f.sides.filter((s) => s.posts.includes(o.p.id)); o.ux = sds[0].ux; o.uz = sds[0].uz; let nx = 0, nz = 0; for (const s of sds) { nx += s.nx; nz += s.nz; } const l = hypot(nx, nz) || 1; o.nx = nx / l; o.nz = nz / l; }

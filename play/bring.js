@@ -2,6 +2,7 @@
 // It is the crew member who rakes and tidies: the one who carries material goes on with that. They walk over to it, pick it up, walk to whoever called and hand it over, or lay it
 // down right there when those hands are busy. Real walking at a working pace: a tool close by you fetch faster yourself. Knocked off their feet with it, they get up and pick it up again.
 //
+//   br.ask()                  what H, a button on a controller or pointing at the helper does: bring me the tool that glows. True when there is one to bring
 //   const br = makeBring(X)      X: what play/folks.js has.   host: br.call(id, who), br.step(dt)    everybody: br.wish(input), br.on(id) somebody is bringing it, br.pack()
 // The host works it out. The tool itself is in the shared list all the time (play/tools.js, state 'c': the helper has it), so everybody sees it carried.
 // who: the letter of the player as in that list, so it does not matter how many there are.
@@ -22,7 +23,8 @@ export function makeBring(X, { say, ask }) {
     on, offer, get job() { return job; }, pack: () => L(), unpack(l) { heard = Array.isArray(l) ? l : []; },
     call(id, who = 'h') { if (!boss || on(id) || kit().list.get(id)?.s !== 'd' || !man()) return false; line.push([id, who]); return true; },
     /** H. Nothing else wants it: no goose to shout at, no van to wave at. */
-    wish(input) { if (!input?.honk?.pressed || X.hud.goose?.() || X.hud.hail?.()) return; const id = offer(); if (!id) return; if (boss) br.call(id, mine); else { ask({ call: id }); heard = [...heard, [id, mine]]; } },
+    wish(input) { if (!input?.honk?.pressed || X.hud.goose?.() || X.hud.hail?.()) return; br.ask(); },
+    ask() { const id = offer(); if (!id) return false; if (boss) br.call(id, mine); else { ask({ call: id }); heard = [...heard, [id, mine]]; } return true; },
     step(dt) {
       const K = kit(); if (K && !K.helper) K.helper = (id) => (on(id) ? 'on' : offer() === id ? 'can' : ''); if (!boss || !K) return;
       if (K !== kit0 || X.help !== help0) { kit0 = K; help0 = X.help; job = null; line = []; return; }      // Career: another Project

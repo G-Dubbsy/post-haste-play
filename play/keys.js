@@ -11,12 +11,12 @@
 const PS = ['Cross', 'Circle', 'Square', 'Triangle', 'L1', 'R1', 'L2', 'R2', 'Share', 'Options', 'L3', 'R3', 'D-pad up', 'D-pad down', 'D-pad left', 'D-pad right'];
 const XB = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'LS', 'RS', ...PS.slice(12)];
 /** The number of the button, or a stick (l, r) and the ways it is pushed. */
-const KEYS = { Space: 0, E: 3, Q: 2, R: 4, Shift: 1, Enter: 9, H: 12, C: 11, WASD: 'l:udlr', mouse: 'r:udlr', 'A D': 'l:lr', 'A/D': 'l:lr', 'W S': 'l:ud', A: 'l:l', D: 'l:r', W: 'l:u', S: 'l:d' };
-/** No button does these: they stay a key, and say so, because B is also a button on some controllers. */
-const ONLY = { B: 'B key', M: 'M key', N: 'N key', G: 'G key', Esc: 'Esc key', wheel: 'mouse wheel' };
+const KEYS = { Space: 0, E: 3, Q: 2, R: 4, Shift: 1, Enter: 9, H: 12, C: 11, B: 8, N: 8, M: 9, G: 9, wheel: 15, WASD: 'l:udlr', mouse: 'r:udlr', 'A D': 'l:lr', 'A/D': 'l:lr', 'W S': 'l:ud', A: 'l:l', D: 'l:r', W: 'l:u', S: 'l:d' };
+/** No button does these: they stay a key, and say so. Esc lets go of the mouse, and nobody with a controller holds one. M and G are on the small menu of Options (play/padcard.js). */
+const ONLY = { Esc: 'Esc key' };
 /** Keys that stand in the middle of a sentence. $: the words round them stay. In a list you go through, Q and R are the two buttons on top. */
-const SAID = [[/\bQ and R choose\b/, [4, ' and ', 5, ' choose']], [/\bE takes one\b/, [3, ' takes one']], [/\bClick the picture to look around with the mouse\b/, ['Look around with ', 'r:udlr']], [/\b(Press|press|Hold|hold|Tap|tap) (Space|Enter|Shift|E|Q|R|H|C)\b/, null]];
-const MAY = /\b(Space|Enter|Shift|the picture|(?:[Pp]ress|[Hh]old|[Tt]ap) [A-Z]|Q and R|E takes)\b/;
+const SAID = [[/\bQ and R choose\b/, [4, ' and ', 5, ' choose']], [/\bE takes one\b/, [3, ' takes one']], [/\bClick the picture to look around with the mouse\b/, ['Look around with ', 'r:udlr']], [/\b(Press|press|Hold|hold|Tap|tap) (Space|Enter|Shift|E|Q|R|H|C|B|N|M|G)\b/, null], [/\bG sets it back\b/, [9, ' sets it back']]];
+const MAY = /\b(Space|Enter|Shift|the picture|(?:[Pp]ress|[Hh]old|[Tt]ap) [A-Z]|Q and R|E takes|G sets)\b/;
 
 const CSS = `.pb{display:inline-block!important;min-width:0!important;padding:0!important;background:none!important;color:inherit!important;text-shadow:none;white-space:nowrap;vertical-align:baseline} .pb svg{display:inline-block;height:1.3em;width:auto;vertical-align:-.3em;overflow:visible}
 .pb u{display:inline-block;text-decoration:none;font-weight:800;font-size:.8em;line-height:1.35;padding:0 .5em;border-radius:.45em;background:#1c2126;color:#fff;box-shadow:0 0 0 1.5px rgba(255,255,255,.75);vertical-align:.08em} .pb s{text-decoration:none;margin-right:.35em}`;
@@ -34,6 +34,9 @@ let IN = null, now = '', eye = null;      // now: 'ps', 'xb', or '' for the keys
 export const padKind = (id = '') => (/054c|DualShock|DualSense|Wireless Controller/i.test(id) && !/xbox/i.test(id) ? 'ps' : 'xb');
 const nameOf = (b, k) => (typeof b === 'number' ? (k === 'ps' ? PS : XB)[b] : `${b[0] === 'l' ? 'Left' : 'Right'} stick${b.length > 5 ? '' : ` ${[...b.slice(2)].map((w) => WAYS[w]).join(' or ')}`}`);
 const draw = (b, k) => (typeof b === 'string' ? stick(b[0], b.slice(2)) : b < 4 ? disc(k === 'ps' ? FACE[b] : letter(...ABXY[b])) : b > 11 ? cross('udlr'[b - 12]) : `<u>${nameOf(b, k)}</u>`);
+/** One button by its number, drawn as it looks on a ps or an xb controller, inside a <b class="pb">. padStyle(): its looks, on a page that has no watchKeys. */
+export const padGlyph = (b, k) => draw(b, k);
+let styled = false; export function padStyle() { if (styled) return; styled = true; const s = document.createElement('style'); s.textContent = CSS; document.head.append(s); }
 export const padName = (key, k = now || 'ps') => (key in KEYS ? nameOf(KEYS[key], k) : '');
 
 const button = (b) => { const e = document.createElement('b'); e.className = 'pb'; paint(e, b); return e; };
@@ -63,5 +66,5 @@ function undress() { for (const e of document.querySelectorAll('b[data-key]')) {
 function turn() { const k = IN?.device === 'pad' ? padKind(IN.padId) : ''; if (k === now) return; if (now) undress(); now = k; dress(document.body); }
 
 export function watchKeys(input) {
-  IN = input; input.onDevice = turn; if (!eye) { const s = document.createElement('style'); s.textContent = CSS; document.head.append(s); eye = new MutationObserver((L) => { if (now) for (const m of L) for (const n of m.addedNodes) if (n.isConnected) dress(n); }); eye.observe(document.body, { childList: true, subtree: true }); } turn();
+  IN = input; input.onDevice = turn; if (!eye) { padStyle(); eye = new MutationObserver((L) => { if (now) for (const m of L) for (const n of m.addedNodes) if (n.isConnected) dress(n); }); eye.observe(document.body, { childList: true, subtree: true }); } turn();
 }

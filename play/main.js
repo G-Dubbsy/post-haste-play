@@ -7,6 +7,7 @@ import { World } from '../view/world.js';
 import { Sky } from '../view/sky.js';
 import { U, dress } from '../view/paint.js';
 import { createInput } from '../actors/input.js';
+import { makePadCard, padMenu } from './padcard.js';
 import { makeCollider } from '../actors/collide.js';
 import { makePerson } from '../actors/person.js';
 import { makePlayer } from '../actors/player.js';
@@ -124,7 +125,8 @@ const CROWN = { maple: [38, 14.5, 14], oak: [42, 18, 13], birch: [36, 8.5, 13.5]
 function opening() {
   const p = me.state; for (const o of [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.3, -1.3]) { let ok = true; for (let d = 3; d < 19 && ok; d += 1) { const x = p.x + Math.sin(hx + o) * d, z = p.z + Math.cos(hx + o) * d; ok = world.free(x, z, 1.5) && !S.trees.some((t) => !CROWN[t.kind] && Math.hypot(t.x - x, t.z - z) < (t.kind === 'cedar' ? 4.5 : 10.5) * (t.s || 1)); } if (ok) return hx + o; } return hx;
 }
-const input = createInput(gl.domElement, { host: $('view') }); let shots = null; const view = makeCamera(cam, { world, see: SEE, yaw: opening(), poles: S.poles, trees: S.trees, crowns: S.trees.filter((t) => CROWN[t.kind]).map((t) => { const [h, rx, ry] = CROWN[t.kind], s = t.s || 1; return { x: t.x, z: t.z, r: rx * s * 1.12, h: ry * s, y: (h - ry) * s }; }) }), bot = Q.get('bot') ? makeBot(Q.get('bot'), seed + 3) : null;
+const input = createInput(gl.domElement, { host: $('view') }), shell = duo ? parent.document : null, menu = padMenu(() => [{ say: `Sound: ${sound.muted ? 'off' : 'on'}`, go: () => sound.mute() }, { say: `Graphics: ${set.high ? 'high' : 'low'}`, go: graphics }, ...(duo && !duo.guest && !parent.PHLINK?.linked ? [{ say: 'Invite a friend', go: () => parent.PHLINK.invite(), close: true }] : [])]);
+input.card = makePadCard({ up: () => menu.el || ($('card').classList.contains('gone') ? null : $('card')), other: () => !!shell && !shell.getElementById('card').hidden }); input.tap = (b) => { if (playing) b === 8 ? bKey() : menu.open(); }; let shots = null; const view = makeCamera(cam, { world, see: SEE, yaw: opening(), poles: S.poles, trees: S.trees, crowns: S.trees.filter((t) => CROWN[t.kind]).map((t) => { const [h, rx, ry] = CROWN[t.kind], s = t.s || 1; return { x: t.x, z: t.z, r: rx * s * 1.12, h: ry * s, y: (h - ry) * s }; }) }), bot = Q.get('bot') ? makeBot(Q.get('bot'), seed + 3) : null;
 on('bump', (d) => !d.far && d.who !== 'car' && view.shake(0.12 + d.q * 0.68));
 const sound = createSound(), wake = () => sound.unlock(); addEventListener('keydown', wake); addEventListener('pointerdown', wake); addEventListener('touchend', wake);
 const life = makeLife({ street: S, seed, player: me.state, truck, sound, dress, low: !set.high, hidden }); life.set({ time: 15, fence }); scene.add(life.obj);
@@ -238,7 +240,7 @@ function frame(real) {
   gl.info.reset(); gl.render(scene, cam);
 }
 let raf = 0, n = 0, ft = 0, worst = 0, slow = 0;
-const loop = (now) => { raf = requestAnimationFrame(loop); const real = now - last, dt = Math.min(0.1, real / 1000 || 0.016); last = now; frame(dt); n++; ft += real; worst = Math.max(worst, real); if (ft > 500) { const r = gl.info.render; G.fps = n * 1000 / ft; slow = playing && set.high && !set.mine && G.fps < 40 ? slow + 1 : 0; if (slow > 11) { slow = 0; set.high = false; quality(); hud.say('Graphics set to low to keep it smooth. G sets it back', 5); } if (!$('stats').hidden) $('stats').textContent = `${G.fps.toFixed(0)} frames a second\n${worst.toFixed(0)} ms slowest\n${r.calls} draws, ${(r.triangles / 1000).toFixed(0)}k triangles`; n = ft = worst = 0; } };
+const loop = (now) => { raf = requestAnimationFrame(loop); const real = now - last, dt = Math.max(0.001, Math.min(0.1, real / 1000 || 0.016)); last = now; frame(dt); n++; ft += real; worst = Math.max(worst, real); if (ft > 500) { const r = gl.info.render; G.fps = n * 1000 / ft; slow = playing && set.high && !set.mine && G.fps < 40 ? slow + 1 : 0; if (slow > 11) { slow = 0; set.high = false; quality(); hud.say('Graphics set to low to keep it smooth. G sets it back', 5); } if (!$('stats').hidden) $('stats').textContent = `${G.fps.toFixed(0)} frames a second\n${worst.toFixed(0)} ms slowest\n${r.calls} draws, ${(r.triangles / 1000).toFixed(0)}k triangles`; n = ft = worst = 0; } };
 const go = () => { cancelAnimationFrame(raf); if (!document.hidden && !Q.has('still')) { last = performance.now(); raf = requestAnimationFrame(loop); } }; document.addEventListener('visibilitychange', go);
 
 const another = () => { closeTown(); Q.set('seed', newSeed() % 1000000); for (const k of ['go', 'at']) Q.delete(k); location.href = `?${Q}`; }; hud.newTown = duo ? () => duo.next() : another;
@@ -249,7 +251,10 @@ hud.standing = Object.keys(book.done).length;
 /** The fence is finished: it goes in the town's book, and here is who is left on the street. */
 hud.street = () => { book.save(S.at, fence, build.money, project); const done = Object.keys(book.done); return { done: done.length, money: book.money, left: offers(S, seed, done, lastThree()) }; };
 hud.pick = (at) => { if (!duo) for (const k of ['shape', 'height', 'colour', 'weight', 'kind', 'style', 'stain', 'old', 'posts', 'gate', 'hot']) Q.delete(k); toYard(at); };
-addEventListener('keydown', (e) => { if (e.repeat || e.ctrlKey) return; if (e.code === 'KeyG') { set.high = !set.high; set.mine = true; quality(); hud.say(`Graphics: ${set.high ? 'high' : 'low'}`, 1.6); } else if (e.code === 'KeyF') $('stats').hidden = !$('stats').hidden; else if (CR && (e.code === 'KeyN' || e.code === 'KeyB')) CR.key(); else if (e.code === 'KeyN') { if (!hud.again()) hud.askNew(hud.newTown); } });
+addEventListener('keydown', (e) => { if (e.repeat || e.ctrlKey) return; if (e.code === 'KeyG') graphics(); else if (e.code === 'KeyF') $('stats').hidden = !$('stats').hidden; else if (e.code === 'KeyN' || (CR && e.code === 'KeyB')) bKey(); });
+/** B in Career: the board, the shop, the yard crew. N in Quick Build: the finished card again, or a new neighbourhood. On a controller both are Share. */
+function bKey() { if (CR) CR.key(); else if (!hud.again()) hud.askNew(hud.newTown); }
+function graphics() { set.high = !set.high; set.mine = true; quality(); hud.say(`Graphics: ${set.high ? 'high' : 'low'}`, 1.6); }
 $('stats').hidden = Q.get('stats') !== '1';
 const start = async () => {
   gl.domElement.focus(); if (!bot) { try { gl.domElement.requestPointerLock()?.catch?.(() => {}); } catch { /* drag to look instead */ } }

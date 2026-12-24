@@ -67,8 +67,8 @@ export function box(k) {
   if (!kitHere()) return null; const n = BOXN[k], at = { posts: [-3, 0, -4.6, T.kind === 'wood' ? 5 : 6], concrete: [-5.6, 0, 0.6, 3], pipe: [0, 0, 4.9, T.kind === 'wood' ? 5 : 8], mesh: [T.kind === 'temp' ? 1 : 0.6, 0, -0.6, 2], gate: [6.4, 0, -1.6, 1], panel: [1.4, 0, 1.4, 1] }[k]; if (T.kind === 'temp' && k === 'posts') { at[2] = -5.2; at[3] = 3; } if (T.kind === 'farm') { const a = FARMAT[k]; return a ? out(stack(k, k === 'panel' ? 16 : k === 'pipe' ? 48 : n, a[3], { x: a[0], y: a[1], z: a[2], key: 'box' })) : null; }
   return out(stack(k, n, at[3], { x: at[0], y: at[1], z: at[2], key: 'box' }));
 }
-/** Temp fence on the trailer (play/temp.js): the panels flat with their long side along it, the feet, the buckets of clamps. */
-export function tempStack(k) { return !kitHere() ? null : out(k === 'panel' ? stack('panel', 30, 1, { along: 'z', key: 'truck' }) : stack(k, k === 'posts' ? 28 : 4, 2, { key: 'truck' })); }
+/** Temp fence on the trailer (play/temp.js): the panels flat with their long side along it, the feet, the buckets of clamps, the gate standing on its long edge. */
+export function tempStack(k) { return !kitHere() ? null : k === 'gate' ? out([pile('temp-panels', SHEET(0.2, ['metal', 'wire'], 'body'), [[0, 3.05, 0, 0, H]], { key: 'trucktempgate' }), 'wire']) : out(k === 'panel' ? stack('panel', 30, 1, { along: 'z', key: 'truck' }) : stack(k, k === 'posts' ? 28 : 4, 2, { key: 'truck' })); }
 /** Dropped on the grass: nine at the most, as before. */
 export function heap(k) {
   if (!kitHere()) return null; if (T.kind === 'farm') return k === 'mesh' ? out([repeat('farm-wire-roll', Array.from({ length: 4 }, (_, i) => M(0, 0.97, i * 2 - 1)), { key: 'heapfarm' }), 'cloth']) : k === 'gate' ? out([repeat('farm-gate', [M(-6.7, 0.12, 2, 0, -H)], { key: 'heapfarm' }), 'metal']) : out(stack(k, 9, k === 'pipe' ? 5 : 4, { key: 'heap', jag: 0.5 }));

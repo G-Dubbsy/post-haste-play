@@ -64,7 +64,7 @@ export function makeGrabs({ me, world, truck, trailer, rigs, yard, kit, load, ha
     if (M && ld) for (const t of M.things.values()) { const k = PILED[t.kind]; if (!k || t.gone || t.held || t.data.loose || abs(t.cur[1] - M.ground(t.cur[0], t.cur[2])) > 3) continue; put(k, `m${t.id}`, 1, lying(t, t.cur, M.ground(t.cur[0], t.cur[2])), M.objOf(t.id), () => { M.takeOut(you(), t); ld.gain(k, 1); return true; }); }
   }
   /** How much room there is around a place to climb on: 2.6 and up is enough. Below zero: something lies in it, so only when there is no other place at all. */
-  const roomAt = (d, L) => L.reduce((n, o) => { if (o.area || o.line) return n; if (o.zone.spot) return min(n, hypot(o.x - d.x, o.z - d.z)); const f = far(o.zone, d.x, d.z) - AIM.r.machine; return min(n, f < 0 ? f - 1 : f + 2.6); }, 2.7);
+  const roomAt = (d, L) => L.reduce((n, o) => { if (o.area || o.line || o.last) return n; if (o.zone.spot) return min(n, hypot(o.x - d.x, o.z - d.z)); const f = far(o.zone, d.x, d.z) - AIM.r.machine; return min(n, f < 0 ? f - 1 : f + 2.6); }, 2.7);
   /** One place to climb on. The walk-behind auger: the back of it, or further round when something is in the way there. The skid steer and the mini excavator: the front. The truck: the driver's door. */
   function step(m, L) {
     const h = m.state.heading, c = cos(h), s = sin(h), back = (d) => (d.x - m.state.x) * s + (d.z - m.state.z) * c, left = (d) => (d.x - m.state.x) * c - (d.z - m.state.z) * s, D = m.doorsAt(); if (m === truck) return D.find((d) => left(d) < 0) || D[0];
@@ -87,7 +87,7 @@ export function makeGrabs({ me, world, truck, trailer, rigs, yard, kit, load, ha
       for (const p of ld?.places?.() || []) { if (!p.sp && st.tool && bare && !arm && K.stowAt?.()) { L.push({ key: p.key, sort: 'material', area: p, x: p.x, z: p.z, y: 3.4, place: true, eSay: `Put ${K.nameOf(st.tool)} on the truck`, e: () => K.stow() }); continue; } if (!p.sp && ld.shop && !arm && !ld.canStore(st.carry)) continue; const it = arm && (arm.n === 1 ? `the ${nameOf(arm.k, 1)}` : `the ${nameOf(arm.k, 2)}`); if (!arm && bare && !p.any) continue; const back = p.sp ? 'in the box' : ld.shop ? 'on the truck' : 'back on the truck'; L.push({ key: p.key, sort: 'material', area: p, x: p.x, z: p.z, y: 3.4, place: true, eSay: arm ? `Put ${it} ${back}` : bare ? (p.sp ? 'Look in the box' : 'Look on the truck') : `Put it ${back}`, e: !wheels() && (arm || bare || ld.canStore(st.carry)) ? () => (arm || !bare ? ld.storeIn(p) : ld.openMenu(p)) : null }); }
       for (const h of W?.own?.lines() || []) L.push({ key: `hose:${h.i}`, sort: 'other', line: h, x: h.x, z: h.z, r: AIM.r.hose, y: 1.8, obj: h.obj, eSay: 'Take hold of the hose', e: bare && !arm && !wheels() ? () => W.own.take(h.i, h.x, h.z) : null });
       for (const c of haul.choices()) { const shed = c.key.startsWith('shed:'); L.push({ key: c.key, sort: shed ? 'material' : 'machine', kind: shed ? 'shed' : 'step', x: c.x, z: c.z, zone: spot(c.x, c.z, AIM.r.machine), y: c.y, obj: c.obj, via: true, [shed ? 'e' : 's']: true, [shed ? 'eSay' : 'sSay']: c.say }); }
-      for (const c of folks?.() || []) L.push({ key: c.key, sort: 'other', kind: 'other', x: c.x, z: c.z, zone: spot(c.x, c.z, AIM.r.machine), y: c.y, moving: true, sSay: c.say, s: () => { c.do(); return true; } });      // play/folks.js
+      for (const c of folks?.() || []) L.push({ key: c.key, sort: 'other', kind: 'other', x: c.x, z: c.z, zone: spot(c.x, c.z, c.round || AIM.r.machine), ring: c.ring, last: c.last, stops: c.stops, y: c.y, moving: true, sSay: c.say, s: () => { c.do(); return true; } });      // play/folks.js
       if (M && y) {
         for (const c of M.offers(y)) { const k = c.at.k; if (k === 'pick' || k === 'barrow') continue; const join = k === 'join'; L.push({ key: c.key, sort: 'other', kind: 'other', x: c.x, z: c.z, zone: spot(c.x, c.z, AIM.r.other), y: c.y, obj: c.obj, moving: k !== 'join', [join ? 'eSay' : 'sSay']: c.say, [join ? 'e' : 's']: () => { M.take(y, c.at); return true; } }); }
         for (const t of M.things.values()) {
@@ -106,7 +106,7 @@ export function makeGrabs({ me, world, truck, trailer, rigs, yard, kit, load, ha
         if (!o.e && !o.s) continue; const keep = was === o.key ? 0.12 : 0; let d, m = 0, top = 0;
         if (o.line) { const a = o.line.near(x, z); o.x = o.line.x = a.x; o.z = o.line.z = a.z; d = hypot(a.x - x, a.z - z); if (d > o.r + size + keep) continue; d += 10; m = d; }      // a hose: wherever on it the circle is
         else if (o.area) { d = outside(o.area, x, z); if (d > 0.2 + keep) continue; d += 20; m = d; }
-        else { const Z = o.zone; d = far(Z, x, z); if (d > Z.p + size + keep) continue; const q = mid(Z, x, z); m = q.d - keep; top = topAt(Z, x, z); d = max(0, d - (Z.p - AIM.round)); o.tag = [q.x, q.z]; if (o.moving) d -= 10; }
+        else { const Z = o.zone; d = far(Z, x, z); if (d > Z.p + size + keep) continue; const q = mid(Z, x, z); m = q.d - keep; top = topAt(Z, x, z); d = max(0, d - (Z.p - AIM.round)); o.tag = [q.x, q.z]; if (o.last) d += 5; else if (o.moving) d -= 10; }
         C.push([o, d, m, top]); least = min(least, d);
       }
       let b = null, T = -1, B = 1e9; for (const q of C) if (q[1] <= least + 0.2) T = max(T, q[3]); for (const [o, d, m, top] of C) if (d <= least + 0.2 && top >= T - AIM.level && m < B) { B = m; b = o; } return b;

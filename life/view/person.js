@@ -62,6 +62,7 @@ export function makePersonWith(mat) {
       // Arms: eased between what the pose wants.
       const sw = Math.sin(a2) * go * lerp(0.42, 0.75, run), eb = lerp(0.22 + go * 0.18, 1.55, run); let L_ = [-sw, 0.08, eb, 0], R_ = [sw, 0.08, eb, 0];
       if (bike) { const st = steer * 0.35; L_ = [0.95 - st, 0.1, 0.35, 0]; R_ = [lerp(0.95 + st, 0.35, foot), 0.1, lerp(0.35, 0.5, foot), 0]; } else if (mow) { L_ = R_ = [0.95, -0.12, 0.35, 0.1]; } else if (pose === 'pull') { R_ = [0.5 + Math.sin(t * 7) * 0.7, 0.1, 0.9, 0]; L_ = [0.9, 0, 0.3, 0]; } else if (drive) { L_ = R_ = [1.0, -0.1, 0.6, 0]; } else if (hips > 0.02 && go < 0.3) { L_ = [-0.12 * hips, lerp(0.1, 0.5, hips), lerp(0.2, 1.2, hips), hips * 1.4]; R_ = [...L_]; }
+      if (pose === 'point') R_ = [1.5, 0.12, 0.05, 0];
       if (carry && !bike) R_ = [0.06 + sw * 0.2, 0.1, 0.12, 0]; if (pose === 'wave') R_ = [0.35, 2.35 + Math.sin(t * 9) * 0.08, 0.5 + Math.sin(t * 9) * 0.35, -0.5];
       const rate = pose === 'wave' ? 9 : 12; for (const [q, A] of [['L', L_], ['R', R_]]) arm(q, ease(`${q}0`, A[0], go > 0.5 && !bike ? 30 : rate, dt), ease(`${q}1`, A[1], rate, dt), ease(`${q}2`, A[2], go > 0.5 ? 25 : rate, dt), ease(`${q}3`, A[3], rate, dt));
       look_ += (clamp(lk, -1.3, 1.3) - look_) * Math.min(1, dt * 4); const un = -(B.root.rotation.x + B.spine.rotation.x + B.chest.rotation.x); B.neck.rotation.set(un * 0.55, look_ * 0.35, 0); B.head.rotation.set(un * 0.4 + lookUp * 0.5 + Math.sin(t * 0.9) * 0.02, look_ * 0.65 + (1 - go) * Math.sin(t * 0.31) * 0.12, 0, 'YXZ');

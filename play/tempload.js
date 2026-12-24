@@ -3,23 +3,27 @@
 //   mesh  -> a bucket of clamps (one a side) gate -> the gate panel   panel -> the rented panels
 // dressLoad(tables, on) puts the words, armfuls and bundles for temp fence into play/load.js's tables (and back again).
 import * as THREE from 'three';
+import { glue } from '../fence/steel.js';
+import { sandbagGeo } from '../actors/props.js';
 
 const { PI, min } = Math;
 const SAVED = new WeakMap();
 const ARM = { posts: [4, 8], concrete: [2, 4], pipe: [1, 2], mesh: [1, 1], gate: [1, 1], panel: [1, 2] };
 const STEP = { posts: 2, concrete: 1, pipe: 1, mesh: 1, gate: 1, panel: 1 };
-const CARRY = { posts: 'bag', concrete: 'bag', pipe: 'sticks', mesh: 'bag', gate: 'gate', panel: 'gate' };
+const CARRY = { posts: 'tfeet', concrete: 'tbag', pipe: 'tbrace', mesh: 'tbucket', gate: 'gate', panel: 'gate' };      // drawn in actors/props.js, the gate and the panels in fence/tempview.js
 const WORD = { posts: 'bases', concrete: 'sandbags', pipe: 'braces', mesh: 'clamps', gate: 'the gate', panel: 'panels' };
 const FORKN = { posts: 24, concrete: 16, pipe: 4, mesh: 2, gate: 1, panel: 10 };
-const BACK = { bag: 'concrete', sticks: 'pipe', gate: 'panel' };
+const BACK = { tfeet: 'posts', tbag: 'concrete', tbrace: 'pipe', tbucket: 'mesh', gate: 'panel' };
 const FLUNG = { posts: 0, pipe: 0, mesh: 0, concrete: 0 };
 /** Trailer counts for play/temp.js: what is still on the truck. */
 export const TRUCK = { panel: 0, posts: 0, concrete: 0, pipe: 0, mesh: 0, gate: 0 };
 
 export function count(k, n) { return k === 'gate' ? 'The gate' : k === 'panel' ? `${n} ${n === 1 ? 'panel' : 'panels'}` : k === 'mesh' ? `${n} ${n === 1 ? 'bucket' : 'buckets'} of clamps` : k === 'concrete' ? `${n} ${n === 1 ? 'sandbag' : 'sandbags'}` : k === 'pipe' ? `${n} ${n === 1 ? 'brace' : 'braces'}` : `${n} ${n === 1 ? 'base' : 'bases'}`; }
-/** The armful he carries from the truck (play/armful.js has no temp pictures: these are the nearest). */
-export const arm = (k) => (k === 'posts' || k === 'mesh' ? 'concrete' : k === 'panel' ? 'gate' : k);
+/** The armful he carries from the truck, for play/armful.js. */
+export const arm = (k) => (k === 'panel' ? 'gate' : k);
 
+/** A brace, 7 ft, along x, its middle at zero: a pipe with a flat foot at one end and the clamp for the corner at the other. */
+export const braceGeo = () => glue([new THREE.CylinderGeometry(0.06, 0.06, 6.7, 8).rotateZ(PI / 2), new THREE.BoxGeometry(0.62, 0.05, 0.3).translate(-3.19, -0.03, 0), new THREE.CylinderGeometry(0.11, 0.11, 0.26, 10).translate(3.38, 0, 0), new THREE.BoxGeometry(0.16, 0.12, 0.28).translate(3.2, 0, 0)]);
 /** The mesh of a temp panel: 2 x 4 in. welded wire on a galvanized frame, drawn once. */
 export function meshTex() {
   const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d'); g.strokeStyle = '#d8dee1'; g.lineWidth = 2;
@@ -42,8 +46,8 @@ export function icon(kind, size = 96) {
 function look(pile, mat) {
   const galv = new THREE.MeshLambertMaterial({ color: '#c3cace' });
   pile.posts = new THREE.BoxGeometry(2.5, 0.12, 0.34); mat.posts = galv;
-  pile.concrete = new THREE.BoxGeometry(1.4, 0.34, 0.9); mat.concrete = new THREE.MeshLambertMaterial({ color: '#c2a96f' });
-  pile.pipe = new THREE.CylinderGeometry(0.06, 0.06, 7, 8).rotateZ(PI / 2); mat.pipe = galv;
+  pile.concrete = sandbagGeo(); mat.concrete = new THREE.MeshLambertMaterial({ color: '#c2a96f' });
+  pile.pipe = braceGeo(); mat.pipe = galv;
   pile.mesh = new THREE.CylinderGeometry(0.55, 0.45, 1.2, 14).translate(0, -1.9, 0); mat.mesh = new THREE.MeshLambertMaterial({ color: '#e06a1c' });
   pile.gate = new THREE.BoxGeometry(12, 6, 0.14).translate(0, 0.95, 0); mat.gate = new THREE.MeshLambertMaterial({ color: '#c3cace', transparent: true, opacity: 0.8 });
   pile.panel = new THREE.BoxGeometry(12, 0.14, 6); const t = meshTex(); t.repeat.set(12 * 3, 6 * 3); mat.panel = new THREE.MeshLambertMaterial({ color: '#cfd6d9', map: t, transparent: true, opacity: 0.92 });

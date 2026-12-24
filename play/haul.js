@@ -17,7 +17,7 @@ import { pileOn } from './armful.js';
 import { makeCargo } from './cargo.js';
 import { needs } from './spots.js';
 
-const { hypot, abs } = Math, KIND = { posts: 'posts', bag: 'concrete', sticks: 'pipe', mesh: 'mesh', gate: 'gate', fposts: 'posts', tposts: 'pipe', fmesh: 'mesh', frails: 'panel' };
+const { hypot, abs } = Math, KIND = { posts: 'posts', bag: 'concrete', sticks: 'pipe', mesh: 'mesh', gate: 'gate', fposts: 'posts', tposts: 'pipe', fmesh: 'mesh', frails: 'panel', tfeet: 'posts', tbag: 'concrete', tbrace: 'pipe', tbucket: 'mesh' };
 export function makeHaul({ S, truck, auger, loader = null, ex = null, world, surface, yard, me, scene, route = null, duo = null, career = false }) {      // career: any machine rides the trailer, or none (play/careerplay.js)
   const trailer = makeTrailer({ truck, world, surface }), seat = { lx: 0, lz: 2.4, dh: 0 }; let chained = true, riding = true, was = DECK_Y, sore = 0, told = 0, drove = 0, lastX = 0, lastZ = 0;
   // the trailer moves with the truck, every step and every frame, also when the other player drives it

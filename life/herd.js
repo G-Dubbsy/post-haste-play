@@ -20,7 +20,7 @@ const { sin, cos, abs, min, max, hypot, atan2, floor, ceil, sqrt, exp, PI } = Ma
 export const COW = {
   r: 3.9, first: 90, every: [180, 240], stay: 180,                              // how much room she takes, when the first one gets out, how long until the next, how long before she goes home by herself
   walk: 2.4, herded: 4.6, hurry: 8.5, turn: 1.7,                                // how fast
-  shy: 12, step: 5, patience: 3, near: 22, bonus: 1, line: [45, 80],                      // herded from this close, makes room from this close after this long, the last feet by herself, seconds of herding that count as help
+  shy: 12, step: 5, patience: 3, near: 22, bonus: 1, line: [45, 80], sent: 10,                      // herded from this close, makes room from this close after this long, the last feet by herself, seconds of herding that count as help
   edge: 2, wire: 1.6, room: 5.5, ahead: 2.4, runs: 22,                          // kept from the old fence, from new wire, from both when she picks a spot, and how early and how fast she clears off for a machine
 };
 export const COWSTATES = ['graze', 'look', 'stroll', 'gap', 'wait', 'home', 'away', 'aside'];
@@ -111,6 +111,8 @@ export function makeHerd(S, { rng, blockers = () => [], fence = () => null, emit
     if (!loose && !hold && someone) { next -= dt; if (next <= 0 && !pulling && wayOut && !movers.some((m) => (m.v || hypot(m.vx || 0, m.vz || 0)) > 1 && hypot(m.x - G.x, m.z - G.z) < 40)) { const c = cows.filter((q) => gapFar(q.x, q.z) < Infinity && q.state !== 'away').sort((a, b) => gapFar(a.x, a.z) - gapFar(b.x, b.z))[0]; if (c) { set(c, 'gap', 90); told = false; } else next = 5; } }
     for (const c of cows) one(c, dt, crew, movers, pulling, wayOut);
   }
+  /** Sent off by hand (play/folks.js): she walks toward the gap for a while, also when nobody follows. */
+  function shoo(c, who) { if (!c?.out) return false; c.push = COW.sent; c.by = who; c.line = c.first = c.home = false; if (c.state !== 'away') set(c, 'away', 1); return true; }
   function leave(c, who) { c.out = false; c.home = false; c.first = false; told = false; next = R.range(...COW.every); const helped = c.helped > COW.bonus; emit('moo', { x: c.x, z: c.z }); if (helped) emit('cowHome', { x: c.x, y: 4, z: c.z, who: who || 'you' }); else emit('cowBack', { x: c.x, z: c.z }); c.helped = 0; c.push = 0; const g = pick(c, 14, 40); set(c, g ? 'stroll' : 'graze', 25, g); }
 
   function one(c, dt, people, movers, pulling, wayOut) {
@@ -126,7 +128,7 @@ export function makeHerd(S, { rng, blockers = () => [], fence = () => null, emit
       const mv = hypot(rig.vx || 0, rig.vz || 0), g = gapOf(rig, c.x, c.z); let ax = g.nx, az = g.nz; if (mv > 1.5) { const sx = -rig.vz / mv, sz = rig.vx / mv, k = (c.x - rig.x) * sx + (c.z - rig.z) * sz < 0 ? -1 : 1; ax = ax * 0.4 + sx * k; az = az * 0.4 + sz * k; }
       if (c.state !== 'away' && c.state !== 'home' && c.state !== 'gap' && c.state !== 'wait') set(c, 'away', 2); const w = turn(c, ax, az, boxes); [dx, dz] = w; v = rd < 6 || mv > 12 ? COW.hurry : COW.herded; c.push = 0; c.head = min(1, c.head + dt * 2);
     } else if (man && md < COW.shy + (c.push > 0 ? 3 : 0) && c.state !== 'wait' && !(c.out && c.home && gapFar(c.x, c.z) < COW.near)) {
-      let ax = (c.x - man.x) / (md || 1), az = (c.z - man.z) / (md || 1); if (c.out) { const g = towardGap(c); c.push = 2.5; if (g) { const l = hypot(g[0] - c.x, g[1] - c.z) || 1, gx = (g[0] - c.x) / l, gz = (g[1] - c.z) / l, k = ax * gx + az * gz; if (k > -0.35) { ax = ax * 0.45 + gx; az = az * 0.45 + gz; c.helped += dt; c.by = man.who || c.by; if (gapFar(c.x, c.z) < COW.near) c.home = true; } } }
+      let ax = (c.x - man.x) / (md || 1), az = (c.z - man.z) / (md || 1); if (c.out) { const g = towardGap(c); c.push = max(c.push, 2.5); if (g) { const l = hypot(g[0] - c.x, g[1] - c.z) || 1, gx = (g[0] - c.x) / l, gz = (g[1] - c.z) / l, k = ax * gx + az * gz; if (k > -0.35) { ax = ax * 0.45 + gx; az = az * 0.45 + gz; c.helped += dt; c.by = man.who || c.by; if (gapFar(c.x, c.z) < COW.near) c.home = true; } } }
       if (c.state !== 'away') set(c, 'away', 2); c.until = 1.2; [dx, dz] = turn(c, ax, az, boxes); v = md < COW.shy ? COW.herded * (md < 7 ? 1.15 : 1) : COW.herded * 0.7;
     } else if (c.push > 0 && c.out && !c.home) { c.push -= dt; const g = towardGap(c); if (g) { dx = g[0] - c.x; dz = g[1] - c.z; v = COW.walk; c.helped += dt; } }
     else {
@@ -174,7 +176,7 @@ export function makeHerd(S, { rng, blockers = () => [], fence = () => null, emit
   }
 
   const r2 = (v) => Math.round(v * 100) / 100;
-  return { cows, update, shield, being, stat, guard: guard.stat, field: F, land: (x, z) => land[at(x, z)] || 0, ok, cut, gapFar, get next() { return next; }, set next(v) { next = v; },
+  return { cows, update, shoo, shield, being, stat, guard: guard.stat, field: F, land: (x, z) => land[at(x, z)] || 0, ok, cut, gapFar, get next() { return next; }, set next(v) { next = v; },
     /** Eight numbers a cow. */
     pack: (c) => [r2(c.x), r2(c.z), r2(c.h), r2(c.v), r2(c.head), r2(c.look), c.flick > 0 ? 1 : 0, COWSTATES.indexOf(c.state) + (c.out ? 10 : 0)],
     unpack(c, a, dt = 0) { [c.x, c.z, c.h, c.v, c.head, c.look] = a; if (a[6] > 0.5) { if (c.flick <= 0) c.flick = 1.6; } c.flick = max(0, c.flick - dt); const s = Math.round(a[7]); c.out = s >= 10; c.state = COWSTATES[s % 10] || 'graze'; c.walk += c.v * dt; },

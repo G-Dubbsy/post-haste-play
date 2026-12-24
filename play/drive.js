@@ -20,7 +20,7 @@ export function makeDrive({ S, route, truck, trailer, me, build, scene, say = ()
   let on = !!route, secs = 0, wp = 0, held = 0, best = 1e9, still = 0, t = 0;
   const key = (e, d) => { if (e.code === 'Enter' || e.code === 'NumpadEnter') { if (d && !e.repeat) held = 1e-6; else if (!d) held = 0; } }, kd = (e) => key(e, true), ku = (e) => key(e, false);
   addEventListener('keydown', kd); addEventListener('keyup', ku);
-  // phones and tablets get a button to hold; a game pad holds Start (or Back)
+  // phones and tablets get a button to hold; a game pad holds Options (Start)
   let padHeld = false, btn = null; if (route && matchMedia('(pointer: coarse)').matches) { btn = document.createElement('button'); btn.textContent = 'Hold to skip the drive'; btn.style.cssText = 'position:fixed;right:14px;top:14px;z-index:6;padding:10px 14px;border-radius:12px;border:0;font:700 15px Arial;color:#fff;background:rgba(20,24,28,.6);touch-action:none'; btn.onpointerdown = (e) => { e.preventDefault(); held = 1e-6; }; btn.onpointerup = btn.onpointercancel = btn.onpointerleave = () => { held = 0; }; document.body.append(btn); }
   const inBox = (x, z) => { const dx = x - box.x, dz = z - box.z, c = cos(box.h), s = sin(box.h); return abs(dx * c - dz * s) < box.hw + 2 && abs(dx * s + dz * c) < box.hl + 4; };
   const onLot = (x, z) => { const dx = x - C.x, dz = z - C.z, c = cos(C.rot), s = sin(C.rot), lx = dx * c - dz * s, lz = dx * s + dz * c; return abs(lx) < C.w / 2 + 2 && lz < 4 && lz > -60; };
@@ -41,7 +41,7 @@ export function makeDrive({ S, route, truck, trailer, me, build, scene, say = ()
       if (wp < p.length - 1 && hypot(p[wp][0] - s.x, p[wp][1] - s.z) < 34) wp++;
       { const rest = (k) => { let d = hypot(p[k][0] - s.x, p[k][1] - s.z); for (let j = k; j < p.length - 1; j++) d += hypot(p[j + 1][0] - p[j][0], p[j + 1][1] - p[j][1]); return d; }; for (let k = p.length - 1; k > wp; k--) if (rest(k) < rest(wp) - 20) { wp = k; break; } }      // took a short cut: the arrow follows
       const d = left(); if (d < best - 5) { best = d; still = 0; } else still += dt;
-      const pad = !!navigator.getGamepads?.().some((q) => q && (q.buttons[9]?.pressed || q.buttons[8]?.pressed)); if (pad && !padHeld) held = 1e-6; else if (!pad && padHeld) held = 0; padHeld = pad;
+      const pad = !!navigator.getGamepads?.().some((q) => q && q.buttons[9]?.pressed); if (pad && !padHeld) held = 1e-6; else if (!pad && padHeld) held = 0; padHeld = pad;
       if (held > 0) { held += dt; if (held > 0.9) { D.skip(); return; } }
       if (abs(s.speed) < 1.5 && (inBox(s.x, s.z) || onLot(s.x, s.z)) && hypot(s.x - T.x, s.z - T.z) < 90) D.end(false);
       mat.opacity = 0.18 + 0.1 * (0.5 + 0.5 * sin(t * 4));

@@ -17,7 +17,7 @@ const PILE = {
 };
 /** Temp fence: bases, sandbags, braces, buckets of clamps, the panels and the gate lying flat (play/tempload.js). */
 const FLAT = {
-  posts: (n) => [-1.25, 1.25, -0.57, -0.23 + 0.26 * (min(n, 4) - 1), 0.22 * ceil(min(n, 9) / 4)], concrete: (n) => [n < 2 ? -1.2 : -1.33, n < 2 ? 0.2 : 1.22, n < 2 ? -0.45 : -0.75, n < 2 ? 0.45 : 1.09, 0.17 + 0.37 * ceil(min(n, 9) / 2)], pipe: (n) => [-3.5, 3.5, -0.27, -0.13 + 0.18 * (min(n, 3) - 1), 0.17 * ceil(min(n, 9) / 3)],
+  posts: (n) => [-1.25, 1.25, -0.57, -0.23 + 0.26 * (min(n, 4) - 1), 0.22 * ceil(min(n, 9) / 4)], concrete: (n) => [n < 2 ? -1.2 : -1.33, n < 2 ? 0.2 : 1.22, n < 2 ? -0.45 : -0.75, n < 2 ? 0.45 : 1.09, 0.17 + 0.37 * ceil(min(n, 9) / 2)], pipe: (n) => [-3.5, 3.5, -0.35, -0.05 + 0.18 * (min(n, 3) - 1), 0.05 + 0.16 * ceil(min(n, 9) / 3)],
   mesh: (n) => [-0.56, n < 2 ? 0.56 : 1.76, -0.56, n < 3 ? 0.56 : 1.76, 1.3], gate: () => [-6.1, 6.1, -3.2, 3.2, 0.3], panel: (n) => [-6.1, 6.1, -3.2, 3.2, 0.12 + 0.15 * min(n, 9)],
 };
 let KIND = PILE; export const sizeAs = (kind) => { KIND = kind === 'temp' ? FLAT : PILE; };
