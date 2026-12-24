@@ -18,6 +18,7 @@ import { makeMesh } from './passes/mesh.js';
 import { makeTies } from './passes/ties.js';
 import { makeRings } from './passes/rings.js';
 import { railWait } from './../duo/order.js';
+import { cureWait, railGoes } from './cure.js';
 import { inWay, sideClear } from './old.js';
 import { pullRev } from './around.js';
 import { GRADES } from './grade.js';
@@ -48,9 +49,9 @@ export function jobsOf(f, kind, side = null) {
     if (POST[kind]) { for (const p of posts(f, sd)) if (!had.has(p) && (kind === 'set' ? sets(p) : (kind === 'dig' ? digs(p) : drives(f, p)) && !(f.old && inWay(f.old, p.mx, p.mz)))) { had.add(p); const x = kind === 'set' ? p.x : p.mx, z = kind === 'set' ? p.z : p.mz; L.push({ id: `${kind}:${p.id}`, kind, side: sd, post: p, x, z }); } continue; }
     if (f.old && !sideClear(f.old, sd.i)) continue;
     for (const i of sd.runs) {
-      const r = f.runs[i]; if (!chain(r) || r.dn || over[kind](r)) continue; if (kind === 'rail' ? railWait(f, r) : kind === 'mesh' ? !r.rail.fin || !stood(r) : kind === 'ties' ? r.mesh.state !== 'tight' : !r.tied) continue;
+      const r = f.runs[i]; if (!chain(r) || r.dn || over[kind](r) || cureWait(f, r, kind)) continue; if (kind === 'rail' ? railWait(f, r) : kind === 'mesh' ? !r.rail.fin || !stood(r) : kind === 'ties' ? r.mesh.state !== 'tight' : !r.tied) continue;
       const M = r.mesh, begun = kind === 'rail' ? (r.rail.done?.length ? !!r.rail.rev : null) : kind === 'mesh' ? (M.state !== 'none' ? M.from === 1 : null) : kind === 'ties' ? (r.tieQ?.length ? !!r.tieRev : null) : r.ringQ?.length ? !!r.ringRev : null;
-      for (const rev of begun !== null ? [begun] : kind === 'mesh' ? [...new Set([pullRev(f, r, false), pullRev(f, r, true)])] : [false, true]) { const [x, z] = at(sd, r.s0 + (rev ? r.len : 0)); L.push({ id: `${kind}:r${r.id}`, kind, side: sd, run: r, rev, x, z, begun: begun !== null }); }
+      for (const rev of begun !== null ? [begun] : kind === 'mesh' ? [...new Set([pullRev(f, r, false), pullRev(f, r, true)])] : [false, true]) { if (kind === 'rail' && !railGoes(f, r, rev)) continue; const [x, z] = at(sd, r.s0 + (rev ? r.len : 0)); L.push({ id: `${kind}:r${r.id}`, kind, side: sd, run: r, rev, x, z, begun: begun !== null }); }
     }
   } return L;
 }
@@ -62,7 +63,7 @@ export function makeHands({ fence: f, man, st, free = null, seed = 1, shout = ()
   const R = makeRng((seed * 131 + 17) >>> 0), acc = clamp(man.accuracy), name = acc > 0.66 ? 'good' : acc > 0.33 ? 'sloppy' : 'bad', think = makeBot(name, seed + 3, handsOf(acc)), pace = lerp(...HIRED.pace, clamp(man.speed)), act = button(), alt = button(), use = button();
   const B = { fence: f, pass: null, money: 0, best: 0, streak: 0, time: 0, kickNow: 0 }, KEEP = ['money', 'work', 'best', 'cost', 'graded', 'bads', 'awfuls', 'slips', 'hits', 'sumQ'], ctx = makeCtx(B, f, (t, d) => { if (!QUIET.has(t)) shout(t, d); });
   // his money is counted apart and handed over, so his slips never break a player's streak
-  const hit = ctx.hit; ctx.foot = () => false; ctx.auto = () => true; ctx.help = () => 0; ctx.has = (id) => id !== 'mixbarrow'; ctx.pace = (k) => (k === 'set' ? HIRED.mix : k === 'drive' ? HIRED.drive : 1); ctx.kick = () => {}; ctx.grade = () => {}; const walk = ctx.walk = makeWalk(f, free), STILL = { mx: 0, my: 0 };      // walk: to the ladder and back, round the fence
+  const hit = ctx.hit; ctx.foot = () => false; ctx.auto = () => true; ctx.help = () => 0; ctx.has = () => true; ctx.pace = (k) => (k === 'set' ? HIRED.mix : k === 'drive' ? HIRED.drive : 1); ctx.kick = () => {}; ctx.grade = () => {}; const walk = ctx.walk = makeWalk(f, free), STILL = { mx: 0, my: 0 };      // walk: to the ladder and back, round the fence
   let u = null, was = null, own = null;
   /** By hand every hole is as good as the last (play/toolrules.js), so how he digs is worked out here: beside the paint, a bit too shallow in his care. */
   ctx.hit = (q, ...a) => { if (B.pass?.kind === 'handdig') { const p = u.post, k = own; p.digQ = p.q = k; if (p.hole) p.hole.q = k; return hit(k, ...a); } return hit(q, ...a); };

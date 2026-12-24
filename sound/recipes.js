@@ -74,6 +74,15 @@ export const HITS = {
     env(o, (t) => 0.25 + 0.75 * Math.min(1, t / L)); thud(R, o, 0, 110, 55, 0.22, 0.7);
     for (let k = 0; k < 4; k++) { const t = L + k * R.range(0.012, 0.035); modal(R, o, t, [[exp(R, 380, 620), 0.05, 1], [exp(R, 1100, 1700), 0.035, 1], [exp(R, 2500, 4200), 0.02, 0.8]], { hit: 0.002, g: 1.5 / (k + 1) }); }
     thud(R, o, L, 160, 60, 0.2, 0.8); dirt(R, o, L, 0.8, (t) => 190 * Math.exp(-t * 7), 500, 3000, 0.4); return finish(drive(o, 1.3)); } },
+  shovel: { v: 6, db: -25, near: 24, make(R) {        // by hand: the blade slides in, and what it lifts lands on the pile
+    const o = buf(0.8), s = noise(R, Math.round(0.17 * SR)), L = R.range(0.38, 0.46); sweep(s, 'bp', (t) => 1500 + 5200 * t, 1.3); env(s, (t) => Math.sin(Math.PI * Math.min(1, t / 0.17)) ** 0.7); add(o, s, 0, 0.8);
+    thud(R, o, 0.11, 120, 55, 0.1, 0.5); dirt(R, o, 0.02, 0.2, () => 280, 700, 4600, 0.4); thud(R, o, L, 95, 50, 0.12, 0.45); puff(R, o, L, 0.09, 220, 2200, 0.4); dirt(R, o, L, L + 0.3, (t) => 420 * Math.exp(-(t - L) * 9), 350, 3000, 0.6); return finish(o, { out: 0.08 }); } },
+  forks: { v: 3, db: -24, near: 45, make(R) {         // oil through the hoses, and the arms come to rest
+    const o = buf(1.15), L = 0.8, n = noise(R, Math.round(L * SR)), a = filter(Float32Array.from(n), 'bp', R.range(560, 640), 9), b = filter(Float32Array.from(n), 'bp', R.range(1180, 1360), 11), c = filter(n, 'bp', 2400, 1.2); for (const [x, g] of [[a, 1.6], [b, 1], [c, 0.35]]) { env(x, (t) => Math.min(1, t / 0.06) * Math.min(1, (L - t) / 0.1)); add(o, x, 0, g); }
+    thud(R, o, L - 0.04, 120, 58, 0.16, 0.8); modal(R, o, L - 0.04, [[R.range(330, 420), 0.09, 0.7], [R.range(880, 1100), 0.06, 0.6], [R.range(1900, 2500), 0.03, 0.4]], { hit: 0.003, g: 0.6 }); return finish(o, { out: 0.1 }); } },
+  ramp: { v: 3, db: -16, near: 55, make(R) {          // the two trailer ramps come down on the ground, one just after the other
+    const o = buf(1.3); let t = 0.02; for (const g of [1, 0.8]) { thud(R, o, t, 130, 44, 0.24, 1.2 * g); modal(R, o, t, [[R.range(150, 190), 0.3, 0.7], [R.range(390, 470), 0.24, 0.9], [R.range(820, 990), 0.18, 0.8], [R.range(1700, 2200), 0.1, 0.6], [R.range(3300, 4200), 0.05, 0.4]], { hit: 0.002, soft: 5200, g: 0.8 * g }); puff(R, o, t, 0.06, 300, 5000, 0.9 * g); links(R, o, t + 0.03, t + 0.3, (q) => 160 * Math.exp(-(q - t) * 9), 0.2, 1.4); t += R.range(0.12, 0.2); }
+    return finish(drive(o, 1.3), { out: 0.15 }); } },
   hole: { v: 4, db: -22, near: 20, make(R) {          // bit comes up and slings its dirt
     const o = buf(0.95); for (let k = 0; k < 3; k++) { const t = 0.05 + k * R.range(0.11, 0.15); puff(R, o, t, 0.16, 250, 2400, 0.5, ad(0.02, 0.16)); dirt(R, o, t, t + 0.4, (q) => 300 * Math.exp(-q * 8), 300, 2600, 0.7); thud(R, o, t + 0.08, 105, 55, 0.12, 0.35); }
     return finish(o, { out: 0.1 }); } },
@@ -330,6 +339,14 @@ export const LOOPS = {
     { db: -30, make: (R) => { const o = new Float32Array(Math.round(5 * SR)), n = noise(R, o.length); filter(n, 'hp', 1300); filter(n, 'lp', 8200); add(o, n, 0, 0.12); grains(R, o, 0, 4.98, () => 700, (t) => tick(o, t, exp(R, 1100, 7600), R.range(0.002, 0.008), 0.5 * Math.pow(R.next(), 3))); return softSeam(o, 0.6); }, g: (p) => p.load, r: () => 1 },
     { db: -33, make: (R) => { const o = new Float32Array(Math.round(7 * SR)); wet(R, o, 0, 6.9, () => 16, 0.7); const n = pink(R, o.length); filter(n, 'bp', 500, 0.6); add(o, n, 0, 0.1); return softSeam(o, 0.6); }, g: (p) => 0.9 * p.load, r: () => 1 } ] },            // drips and the eavestrough
   concrete: { near: 25, layers: [{ db: -22, make: (R) => { const o = new Float32Array(Math.round(3 * SR)), w = wander(R, 7), p = pink(R, o.length); sweep(p, 'lp', (t) => 850 + 450 * w(t), 0.8); filter(p, 'hp', 120); add(o, p, 0, 1.2); wet(R, o, 0, 2.9, () => 34, 0.5); dirt(R, o, 0, 2.9, () => 260, 700, 3600, 0.28); return softSeam(o, 0.4); }, g: (p) => p.load, r: (p) => 0.9 + 0.2 * p.rate }] },
+  // the concrete truck: wet concrete sliding down a steel chute, stones in it, and falling off the end
+  chute: { near: 45, layers: [
+    { db: -20, make: (R) => LOOPS.concrete.layers[0].make(R), g: (p) => p.load, r: () => 0.92 },
+    { db: -26, make: (R) => { const o = new Float32Array(Math.round(3.2 * SR)); grains(R, o, 0, 3.1, () => 95, (t) => modal(R, o, t, [[exp(R, 420, 760), 0.05, 0.8], [exp(R, 1200, 2100), 0.035, 0.7], [exp(R, 2600, 4400), 0.02, 0.4]], { hit: 0.002, g: 0.5 * Math.pow(R.next(), 2) })); const p = pink(R, o.length); filter(p, 'bp', 900, 0.8); add(o, p, 0, 0.25); return softSeam(o, 0.4); }, g: (p) => p.load, r: () => 1 } ] },
+  // the auger on a skid steer or an excavator: its drive, and the bit in the ground. The engine is its own sound
+  bit: { near: 45, layers: [
+    { db: -22, make: (R) => LOOPS.auger.layers[2].make(R), g: (p) => 0.35 + 0.65 * p.load, r: (p) => 0.7 + 0.3 * p.rate },
+    { db: -29, make: (R) => bed(R, 2, noise, (x) => { const s = Float32Array.from(x); filter(x, 'bp', 430, 9); add(x, filter(s, 'bp', 1050, 12), 0, 0.7); }), g: (p) => 0.4 + 0.6 * p.load, r: (p) => 0.75 + 0.4 * p.rate - 0.15 * p.load } ] },
   unroll: { near: 26, layers: [{ db: -24, make: (R) => { const o = new Float32Array(Math.round(2.6 * SR)); links(R, o, 0, 2.55, (t) => 420 + 300 * Math.sin(t * 9.6), 0.4); const p = pink(R, o.length); filter(p, 'lp', 420); filter(p, 'hp', 90); add(o, p, 0, 0.6); return softSeam(o, 0.3); }, g: (p) => p.load, r: (p) => 0.8 + 0.4 * p.rate }] },
   bike: { near: 14, layers: [{ db: -34, make: (R) => { const o = new Float32Array(Math.round(2 * SR)); for (let k = 0; k < 24; k++) { const c = buf(0.02); modal(R, c, 0, [[R.range(2300, 2900), 0.012, 1], [R.range(4300, 5200), 0.008, 0.8]], { hit: 0.0012 }); addWrap(o, c, k / 12, R.range(0.7, 1)); } const n = pink(R, o.length); filter(n, 'bp', 1300, 0.7); return add(o, n, 0, 0.12); }, g: (p) => p.load, r: (p) => 0.4 + p.speed / 18 }] },
 };

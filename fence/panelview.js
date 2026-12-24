@@ -60,7 +60,7 @@ export function createPanelView({ root, fence: f, steel, zinc }) {
       run.bays.forEach((id, j) => {
         const b = f.bays[id], pa = f.posts[run.posts[j]], pb = f.posts[run.posts[j + 1]], pan = b.pan || 0, lift = b.lift || 0; if (!pan && !(lift > 0.02)) return;
         const dx = pb.x - pa.x, dz = pb.z - pa.z, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d, len = d - W * 2 - 0.06, base = (pa.plate && pb.plate ? 0.09 : 0) + Y0 - (pan ? 0 : (1 - lift) * 0.9);
-        const tilt = pan >= 3 ? 0 : (b.ptilt || 0) * Math.PI / 180;
+        const tilt = (pan >= 3 ? b.droop || 0 : b.ptilt || 0) * Math.PI / 180;      // droop: a finished one that let go (fence/aged.js)
         M5.compose(B.set((pa.x + pb.x) / 2, base + H / 2, (pa.z + pb.z) / 2), Q.setFromAxisAngle(UP, Math.atan2(-uz, ux)).multiply(new THREE.Quaternion().setFromAxisAngle(new V3(0, 0, 1), tilt)), Sc.set(1, 1, 1));
         const put = (m, i, x, y, sx, sy, sz) => m.setMatrixAt(i, M4.multiplyMatrices(M5, new THREE.Matrix4().compose(A.set(x, y, 0), Q.identity(), Sc.set(sx, sy, sz))));
         for (const y of [0.15, H - 0.65, H - 0.1]) put(rails, ir++, 0, y - H / 2, len, 0.125, 0.125);

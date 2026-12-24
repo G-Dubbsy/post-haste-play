@@ -8,6 +8,7 @@
 import { siteOf, fits } from '../gen/street.js';
 import { sortSolids } from '../gen/solids.js';
 import { pickProject, makeProject, dressProject } from '../gen/project.js';
+import { agedBy } from '../fence/aged.js';
 
 /** The street's first customer keeps the town's own number, so an old link still opens the same yard. */
 export const jobSeed = (S, seed, lot = S.customer) => (lot === S.first ? seed : (seed * 31 + (S.sites.indexOf(lot) + 1) * 1000003) >>> 0);
@@ -28,8 +29,10 @@ export function offers(S, seed, done = [], memory = null) {
 }
 
 const short = (k, v) => (typeof v === 'function' || k === 'sd' ? undefined : typeof v === 'number' ? (Number.isInteger(v) ? v : Math.round(v * 1000) / 1000) : v);
-export const pack = (f, J = null) => JSON.stringify({ dress: J ? { things: J.things, fences: J.fences } : null, spec: f.spec, posts: f.posts, bays: f.bays, runs: f.runs, sides: f.sides, braces: f.braces, closed: f.closed, house: f.house, points: f.points, gapSegs: f.gapSegs, strays: f.strays, hard: f.hard, done: true }, short);
-export function unpack(text) { try { const f = JSON.parse(text); f.under = () => f.posts[0].ground; return f.posts?.length ? f : null; } catch { return null; } }
+/** up: when it was finished: the day in Career, how many were built before it in Quick Build. */
+export const pack = (f, J = null, up = 0) => JSON.stringify({ up, dress: J ? { things: J.things, fences: J.fences } : null, spec: f.spec, posts: f.posts, bays: f.bays, runs: f.runs, sides: f.sides, braces: f.braces, closed: f.closed, house: f.house, points: f.points, gapSegs: f.gapSegs, strays: f.strays, hard: f.hard, done: true }, short);
+/** now: the same count today. The nights in between do to it what its grades deserve (fence/aged.js). Without it: as it was built. One from before that was kept: three nights. */
+export function unpack(text, now = null) { try { const f = JSON.parse(text); f.under = () => f.posts[0].ground; if (!f.posts?.length) return null; return now === null ? f : agedBy(f, f.up === undefined ? 3 : now - f.up); } catch { return null; } }
 
 export function fenceUp(S, key, f) {
   const lot = S.sites.find((l) => l.key === key), dx = lot?.from?.[0];
@@ -43,7 +46,7 @@ export function fenceUp(S, key, f) {
 export function townBook(seed, shell = null) {
   const key = 'ph3d.town', blank = { seed, done: {}, money: 0 }, read = () => { if (shell) return shell.town; try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; } };
   const was = read(), B = was?.seed === seed && was.done ? was : blank;
-  B.save = (at, f, money, J = null) => { if (B.done[at] !== undefined) return; B.done[at] = pack(f, J); B.money += Math.round(money); if (shell) shell.town = B; else try { localStorage.setItem(key, JSON.stringify(B)); } catch { /* full or blocked: the fence is only gone next time */ } };
+  B.save = (at, f, money, J = null) => { if (B.done[at] !== undefined) return; B.done[at] = pack(f, J, Object.keys(B.done).length); B.money += Math.round(money); if (shell) shell.town = B; else try { localStorage.setItem(key, JSON.stringify(B)); } catch { /* full or blocked: the fence is only gone next time */ } };
   return B;
 }
 /** The town he was last building in, if any of it is left. */

@@ -44,7 +44,7 @@ export function why(f, q, at = null) {
     const m = q.kind === 'dig' ? sd.posts.map((i) => f.posts[i]).filter((p) => p.state === 'mark').map((p) => ({ w: inWay(f.old, p.mx, p.mz), d: at ? Math.hypot(p.mx - at.x, p.mz - at.z) : 0 })).filter((o) => o.w).sort((a, b) => a.d - b.d)[0] : null;
     if (m) return IN_WAY_SAY[m.w]; if (q.kind !== 'set') return 'Take the old fence out of this side first';
   }
-  { const c = r && cureWait(f, r); if (c) return c; }      // a Project of several days
+  { const c = r && cureWait(f, r, q.kind); if (c) return c; }      // a Project of several days
   /** So many of these posts are not standing yet. */
   const stand = (ids) => {
     const a = ids.map((i) => f.posts[i]).filter((p) => p.state !== 'set'), n = a.length, gate = q.kind === 'gate' || q.kind === 'tgate', what = f.spec.temp ? 'base' : gate ? 'gate post' : a.every((p) => p.driven) ? (a.some((p) => p.terminal) ? 'post' : 'line post') : 'post'; if (!n) return '';

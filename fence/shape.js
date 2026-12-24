@@ -71,6 +71,7 @@ export function meshPoint(f, run, g, v, out, i = 0) {
   if (!settled) { const d = M.drift[Math.min(M.drift.length - 1, Math.max(0, Math.floor(m)))] || 0; off += Math.max(-0.05, -d * 0.55) * L; }
   if (M.tremble) { off += M.tremble * 0.045 * Math.sin(t * 74 + s * 3.1) * Math.sin(PI * v); dip += M.tremble * 0.012 * Math.sin(t * 61 + s); }
   // Ties pin the top edge to the rail. A missed one lets it flop.
+  if (bay.slump) { dip += bay.slump * w; off += bay.slump * 0.5 * w * (1 - v); }      // a finished one whose ties let go (fence/aged.js)
   const T = bay.ties;
   if (T?.length && T.some((q) => q >= 0)) {
     const n = T.length + 1, c = Math.round(k * n), q = c > 0 && c < n ? T[c - 1] : 1, d = Math.abs(k * n - c);

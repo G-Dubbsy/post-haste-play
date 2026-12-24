@@ -13,10 +13,10 @@ import { RANKS, HIRE, COST } from './prices.js';
 
 const { min, max, round, floor } = Math, part = (v) => (Number.isFinite(v) ? min(1, max(0, v)) : 0.5), r2 = (v) => round(v * 100) / 100;
 /** Made up, all of them: what they are called on site. */
-const NAMES = ['Clamps', 'Sprocket', 'Shim', 'Rivet', 'Biscuit', 'Gravel', 'Plumb', 'Thud', 'Buckle', 'Chisel', 'Pebble', 'Noodle', 'Ratchet', 'Mallet', 'Tacks', 'Gusset', 'Wobbles', 'Sawdust', 'Bolts', 'Pickles', 'Dowel', 'Grommet', 'Splinter', 'Crumbs', 'Toggle', 'Muffin', 'Trowel', 'Bramble'];
+const NAMES = ['Clamps', 'Sprocket', 'Shim', 'Rivet', 'Gravel', 'Plumb', 'Thud', 'Buckle', 'Chisel', 'Pebble', 'Noodle', 'Ratchet', 'Mallet', 'Tacks', 'Gusset', 'Wobbles', 'Sawdust', 'Bolts', 'Pickles', 'Dowel', 'Crowbar', 'Grommet', 'Splinter', 'Crumbs', 'Toggle', 'Muffin', 'Trowel', 'Bramble'];
 
 export const wageOf = (m, haggle = 0) => round((HIRE.base + HIRE.skill * (m.speed * 0.4 + m.accuracy * 0.35 + m.care * 0.25) + haggle) / 5) * 5;
-export const tidyCrew = (v) => { const ids = new Set(); return (Array.isArray(v) ? v : []).filter((m) => m && typeof m === 'object' && typeof m.id === 'string' && !ids.has(m.id) && ids.add(m.id)).slice(0, RANKS.length).map((m) => { const q = { id: m.id, name: String(m.name || 'Shim').slice(0, 24), speed: part(m.speed), accuracy: part(m.accuracy), care: part(m.care) }; return { ...q, wage: Number.isFinite(m.wage) && m.wage > 0 ? round(m.wage) : wageOf(q) }; }); };
+export const tidyCrew = (v) => { const ids = new Set(); return (Array.isArray(v) ? v : []).filter((m) => m && typeof m === 'object' && typeof m.id === 'string' && !ids.has(m.id) && ids.add(m.id)).slice(0, RANKS.length).map((m) => { const q = { id: m.id, name: m.name === 'Biscuit' ? 'Crowbar' : String(m.name || 'Shim').slice(0, 24), speed: part(m.speed), accuracy: part(m.accuracy), care: part(m.care) }; return { ...q, wage: Number.isFinite(m.wage) && m.wage > 0 ? round(m.wage) : wageOf(q) }; }); };
 /** At the first level he works alone, at each one after that there is room for one more. */
 export const seats = (co) => RANKS[min(RANKS.length - 1, max(0, co.top | 0))].crew - 1;
 export function candidates(co) {
@@ -26,6 +26,6 @@ export function candidates(co) {
 }
 export function hire(co, id) { const m = candidates(co).find((q) => q.id === id); if (!m || co.crew.length >= seats(co)) return false; co.crew.push(m); return true; }
 export function letGo(co, id) { const i = co.crew.findIndex((m) => m.id === id); if (i < 0) return false; co.crew.splice(i, 1); return true; }
-/** A day is paid once a Project is begun that day: his own men first, and a helper for the day for everybody else who worked beside him. */
-export function wages(co) { const n = co.today.crew, men = n > 0 ? (co.crew || []).map((m) => ({ name: m.name, wage: m.wage })) : [], day = max(0, n - men.length); return { men, day, sum: men.reduce((a, m) => a + m.wage, 0) + day * COST.wage }; }
+/** A day is paid once a Project is begun that day: his own men by name, and the helpers for the day (co.today.crew) who carry for him. */
+export function wages(co) { const day = co.today.crew, men = day > 0 ? (co.crew || []).map((m) => ({ name: m.name, wage: m.wage })) : []; return { men, day, sum: men.reduce((a, m) => a + m.wage, 0) + day * COST.wage }; }
 export const words = (m) => { const say = (v, a, b, c) => (v >= 0.7 ? a : v >= 0.4 ? b : c); return `${say(m.speed, 'Quick', 'Steady', 'Slow')}, ${say(m.accuracy, 'spot on', 'close enough', 'eyeballs it')}, ${say(m.care, 'tidy', 'mostly tidy', 'rough on things')}`; };

@@ -114,6 +114,7 @@ export function makeBuild(fence, { shout = emit, free = null } = {}) {
   B.begin = () => { if (!B.pass && !B.done) next(); };
   B.update = (dt, world) => {
     fence.t = (fence.t || 0) + dt;                            // the fence's own clock: rings and wobbles die down on it
+    for (const p of fence.posts) if (p.setT === undefined && p.state === 'set') p.setT = fence.t;      // when it went in: pulling the mesh on concrete that is still wet shows later (fence/aged.js)
     if (B.done) { world.player.path = null; return; }
     if (!B.pass) next();
     st = world.player; B.time += dt; B.kickNow = Math.max(0, B.kickNow - dt * 4.5);

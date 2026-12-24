@@ -109,11 +109,15 @@ export function makeMarks({ scene, S, place, surface, yard = null, fence = null,
     let a = 0; for (const p of old.scrap) { if (p.st !== 'held' || !p.ball || p.helped || a > 1) continue; const who = p.by === mine ? me?.state : pal()?.state; if (!who) continue; const n = -sin(who.heading), c = -cos(who.heading), L = 0.6 + p.len * 0.95, x = p.ex ? p.ex[0] : who.x + n * L, z = p.ex ? p.ex[1] : who.z + c * L, on = surface(x, z); lay(hauled[a++], x, z, 0.95, SOFT.has(on) ? 0.8 : 0, DRAG, soilAt(x, z).dirt, high(on, x, z) + 0.004); }
     while (a < 2) hauled[a++].on = false;
   }
+  /** The wheelbarrows of the hired crew: one narrow wheel, 5 ft in front of the man. */
+  const trails = new Map(); let carts = null;
+  function trail(q) { let p = trails.get(q.key); if (!p) trails.set(q.key, p = pen()); if (!q.push) { p.on = false; return; } const s = q.state, x = s.x - sin(s.heading) * 5, z = s.z - cos(s.heading) * 5, on = surface(x, z), so = soilAt(x, z); lay(p, x, z, 0.5, SOFT.has(on) ? clamp(q.deep + (so === SOILS.wet ? 0.15 : 0)) * (R.soft ?? 1) : 0, RUT, so.dirt, high(on, x, z) + 0.002); }
   function update(dt) {
+    for (const q of carts?.() || []) trail(q);
     for (const r of rigs) roll(r, dt); if (fence) { drags(fence); if (fence.old) { drags(fence.old); heavy(fence.old); } }
     uHead.value = ring.total; g.instanceCount = min(N, ring.total); mesh.visible = ring.total > 0; feed();
   }
   /** Career: the next Project in the same page. What is on the ground stays there; the feet of lawn start again. */
   function retarget(q) { yard = q.yard; fence = q.fence; C = S.customer; ringed.clear(); rolls.clear(); for (const p of hauled) p.on = false; for (const k in R.feet) R.feet[k] = 0; }
-  return { update, crew, retarget, ruts: R, feet: R.feet, ring, mesh, dispose() { off.forEach((f) => f()); scene.remove(mesh); g.dispose(); mat.dispose(); } };
+  return { update, crew, retarget, set carts(f) { carts = f; }, ruts: R, feet: R.feet, ring, mesh, dispose() { off.forEach((f) => f()); scene.remove(mesh); g.dispose(); mat.dispose(); } };
 }

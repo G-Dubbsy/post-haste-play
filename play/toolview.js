@@ -39,7 +39,8 @@ export function makeCart(parent) {
   c.mix = mesh(mg); c.mix.position.set(tray[0], tray[1] - AXLE[0] - 0.12, tray[2] - AXLE[1]); c.shovel = sg ? mesh(sg, fin) : new THREE.Group(); c.shovel.position.set(0.25, tray[1] - AXLE[0] + 0.3, tray[2] - AXLE[1] - 2.3); c.shovel.rotation.set(PI / 2 - 0.02, 0, 0.22, 'YXZ');
   tip.add(body, c.wheel, c.mix, c.shovel); return c;
 }
-export function makeToolView({ scene, me, duo = null, crew = () => [], place = null, world = null }) {
+const SETS = { kind: 'set', phase: '', fill: 0 };
+export function makeToolView({ scene, me, duo = null, crew = () => [], carts = () => [], place = null, world = null }) {
   const root = new THREE.Group(); root.name = 'tools'; scene.add(root); const off = [], hands = new Map(), v1 = new V3(), v2 = new V3(), tgt = new V3(), dir = new V3(), sh = new V3(), cross = new V3();
   const rec = (key, person) => { let h = hands.get(key); if (!h || h.person !== person) hands.set(key, h = { person, r: new V3(), l: new V3(), bar: new V3(0, 1, 0), fwd: new V3(0, 0, -1), lbar: new V3(1, 0, 0), run: 0, held: false, cart: null, level: null, T: -1 }); return h; };
   const fold = (d) => { let best = null, bd = 6; for (const h of hands.values()) { const u = h.person.prop?.userData; if (!u?.tick || !h.person.prop.visible) continue; const p = h.person.obj.position, q = hypot(p.x - d.x, p.z - d.z); if (q < bd) { bd = q; best = h; } } return best; };
@@ -141,7 +142,7 @@ export function makeToolView({ scene, me, duo = null, crew = () => [], place = n
   function update(dt, { fence, pass, others, strung = null }) {
     const h = rec('me', me.person); cartOf(h, me.state, pass, dt); levelOf(h, me.state, pass, fence); flatOf(h); tickOne(h, me.state, pass, dt, true);
     if (duo?.body) { const q = others?.pass || null, g = rec('pal', duo.body.person); cartOf(g, duo.body.state, q, dt); levelOf(g, duo.body.state, q, fence); flatOf(g); tickOne(g, duo.body.state, q, dt, false); }
-    crew().forEach((c, i) => tickOne(rec(`crew${i}`, c.person), c.state, null, dt, false)); reelsOf(fence, strung);
+    crew().forEach((c, i) => tickOne(rec(`crew${i}`, c.person), c.state, null, dt, false)); for (const q of carts()) { const h = rec(q.key, q.person); if (q.on || h.cart?.g.visible) cartOf(h, q.state, q.on ? SETS : null, dt); } reelsOf(fence, strung);
   }
   const tv = {
     aim, update, root, hands, tip(d) { const h = fold(d); return h ? tipOf(h.person.prop) : null; },

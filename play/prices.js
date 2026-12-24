@@ -54,16 +54,22 @@ export const RANKS = [
   { name: 'Commercial', crew: 4, at: 55, opens: 'storage yards with barbed wire, and the school yard' },
   { name: 'Industrial', crew: 5, at: 85, opens: 'the whole field at the farm: 600 ft and up' },
 ];
-/** Hiring (play/hire.js). n: how many stand at the shop, a new lot every so many days. A man's speed, accuracy and care lie round mid, up a bit with every level of the company, wide from the worst to the best. His wage a day: base, and skill on top for a man who is 1 at everything; haggle: he asks so much more or less. A middling man costs what a helper for the day does (COST.wage). */
-export const HIRE = { n: 4, days: 3, mid: 0.4, up: 0.07, wide: 0.7, base: 80, skill: 150, haggle: 12 };
+/** Hiring (play/hire.js). n: how many stand at the shop, a new lot every so many days. A man's speed, accuracy and care lie round mid, up a bit with every level of the company, wide from the worst to the best. His wage a day: base, and skill on top for a man who is 1 at everything; haggle: he asks so much more or less.
+ *  Set against what he gets done (dev/crew-pay.mjs): about 40% of what the first man brings in is his. The third and the fourth only pay on the long Projects and a full board. */
+export const HIRE = { n: 4, days: 3, mid: 0.4, up: 0.07, wide: 0.7, base: 60, skill: 420, haggle: 25 };
+/** The other fence company in town. */
+export const RIVAL = { name: 'Picketly' };
+/** Ground that is hard to dig (fence/ground.js LOTS) pays more: this much on top of the price of a Project with holes to dig. Easy ground nothing, the weather nothing. */
+export const HARD = { clay: 0.08, wet: 0.1, roots: 0.1, mixed: 0.12, fill: 0.12, rock: 0.15 };
 /** What the drive to a Project can bring in Career: quick, and nothing lost off the load. It is on top, not a living (play/drive.js; Quick Build has its own). */
 export const DRIVE = { quick: 40, clean: 20 };
 
 /** Money that goes out whatever you buy. wage: a day for each helper who works beside you. shop: a day. rut: a foot of rutted lawn. rutMost: the most for one Project. armful: what the yard crew asks for every armful you leave them to load (play/shopload.js). fetch: for coming out to a finished Project for what was left there, and the armfuls on top. */
 export const COST = { wage: 140, shop: 60, rut: 0.5, rutMost: 250, armful: 5, fetch: 40 };
 
-/** A Project of so many feet of fence or more takes several days (play/site.js): the yard stays as it stands overnight, and its concrete cures. Temp fence and tear-outs never do. */
-export const LONG = { feet: 300 };
+/** A Project of so many feet of fence or more takes several days (play/site.js): the yard stays as it stands overnight, and its concrete cures. Temp fence and tear-outs never do.
+ *  wait: so many days in a row with nothing done there, and the customer gets somebody else: he is paid for what stands, and it is one star. Every morning before that is a bit of a star (play/stars.js). */
+export const LONG = { feet: 300, wait: 3 };
 
 /** The concrete truck (play/ready.js). holes: it comes to a Project with that many. order: what it costs to come, with so many seconds of waiting (free) in it, and post: for each post still to be set. bag: what comes off the material bill
  *  for every post set in its concrete, for no bags went in there. So with 20 holes it costs him $80 more than bags, with 40 the same, with more it is cheaper; and it is always quicker. soon: seconds till it

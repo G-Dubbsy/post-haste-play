@@ -12,13 +12,13 @@ export const MOODS = {
     say: { hello: ['Hi there! No hurry. Come along, I will show you where it goes'], fair: ['Looks fine to me', 'That will do nicely'], poor: ['Oh well. Nobody will look that closely'] } },
   picky: { name: 'Picky', note: 'every bad post counts, and so does the lawn', odds: 17, weigh: { work: 1.5, lawn: 1.6, fines: 1.3, left: 1.4 }, more: 0, tip: 1.4, no: 0.4, asks: 1.8, looks: [0.2, 0.45, 0.7],
     say: { hello: ['I have measured it twice. Come, I will show you exactly where it goes'], way: ['Along here. Exactly here'], good: ['Straight. Good. Keep it like that', 'I checked it. It is plumb'], fair: ['That one leans a little', 'Hmm. The one before was better'], poor: ['No. That is not straight', 'I will be measuring that'], tip: ['I looked at every post. Well done'], none: ['I have a list of things here'] } },
-  rush: { name: 'In a rush', note: 'the clock counts most', odds: 15, weigh: { work: 0.85, time: 1.7, pace: 1.7, lawn: 0.7 }, more: 0, tip: 1.1, no: 0.05, asks: 1,
+  rush: { name: 'In a rush', note: 'the clock counts most', odds: 15, weigh: { work: 0.85, time: 1.7, pace: 1.7, lawn: 0.7, wait: 1.6 }, more: 0, tip: 1.1, no: 0.05, asks: 1,
     say: { hello: ['Good, you are here. It has to be up today. Quick, this way'], way: ['Along here. Quick'], good: ['Good. How much longer?'], fair: ['Fine, fine. Keep going'], poor: ['Is it done yet?'], tip: ['Just in time. This is for you'], none: ['It is up. I have to go'] } },
   cheap: { name: 'Cheap', note: 'small tip, and broken things count double', odds: 14, weigh: { fines: 2, lawn: 1.2, work: 1 }, more: 0, tip: 0.3, no: 0.6, asks: 1.6,
     say: { hello: ['You are not charging me for the drive, are you? Come, it goes here'], good: ['Looks good. I hope that is included'], fair: ['For that money it could be straighter'], poor: ['I am paying for that?'], tip: ['Here. Do not spend it all at once'], none: ['No tip. The price was plenty'] } },
   chatty: { name: 'Chatty', note: 'walk the line with them and they are happy', odds: 12, weigh: { alone: 1, time: 0.6 }, more: 0, walked: 0.6, tip: 1.2, no: 0.15, asks: 0.8, looks: [0.15, 0.35, 0.55, 0.8],
     say: { hello: ['There you are! I have so much to tell you. Walk with me'], way: ['My first fence stood right here', 'Did I tell you about the last crew?', 'This is where the good soil starts'], end: ['That was nice. We should do this again'], alone: ['Oh. I will talk to the cat, then'], good: ['Beautiful! It looks like the one my uncle had, only his was blue'], fair: ['Lovely. Where was I?'], tip: ['It was so nice to talk. Here, this is for you'] } },
-  away: { name: 'Away', note: 'nobody home, no tip. Only the fence counts', odds: 12, weigh: { left: 0, lawn: 0, fines: 0, time: 0 }, more: 0, tip: 0, no: 0.25, asks: 1, home: false, say: {} },
+  away: { name: 'Away', note: 'nobody home, no tip. Only the fence counts', odds: 12, weigh: { left: 0, lawn: 0, fines: 0, time: 0, wait: 0 }, more: 0, tip: 0, no: 0.25, asks: 1, home: false, say: {} },
 };
 /** The storage yard and the shop's own yard have nobody who wants a chat. */
 const quiet = (lot) => !!(lot.works || lot.shop);

@@ -46,11 +46,13 @@ export function makeCrew({ person, x = 0, z = 0, heading = 0, world = null, plan
     if (run) { const s = run.state, l = cos(s.heading) * (st.x - s.x) - sin(s.heading) * (st.z - s.z), k = l >= 0 ? 1 : -1; tx = cos(s.heading) * k * 15; tz = -sin(s.heading) * k * 15; dodge = 0.7; }         // out of the way!
     else if (dodge > 0) { dodge -= dt; }
     else if (wait > 0 || wave > 0) { wait -= dt; if (wait <= 0) { wave -= dt; st.pose = 'wave'; } face = [eye.x, eye.z]; eyeOn = true; }
+    else if (st.hear > 0 && !job?.work) { st.hear -= dt; face = [st.hearX, st.hearZ]; eye.set(st.hearX, 5.3, st.hearZ); eyeOn = true; }      // a player has something to say (play/gang.js)
     else if (job?.go) {
       const to = toward(job, dt), end = !path || path.length < 2, dx = (to || job.go)[0] - st.x, dz = (to || job.go)[1] - st.z, d = hypot(dx, dz), v = (job.run ? 14 : job.pace || pace) * min(1, d / 2.2 + (end ? 0.15 : 0.7)); if (st.carry !== (job.carry ?? null)) st.carry = job.carry ?? null;
       if (!to) { /* he stands and looks round */ } else if ((end && d < 0.35) || stuck > 3) { stuck = 0; i = (i + 1) % plan.length; t = 0; } else { tx = dx / d * v; tz = dz / d * v; if (st.speed < 1) stuck += dt; else stuck = max(0, stuck - dt); if (stuck > 0.4) { const s = 0.9; [tx, tz] = [tx * cos(s) - tz * sin(s), tx * sin(s) + tz * cos(s)]; } }
     } else if (job?.do) { t += dt; st.pose = job.do; st.carry = job.carry ?? null; if (job.face) face = job.face; if (t > (job.secs || 4)) { i = (i + 1) % plan.length; t = 0; } }
     if (job?.work && !run && dodge <= 0) { wait = wave = 0; eyeOn = false; const over = job.work(dt); last = [st.x, st.z]; st.vx = st.vz = 0; if (over && plan[i] === job) { i = (i + 1) % plan.length; t = 0; } return; }      // a hired man at work on the fence: that moves him (play/gang.js)
+    if (st.carry === 'mixbarrow' && st.pose === 'idle') st.pose = 'barrow';      // his wheelbarrow with the concrete (play/toolview.js draws it)
     if (me && !run && hypot(me.x - st.x, me.z - st.z) < 14 && !eyeOn && st.pose === 'idle' && !tx) { eye.set(me.x, 5.3, me.z); eyeOn = true; }
     if (!run) [tx, tz] = aside(dt, tx, tz); if (world) doors(tx, tz);
     const ex = tx - st.vx, ez = tz - st.vz, e = hypot(ex, ez), a = (run ? 60 : 26) * dt, k = e > a ? a / e : 1; st.vx += ex * k; st.vz += ez * k; let nx = st.x + st.vx * dt, nz = st.z + st.vz * dt;

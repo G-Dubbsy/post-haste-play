@@ -5,7 +5,7 @@
 // Hit ACT as your hands reach each one. The first and last go into the rail ends on the terminal posts,
 // and the last stick is cut to fit: it runs past the last post, you hold ACT and the saw goes through it, then it drops into the rail end.
 // The bottom tension wire pays out behind you.
-import { clamp, lane, brake, jumps, stride, tapped, wentBy, handOn } from './common.js'; import { standOn } from '../route.js'; import { bent } from '../model.js'; import { beatQ, firstQ, beatBands, note, tighten, inBands, row, zone, PERFECT } from '../grade.js';
+import { clamp, lane, brake, jumps, stride, tapped, wentBy, handOn } from './common.js'; import { standOn } from '../route.js'; import { bent } from '../model.js'; import { railStop } from '../cure.js'; import { beatQ, firstQ, beatBands, note, tighten, inBands, row, zone, PERFECT } from '../grade.js';
 
 const LANE = 2.1, HAND = 1.1, CUT = { bandsaw: 1.5, hacksaw: 2 }, LONG = 1.7;
 
@@ -33,7 +33,7 @@ export function makeRail(ctx, run, rev = false) {
   for (const b of beats) if (b.kind === 'start' || b.kind === 'joint') { b.stick = ns++; if (!old) R.sticks.push({ s0: b.s, s1: run.len, gap: 1, home: false, q: 1, hit: -9 }); }
   if (!old) for (let i = 1; i < R.sticks.length; i++) R.sticks[i - 1].s1 = R.sticks[i].s0;
   if (old) { old.forEach((q, i) => { beats[i].q = q; }); P.i = i0; P.beat = beats[i0] || null; P.progress = i0 / beats.length; R.held = R.sticks.findIndex((o) => !o.home); }
-  const from = beats[Math.min(i0, beats.length - 1)].s;
+  const from = beats[Math.min(i0, beats.length - 1)].s, stop = railStop(f, run, rev);      // stop: a Project of several days, and the next post has not cured yet
   // The last stick is longer than the gap that is left: over is how much of it sticks out past the end post, until it is cut.
   const tail = R.sticks[R.sticks.length - 1], tool = () => (ctx.has?.('bandsaw') === false ? 'hacksaw' : 'bandsaw'); if (tail && !old) { const o = f.spec.stick - (run.len - tail.s0); tail.over = o > 0.35 ? Math.min(LONG, o) : 0; } P.phase = 'walk'; let cut = null;
 
@@ -82,7 +82,7 @@ export function makeRail(ctx, run, rev = false) {
     }
     R.wire = foot ? Math.max(R.wire || 0, clamp(P.hand, 0, Math.min(run.len, (P.beat?.s ?? run.len) + 1))) : clamp(P.hand, 0, run.len);
     for (let j = 0; j < run.bays.length; j++) { const y = f.bays[run.bays[j]], a = rev ? run.len - run.at[j + 1] : run.at[j], e = rev ? run.len - run.at[j] : run.at[j + 1]; y.rail = clamp((R.to - a) / (e - a)); }
-    if (!P.beat) fin();
+    if (!P.beat) fin(); else if (P.i >= stop) P.done = true;      // as far as it goes today: it hangs there, and goes on from here tomorrow
   };
   const fin = () => { R.held = -1; for (const id of run.bays) f.bays[id].rail = 1; R.to = R.wire = run.len; R.fin = true; P.done = true; P.progress = 1; };
   P.guide = () => {

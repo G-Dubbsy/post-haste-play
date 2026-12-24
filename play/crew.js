@@ -55,7 +55,7 @@ export function makeHelp({ S, yard, world, truck, auger, seed }) {
     /** Some Projects get a third man, with a length of pipe on his shoulder (play/cast.js). */
     third() { pipe = man(3, apart(), 4.6); return pipe; },
     /** One of the hired crew (play/gang.js): i, the number on the list. */
-    hire(i) { return man(20 + i * 3, roam(1.6, 9), 5.2); },
+    hire(i) { return Object.assign(man(20 + i * 3, roam(1.6, 9), 5.2), { hired: true }); },      // one of the company's own (play/gang.js): he is paid by name, not as a helper for the day
     /** What's lying around. mh.add does nothing on Calm. */
     scatter(mh0, full, clutter = 1) {
       // pointing (?point=1): everything lies where it always did. Only what would lie half over another kind of thing, or over the work on the fence, moves a little (play/grabs.js)
@@ -104,6 +104,10 @@ export function wireNoise(sound) {
   on('holeTrap', (d) => { p('postDrop', d, { gain: 0.9, rate: 0.72 }); if (d.wet) p('splash', d, { gain: 0.9 }); else p('hole', d, { gain: 0.85 }); });
   on('holePop', (d) => { p('hole', d, { gain: 0.85, rate: 1.25 }); p('postSet', d, { gain: 0.65, rate: 1.15 }); });
   on('barrowTip', (d) => { p('binTip', d, { gain: 0.75, rate: 0.95 }); p('pour', d, { gain: 0.95, rate: 0.85 }); });
+  // the truck's own doors, cones, the school bus, a cow that got out, and small things
+  on('door', (d) => p('carDoor', d, { gain: 0.9, rate: d.open ? 1.12 : 0.96 })); on('cone', (d) => p('plastic', d, { gain: 0.35 + d.q * 0.7, rate: 1.4 })); on('busDoor', (d) => { const b = d.bus || d; if (b.x !== undefined) p('airBrake', b, { gain: 0.7, rate: 1.25 }); });
+  on('cowOut', (d) => p('moo', d, { gain: 1 })); on('cowStuck', (d) => p('moo', d, { gain: 0.8, rate: 1.08 })); on('hat', (d) => p('flutter', d, { gain: 0.4, rate: 1.3 })); on('spill', (d) => { p('binTip', d, { gain: 0.6, rate: 1.1 }); p('plastic', d, { gain: 0.5 }); });
+  on('fling', (d) => p('flutter', d, { gain: 1, rate: 0.6 })); on('hoseClear', (d) => { if (d.x !== undefined) p('flutter', d, { gain: 0.5, rate: 0.8 }); }); on('unroll', (d) => p('meshStep', d, { gain: 1.2, rate: 0.85 })); on('rollLoose', (d) => p('meshStep', d, { gain: 1.1, rate: 0.9 })); on('rollAway', (d) => p('meshStep', d, { gain: 1.3, rate: 1.15 }));
   on('concreteSet', (d) => p('rock', d, { gain: 0.75, rate: 0.9 }));
   on('carryGrab', (d) => p('railStep', d, { gain: 0.55, rate: 0.95 })); on('boing', (d) => p('boing', d, { gain: 0.5 + 0.5 * d.q, rate: 1.25 - 0.4 * d.q })); on('handsFull', (d) => p('fullHands', d, { gain: 0.8, rate: 1 }));
   // round H: a tidy stack in the orange box, the drive done, a piece off the load

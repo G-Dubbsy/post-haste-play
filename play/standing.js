@@ -1,9 +1,13 @@
 // play/standing.js — the fences already built on this street, drawn where they stand and hidden when far off.
 import { createFenceView } from '../fence/view.js';
 import { wallsOf } from './site.js';
+import { Frustum, Matrix4, Sphere } from 'three';
 export function makeStanding({ list, scene, gl, env, dress, world = null }) {
-  const all = list.map((f) => { const v = createFenceView({ scene, renderer: gl, fence: f, dress, env, seed: 5 }), P = f.points; for (let i = 0; i < 3; i++) v.update(1 / 60, {}); return { f, v, x: P.reduce((a, p) => a + p[0], 0) / P.length, z: P.reduce((a, p) => a + p[1], 0) / P.length }; });
-  return { all, update(cam) { for (const a of all) a.v.root.visible = Math.hypot(cam.position.x - a.x, cam.position.z - a.z) < 420; },
+  const see = new Frustum(), M = new Matrix4(), ball = new Sphere();
+  /** How far it reaches from its middle, and some more: what stands just outside the picture still throws a shadow into it. */
+  const reach = (a) => a.r ??= a.f.points.reduce((m, p) => Math.max(m, Math.hypot(p[0] - a.x, p[1] - a.z)), 0) + 25;
+  const all = list.map((f) => { const v = createFenceView({ scene, renderer: gl, fence: f, dress, env, seed: 5, kept: true }), P = f.points; for (let i = 0; i < 3; i++) v.update(1 / 60, {}); return { f, v, x: P.reduce((a, p) => a + p[0], 0) / P.length, z: P.reduce((a, p) => a + p[1], 0) / P.length }; });
+  return { all, update(cam) { if (!all.length) return; see.setFromProjectionMatrix(M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); for (const a of all) { a.v.root.visible = Math.hypot(cam.position.x - a.x, cam.position.z - a.z) < 420 + reach(a) * 0.5; if (a.v.root.visible) { ball.center.set(a.x, 3, a.z); ball.radius = reach(a); a.v.root.visible = see.intersectsSphere(ball); } } },
     relight(e) { for (const a of all) a.v.root.traverse((o) => { if (o.material?.envMap) o.material.envMap = e; }); },
     /** Career: a fence just finished in this page stays standing with the rest (its own view, already drawn). */
     /** at: the address, for one that is not finished yet (play/site.js): it is solid by itself, and drop(at) takes it away again when he goes on with it. */

@@ -24,6 +24,7 @@ import { makeBring } from './bring.js';
 import { makeRoast, ROAST } from './roast.js';
 import { makeCrowd } from './crowd.js';
 import { makeGang, GANG_SAY } from './gang.js';
+import { makeOrders } from './orders.js';
 
 const { hypot, min, max, round, sin, PI } = Math, clamp = (v, a, b) => max(a, min(b, v));
 /** Guesses, all of them. tip: of what the fence paid, at the very best. walk: extra for walking the line along. ball: for throwing it back, and for burying it. */
@@ -52,6 +53,7 @@ export function makeFolks(X) {
   const helper = () => { const o = X.help?.tidy?.person.obj; return o ? { x: o.position.x, z: o.position.z, y: o.position.y } : null; };
   const bring = makeBring(X, { say, ask: (v) => duo.ask('folk', v) });      // the helper brings the tool you need
   const gang = makeGang(X, { say, ask: (v) => duo.ask('folk', v) });      // the hired crew does real work
+  const orders = makeOrders((n) => gang.tap(n));
   const roast = makeRoast(X.seed), jest = { arrive: false, more: false, luck: [1, 1, 1], later: 1e9, up: false, driver: null, at: null, atT: 0, shop: 0, shopT: 0 };
   const home = () => { const h = T.homeOf(S.customer); return h?.ok ? h : null; }, street = () => !S.customer.field && !S.customer.works && !S.customer.place, crowd = makeCrowd({ S, life: life.state, seed: X.seed }), tips = {}; let boss2 = null, mood = null;      // mood: Career's (play/moods.js), null in Quick Build      // Career: the next Project's customer is somebody else
   const customer = () => { const h = home(); if (!h || mood?.home === false) return null; if (h === T.customer) return A.customer; if (!boss2 || boss2.home0 !== h) { boss2 = A.hire('customer'); boss2.home0 = h; boss2.mode = 'inside'; boss2.hidden = true; } if (!A.people.includes(boss2)) A.people.push(boss2); return boss2; };
@@ -205,9 +207,10 @@ export function makeFolks(X) {
       if (paid !== null) return paid; looks.push(liked(quality())); paid = customer() || S.customer.shop || S.customer.works ? round(tipOf(all, looks, walked, seen) * (mood?.tip ?? 1) / 5) * 5 : 0; tips[S.customer.key] = paid; return paid;
     },
     rows: () => [['Tip from the customer', paid && !duo && !X.career ? `$${paid}` : 0], ['Ball thrown back', tab.ball ? `$${tab.ball}` : 0]],
-    act(v, i = 1) { if (!boss) return; if (v?.ask && talk?.on) talk.asked = true; if (v?.call) bring.call(v.call, 'g'); if (v?.man !== undefined) gang.order(v.man, v.o); if (v?.show) show((duo?.mates || [])[i - 1]?.state || st); if (v?.cow !== undefined) { const H = life.state.herd, c = H?.cows[v.cow]; if (c) H.shoo(c, 'pal'); } if (v?.ball) throwBack((duo?.mates || [])[i - 1]?.state || st); if (v?.g !== undefined) graded(v.g, v.x, v.z); },
+    act(v, i = 1) { if (!boss) return; if (v?.ask && talk?.on) talk.asked = true; if (v?.call) bring.call(v.call, 'g'); if (v?.man !== undefined) gang.order(v.man, v.o); if (v?.hear !== undefined) gang.hear(v.hear, (duo?.mates || [])[i - 1]?.state); if (v?.show) show((duo?.mates || [])[i - 1]?.state || st); if (v?.cow !== undefined) { const H = life.state.herd, c = H?.cows[v.cow]; if (c) H.shoo(c, 'pal'); } if (v?.ball) throwBack((duo?.mates || [])[i - 1]?.state || st); if (v?.g !== undefined) graded(v.g, v.x, v.z); },
     pack() { const h = bring.pack(), g = gang.pack(), o = { ...(h.length ? { h } : null), ...(g.length ? { g } : null), l: line && [line.id, line.t, line.n, line.secs], t: talk?.on ? talk.p.id : 0, c: ((p) => (!p ? 0 : p === A.customer ? 'C' : p.id))(idle()), b: ball && [ball.n, ball.p, ball.s, ...[ball.ax, ball.az, ball.ay, ball.bx, ball.bz, ball.by].map((q) => round(q * 10) / 10)] }; return { pf: JSON.stringify(o) }; },
     draw(dt) {
+      { const m = gang.menu; orders.show(m, !!m?.touch); }
       orb.visible = !!ball && ball.s !== 'gone'; if (orb.visible) { const k = min(1, ball.t / ball.f), g = (x, z) => X.y(x, z); orb.position.set(ball.ax + (ball.bx - ball.ax) * k, g(ball.ax, ball.az) * (1 - k) + g(ball.bx, ball.bz) * k + ball.ay * (1 - k) + ball.by * k + sin(PI * k) * 13, ball.az + (ball.bz - ball.az) * k); if (k < 1) orb.rotation.x += dt * 9; }
       if (line && line.n !== bubT) { bubT = line.n; tag.textContent = line.t; line.left = line.secs; } const p = line && line.left > 0 ? who(line.id) : null; if (line) line.left -= dt; const show = p && !p.hidden && v3.set(p.x, (p.y || 0) + (p.role === 'kid' ? 5.9 : 7.4), p.z).distanceTo(cam.position) < 150 && v3.project(cam).z < 1 && Math.abs(v3.x) < 1.05 && Math.abs(v3.y) < 1.05;
       tag.style.opacity = show ? 1 : 0; if (show) tag.style.transform = `translate(${round((v3.x + 1) / 2 * innerWidth)}px,${round((1 - v3.y) / 2 * innerHeight)}px) translate(-50%,-100%)`;

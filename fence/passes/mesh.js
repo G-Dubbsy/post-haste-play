@@ -7,7 +7,7 @@
 // Tap on too long and you drag the post over, for good.
 import { clamp, lerp, near, ramp, wob, lane, pullTo, AWAY, handOn, stretch, pullJump, STRETCH, makeCrank, tapPace } from './common.js';
 import { leanRight } from '../model.js';
-import { note, row, tighten, inBands, zone, PERFECT } from '../grade.js';
+import { note, row, tighten, inBands, zone, PERFECT } from '../grade.js'; import { greenEnds } from '../aged.js';
 import { makeFling, flingOf } from './fling.js';
 
 const SLIPS = [0.32, 0.6], LANE = 2.3, PUSH = 2.2, SNAP_S = 0.8, D2R = Math.PI / 180, BREAK = 1.24;
@@ -101,7 +101,7 @@ export function makeMesh(ctx, run, rev = true) {
       P.progress = 0.6 + 0.3 * clamp(P.T);
       const leave = Math.abs(input.my || 0) > 0.4 && C.since > 0.6 && P.T > 0.2; // good enough for you? walk away from it
       if ((C.still && P.T >= 0.8) || leave) {
-        P.phase = 'snap'; M.state = 'snap'; M.snapT = f.t; snapAt = P.t; P.pullQ = pullQ(P.T, G.bands); M.T = P.T; M.tremble = 0;
+        P.phase = 'snap'; M.state = 'snap'; M.snapT = f.t; snapAt = P.t; P.pullQ = pullQ(P.T, G.bands); M.T = P.T; M.tremble = 0; if (greenEnds(f, run).length) ctx.emit('digNote', { text: 'The concrete at the end is still dark and wet. That post will lean by tomorrow', who: 'you' });
         if (P.over > 0) {                                                         // what you dragged over stays over
           const deg = drag(), k = Math.sin(base * D2R), x = -L.ux * Math.sin(deg * D2R) + L.rx * k, z = -L.uz * Math.sin(deg * D2R) + L.rz * k;
           end.lean = Math.asin(Math.min(0.5, Math.hypot(x, z))) / D2R; end.leanDir = Math.atan2(-x, -z); end.q *= 0.75;

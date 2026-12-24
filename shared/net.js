@@ -9,6 +9,7 @@
 // shared/relay.js names one. Without one, both should try on home Wi-Fi.
 //
 // Messages are JSON. Big ones (the job itself) go in chunks.
+// Up to four players: the host holds one link for each friend (makePeer), and the friends have none to each other.
 
 import { RELAY } from './relay.js';
 
@@ -27,8 +28,6 @@ function from62(t) {
   const out = new Uint8Array(h.length / 2 - 1); for (let i = 0; i < out.length; i++) out[i] = parseInt(h.substr(i * 2 + 2, 2), 16); return out;
 }
 
-let pc = null, dc = null, role = null, onMsg = () => {}, onState = () => {};
-const parts = new Map();
 const GRACE_MS = 8000;
 // A friend's page waits this long for the host to paste the reply. The browser itself
 // gives up after 15 s with no answer, and the host's router lets nothing in until the
@@ -38,46 +37,7 @@ const GRACE_MS = 8000;
 // the friend's own router stays open to the host. The host does the same from Connect
 // on, for ACCEPT_MS: its browser would give up after the same 15 s.
 const WAIT_MS = 10 * 60000, ACCEPT_MS = 40000, KNOCK_MS = 4000;
-let stopKnock = () => {}, waitTill = 0, knocks = 0;
-const holding = (p) => pc === p && state !== 'open' && performance.now() < waitTill;
-function keepKnocking(p, sdp) {
-  const mid = (sdp.match(/^a=mid:(.*)$/m) || [])[1]?.trim() || '0', lines = sdp.split(/\r?\n/).filter((l) => l.startsWith('a=candidate:')).map((l) => l.slice(2));
-  stopKnock();
-  const again = () => {
-    if (pc !== p || state === 'open') return stopKnock();
-    if (performance.now() >= waitTill) { stopKnock(); if (p.connectionState !== 'connected') setState('failed'); return; }
-    if (p.connectionState === 'connected') return;
-    knocks++;
-    for (const l of lines) p.addIceCandidate({ candidate: l.replace(/^candidate:\S+/, 'candidate:' + (7000000 + knocks)), sdpMid: mid }).catch(() => {});
-  };
-  // The clock runs in a worker: a page that is out of sight for five minutes gets its own timers once a minute only.
-  let own = null; const plain = () => { own ||= setInterval(again, KNOCK_MS); };
-  try {
-    const at = URL.createObjectURL(new Blob([`setInterval(() => postMessage(0), ${KNOCK_MS})`], { type: 'text/javascript' })), w = new Worker(at);
-    w.onmessage = again; w.onerror = plain;
-    stopKnock = () => { stopKnock = () => {}; w.terminate(); URL.revokeObjectURL(at); clearInterval(own); };
-  } catch { plain(); stopKnock = () => { stopKnock = () => {}; clearInterval(own); }; }
-}
-let found = null;
-/** What this computer found out about itself for the last code it made: { local, public, relay }. Null before that. */
-export const netFound = () => found;
 const INSIDE = /\.local$|^(10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.|^(::1$|f[cde])/i;
-function look(sdp) {
-  found = { local: false, public: false, relay: false };
-  for (const [, ip, typ] of sdp.matchAll(/^a=candidate:\S+ \d+ \S+ \d+ (\S+) \d+ typ (\w+)/gm)) {
-    if (typ === 'relay') found.relay = true;
-    else if (typ === 'srflx' || !INSIDE.test(ip)) found.public = true;
-    else found.local = true;
-  }
-}
-let state = 'off';                                   // off | waiting | open | closed | failed
-
-export const netRole = () => role;                   // 'host' | 'guest' | null
-export const isOpen = () => state === 'open';
-export const netState = () => state;
-export function onMessage(fn) { onMsg = fn; }
-export function onStateChange(fn) { onState = fn; }
-function setState(s) { if (state === s) return; state = s; if (s === 'open') waitTill = 0; try { onState(s); } catch (e) { console.error(e); } }
 
 // ── Codes: the session description, deflated and base64url'd ──────────────
 async function pack(tag, desc) {
@@ -117,94 +77,141 @@ function gathered(p) {
     p.addEventListener('icegatheringstatechange', () => { if (p.iceGatheringState === 'complete') { clearTimeout(t); res(); } });
   });
 }
-function wire(channel) {
-  const ch = channel;
-  dc = ch;
-  // Only the CURRENT channel speaks for the link. An old one closing late (the
-  // host made a new invite, the friend reloaded) used to flip a live link to
-  // 'closed' — and the host handed the friend's person back to the AI crew.
-  ch.onopen = () => { if (dc === ch) setState('open'); };
-  ch.onclose = () => { if (dc === ch) setState('closed'); };
-  ch.onerror = () => { if (dc === ch) setState('failed'); };
-  ch.onmessage = (e) => {
-    if (dc !== ch) return;                             // a message from a link we've already replaced
-    let m; try { m = JSON.parse(e.data); } catch { return; }
-    if (m.t === '~') {
-      // A chunk of something big.
-      const p = parts.get(m.id) || { n: m.n, got: [] };
-      p.got[m.i] = m.d; parts.set(m.id, p);
-      if (p.got.filter(x => x != null).length === p.n) { parts.delete(m.id); let whole; try { whole = JSON.parse(p.got.join('')); } catch { return; } deliver(whole); }
-      return;
-    }
-    deliver(m);
-  };
-}
-function deliver(m) { try { onMsg(m); } catch (e) { console.error('net message', m?.t, e); } }
-function newPeer() {
-  close();
-  const p = new RTCPeerConnection({ iceServers: [...STUN, ...RELAY] });
-  pc = p; found = null; waitTill = 0;
-  let blip = null;
-  p.onconnectionstatechange = () => {
-    if (pc !== p) return;                              // an old link closing
-    const cs = p.connectionState;
-    if (cs !== 'disconnected') { clearTimeout(blip); blip = null; }
-    if (cs === 'failed') { if (!holding(p)) setState('failed'); }   // still waiting for the other one: not the end, see keepKnocking
-    else if (cs === 'closed') setState('closed');
-    // 'disconnected' often comes back on its own within a few seconds (Wi-Fi
-    // hiccup): give it GRACE_MS before calling it gone.
-    else if (cs === 'disconnected') { if (!blip) blip = setTimeout(() => { blip = null; if (pc === p && p.connectionState !== 'connected' && !holding(p)) setState('closed'); }, GRACE_MS); }
-    else if (cs === 'connected' && dc?.readyState === 'open') setState('open');
-  };
-  return p;
-}
 
-/** Host: make the invite code. */
-export async function hostInvite() {
-  const p = newPeer(); role = 'host';
-  wire(p.createDataChannel('posthaste', { ordered: true }));
-  await p.setLocalDescription(await p.createOffer());
-  await gathered(p); look(p.localDescription.sdp);
-  setState('waiting');
-  return pack(TAG.offer, p.localDescription);
+/** One link to one other computer. Two players: one of these. The host of a bigger game holds one for each friend. */
+export function makePeer() {
+  let pc = null, dc = null, role = null, onMsg = () => {}, onState = () => {};
+  const parts = new Map();
+  let stopKnock = () => {}, waitTill = 0, knocks = 0;
+  const holding = (p) => pc === p && state !== 'open' && performance.now() < waitTill;
+  function keepKnocking(p, sdp) {
+    const mid = (sdp.match(/^a=mid:(.*)$/m) || [])[1]?.trim() || '0', lines = sdp.split(/\r?\n/).filter((l) => l.startsWith('a=candidate:')).map((l) => l.slice(2));
+    stopKnock();
+    const again = () => {
+      if (pc !== p || state === 'open') return stopKnock();
+      if (performance.now() >= waitTill) { stopKnock(); if (p.connectionState !== 'connected') setState('failed'); return; }
+      if (p.connectionState === 'connected') return;
+      knocks++;
+      for (const l of lines) p.addIceCandidate({ candidate: l.replace(/^candidate:\S+/, 'candidate:' + (7000000 + knocks)), sdpMid: mid }).catch(() => {});
+    };
+    // The clock runs in a worker: a page that is out of sight for five minutes gets its own timers once a minute only.
+    let own = null; const plain = () => { own ||= setInterval(again, KNOCK_MS); };
+    try {
+      const at = URL.createObjectURL(new Blob([`setInterval(() => postMessage(0), ${KNOCK_MS})`], { type: 'text/javascript' })), w = new Worker(at);
+      w.onmessage = again; w.onerror = plain;
+      stopKnock = () => { stopKnock = () => {}; w.terminate(); URL.revokeObjectURL(at); clearInterval(own); };
+    } catch { plain(); stopKnock = () => { stopKnock = () => {}; clearInterval(own); }; }
+  }
+  let found = null;
+  function look(sdp) {
+    found = { local: false, public: false, relay: false };
+    for (const [, ip, typ] of sdp.matchAll(/^a=candidate:\S+ \d+ \S+ \d+ (\S+) \d+ typ (\w+)/gm)) {
+      if (typ === 'relay') found.relay = true;
+      else if (typ === 'srflx' || !INSIDE.test(ip)) found.public = true;
+      else found.local = true;
+    }
+  }
+  let state = 'off';                                   // off | waiting | open | closed | failed
+
+  function setState(s) { if (state === s) return; state = s; if (s === 'open') waitTill = 0; try { onState(s); } catch (e) { console.error(e); } }
+
+  function wire(channel) {
+    const ch = channel;
+    dc = ch;
+    // Only the CURRENT channel speaks for the link. An old one closing late (the
+    // host made a new invite, the friend reloaded) used to flip a live link to
+    // 'closed' — and the host handed the friend's person back to the AI crew.
+    ch.onopen = () => { if (dc === ch) setState('open'); };
+    ch.onclose = () => { if (dc === ch) setState('closed'); };
+    ch.onerror = () => { if (dc === ch) setState('failed'); };
+    ch.onmessage = (e) => {
+      if (dc !== ch) return;                             // a message from a link we've already replaced
+      let m; try { m = JSON.parse(e.data); } catch { return; }
+      if (m.t === '~') {
+        // A chunk of something big.
+        const p = parts.get(m.id) || { n: m.n, got: [] };
+        p.got[m.i] = m.d; parts.set(m.id, p);
+        if (p.got.filter(x => x != null).length === p.n) { parts.delete(m.id); let whole; try { whole = JSON.parse(p.got.join('')); } catch { return; } deliver(whole); }
+        return;
+      }
+      deliver(m);
+    };
+  }
+  function deliver(m) { try { onMsg(m); } catch (e) { console.error('net message', m?.t, e); } }
+  function newPeer() {
+    close();
+    const p = new RTCPeerConnection({ iceServers: [...STUN, ...RELAY] });
+    pc = p; found = null; waitTill = 0;
+    let blip = null;
+    p.onconnectionstatechange = () => {
+      if (pc !== p) return;                              // an old link closing
+      const cs = p.connectionState;
+      if (cs !== 'disconnected') { clearTimeout(blip); blip = null; }
+      if (cs === 'failed') { if (!holding(p)) setState('failed'); }   // still waiting for the other one: not the end, see keepKnocking
+      else if (cs === 'closed') setState('closed');
+      // 'disconnected' often comes back on its own within a few seconds (Wi-Fi
+      // hiccup): give it GRACE_MS before calling it gone.
+      else if (cs === 'disconnected') { if (!blip) blip = setTimeout(() => { blip = null; if (pc === p && p.connectionState !== 'connected' && !holding(p)) setState('closed'); }, GRACE_MS); }
+      else if (cs === 'connected' && dc?.readyState === 'open') setState('open');
+    };
+    return p;
+  }
+
+  /** Host: make the invite code. */
+  async function hostInvite() {
+    const p = newPeer(); role = 'host';
+    wire(p.createDataChannel('posthaste', { ordered: true }));
+    await p.setLocalDescription(await p.createOffer());
+    await gathered(p); look(p.localDescription.sdp);
+    setState('waiting');
+    return pack(TAG.offer, p.localDescription);
+  }
+  /** Host: the helper's reply code closes the loop. */
+  async function hostAccept(reply) {
+    if (!pc || role !== 'host') throw new Error('Make an invite first.');
+    const d = await unpack('answer', reply);
+    const p = pc; await p.setRemoteDescription(d);
+    if (pc !== p || state === 'open') return;
+    waitTill = performance.now() + ACCEPT_MS; keepKnocking(p, d.sdp);
+  }
+  /** Helper: the host's invite → my reply code. */
+  async function guestJoin(invite) {
+    const d = await unpack('offer', invite);
+    const p = newPeer(); role = 'guest'; waitTill = performance.now() + WAIT_MS;
+    p.ondatachannel = (e) => wire(e.channel);
+    await p.setRemoteDescription(d);
+    await p.setLocalDescription(await p.createAnswer());
+    keepKnocking(p, d.sdp);                              // before the wait for addresses: Firefox gives up after about 8 s and can not be revived, only kept from giving up
+    await gathered(p); look(p.localDescription.sdp);
+    setState('waiting');
+    return pack(TAG.answer, p.localDescription);
+  }
+  let msgId = 0;
+  function send(m) {
+    if (!dc || dc.readyState !== 'open') return false;
+    const s = JSON.stringify(m);
+    try {
+      if (s.length <= CHUNK) dc.send(s);
+      else { const id = ++msgId, n = Math.ceil(s.length / CHUNK); for (let i = 0; i < n; i++) dc.send(JSON.stringify({ t: '~', id, i, n, d: s.slice(i * CHUNK, (i + 1) * CHUNK) })); }
+      return true;
+    } catch (e) { console.error('net send', e); return false; }
+  }
+  /** How much is queued and not yet sent (to skip a snapshot when the link is slow). */
+  const backlog = () => dc?.bufferedAmount || 0;
+  function close() {
+    stopKnock();
+    try { dc?.close(); } catch { /* already */ }
+    try { pc?.close(); } catch { /* already */ }
+    dc = null; pc = null; parts.clear();
+    if (role) setState('off');
+    role = null;
+  }
+  return {
+    /** What this computer found out about itself for the last code it made: { local, public, relay }. Null before that. */
+    netFound: () => found, /** 'host' | 'guest' | null */ netRole: () => role, isOpen: () => state === 'open', netState: () => state,
+    onMessage(fn) { onMsg = fn; }, onStateChange(fn) { onState = fn; }, hostInvite, hostAccept, guestJoin, send, backlog, close,
+  };
 }
-/** Host: the helper's reply code closes the loop. */
-export async function hostAccept(reply) {
-  if (!pc || role !== 'host') throw new Error('Make an invite first.');
-  const d = await unpack('answer', reply);
-  const p = pc; await p.setRemoteDescription(d);
-  if (pc !== p || state === 'open') return;
-  waitTill = performance.now() + ACCEPT_MS; keepKnocking(p, d.sdp);
-}
-/** Helper: the host's invite → my reply code. */
-export async function guestJoin(invite) {
-  const d = await unpack('offer', invite);
-  const p = newPeer(); role = 'guest'; waitTill = performance.now() + WAIT_MS;
-  p.ondatachannel = (e) => wire(e.channel);
-  await p.setRemoteDescription(d);
-  await p.setLocalDescription(await p.createAnswer());
-  keepKnocking(p, d.sdp);                              // before the wait for addresses: Firefox gives up after about 8 s and can not be revived, only kept from giving up
-  await gathered(p); look(p.localDescription.sdp);
-  setState('waiting');
-  return pack(TAG.answer, p.localDescription);
-}
-let msgId = 0;
-export function send(m) {
-  if (!dc || dc.readyState !== 'open') return false;
-  const s = JSON.stringify(m);
-  try {
-    if (s.length <= CHUNK) dc.send(s);
-    else { const id = ++msgId, n = Math.ceil(s.length / CHUNK); for (let i = 0; i < n; i++) dc.send(JSON.stringify({ t: '~', id, i, n, d: s.slice(i * CHUNK, (i + 1) * CHUNK) })); }
-    return true;
-  } catch (e) { console.error('net send', e); return false; }
-}
-/** How much is queued and not yet sent (to skip a snapshot when the link is slow). */
-export const backlog = () => dc?.bufferedAmount || 0;
-export function close() {
-  stopKnock();
-  try { dc?.close(); } catch { /* already */ }
-  try { pc?.close(); } catch { /* already */ }
-  dc = null; pc = null; parts.clear();
-  if (role) setState('off');
-  role = null;
-}
+/** The first link, by the names it always had. */
+export const first = makePeer();
+export const { netFound, netRole, isOpen, netState, onMessage, onStateChange, hostInvite, hostAccept, guestJoin, send, backlog, close } = first;

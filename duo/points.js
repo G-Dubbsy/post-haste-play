@@ -9,6 +9,7 @@
 import { undriven, rigOf, rigName } from '../fence/passes/drive.js';
 import { byMachine } from '../fence/driven.js';
 import { railAt } from '../fence/passes/rail.js';
+import { railGoes } from '../fence/cure.js';
 import { tiesAt } from '../fence/passes/ties.js';
 import { ringsAt } from '../fence/passes/rings.js';
 import { barbAt } from '../fence/passes/barb.js';
@@ -55,7 +56,7 @@ export function makePoints({ fence: f, holes, marks, st, rev = () => null, drivi
       const R = rigOf(f, q.side), far = (k) => min(...posts(k.side).filter((p) => p.driven && undriven(p) && byMachine(f, p)).map((p) => Math.hypot(p.mx - R.x, p.mz - R.z)), 1e9); if (R.on) return []; let b = q, bd = far(q); for (const k of driving()) { const d = far(k); if (d < bd - 0.01) { bd = d; b = k; } }
       return b === q ? [{ id: 'rig', x: R.x, z: R.z, r: 8, say: `Get on the ${rigName(f)}`, rev: false }] : [];
     },
-    rail: (q) => line(q, q.run.rail.done?.length || 0, !!q.run.rail.rev, (R, n) => railAt(f, q.run, R)[n] ?? 0),
+    rail: (q) => line(q, q.run.rail.done?.length || 0, !!q.run.rail.rev, (R, n) => railAt(f, q.run, R)[n] ?? 0).filter((o) => railGoes(f, q.run, o.rev)),
     ties: (q) => line(q, q.run.tieQ?.length || 0, !!q.run.tieRev, (R, n) => tiesAt(f, q.run, R)[n] ?? 0),
     rings: (q) => line(q, q.run.ringQ?.length || 0, !!q.run.ringRev, (R, n) => ringsAt(f, q.run, R)[n] ?? 0),
     barb: (q) => line(q, q.run.barb.q.length, !!q.run.barb.rev, (R, n) => barbAt(q.run, R, n)),

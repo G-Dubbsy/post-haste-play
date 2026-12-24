@@ -1,4 +1,4 @@
-// play/gang.js: the hired crew. Point at a man, pick a job for him with Q and R, and Space gives it to him: one step on one side, one step all round, or whatever comes next.
+// play/gang.js: the hired crew. Point at a man, pick a job for him from the list (play/orders.js), and he has it: one step on one side, one step all round, or whatever comes next.
 // He walks there, gets what he needs on the way and does it at his own pace with his own hands (fence/hired.js), so the fence goes up as he works and the bad ones hang there.
 //
 //   const G = makeGang(X, { say, ask })      X: what play/folks.js has, and X.hired: Career's list (co.crew), or null
@@ -15,9 +15,9 @@ import { E } from '../shared/press.js';
 const { hypot, max, min, round } = Math, clamp = (v) => max(0, min(1, Number(v) || 0));
 /** To try it without Career. */
 export const TRY = [{ id: 't1', name: 'Shorty', speed: 0.85, accuracy: 0.9, care: 0.9 }, { id: 't2', name: 'Stretch', speed: 0.55, accuracy: 0.5, care: 0.5 }, { id: 't3', name: 'Rusty', speed: 0.3, accuracy: 0.1, care: 0.1 }];
-/** Guesses. near: how close you point at him from. pace: walking, the slowest and the quickest, feet a second. trip: how many posts he takes along. again: how often he looks for something to do, seconds. */
-export const GANG = { near: 9, most: 6, pace: [4.6, 7.6], trip: 3, again: 0.8, spill: 0.3, left: 0.12, lying: 3, machine: 6 };
-const NEEDS = { set: ['posts', 'concrete'], drive: ['posts'], rail: ['pipe'], mesh: ['mesh'] }, CARRY = { dig: 'shovel', set: 'posts', drive: 'posts', rail: 'sticks', mesh: 'mesh', ties: 'twister', rings: 'hogrings' }, NONE = [];
+/** Guesses. near: how close you point at him from. pace: walking, the slowest and the quickest, feet a second. trip: how many posts he takes along. again: how often he looks for something to do, seconds. hear: how long he stands and listens. rut: how deep his wheelbarrow goes into the lawn, a careful man and a careless one. */
+export const GANG = { near: 9, most: 6, pace: [4.6, 7.6], trip: 3, again: 0.8, spill: 0.3, left: 0.12, lying: 3, machine: 6, hear: 9, rut: [0.12, 0.8] }, H = 1 / 60;
+const NEEDS = { set: ['posts', 'concrete'], drive: ['posts'], rail: ['pipe'], mesh: ['mesh'] }, CARRY = { dig: 'shovel', set: 'mixbarrow', drive: 'posts', rail: 'sticks', mesh: 'mesh', ties: 'twister', rings: 'hogrings' }, NONE = [];
 
 export function makeGang(X, { say, ask }) {
   const boss = !X.duo?.guest, url = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('crew'), test = url === null ? NONE : TRY.slice(0, max(0, min(TRY.length, Number(url) || 1)));
@@ -26,7 +26,7 @@ export function makeGang(X, { say, ask }) {
 
   function hire(man) {
     const i = men.length, c = X.help.hire(i), n = X.help.crew.length; X.scene?.add(c.person.obj); const body = boss ? c : X.duo.crew(X.help.crew)[n - 1]; X.mh.crew(body, `crew${n}`);
-    const g = { i, tag: `H${i}`, name: String(man.name || 'The new one'), man, c, n, order: null, u: null, leg: '', t: 0, have: 0, tool: false, owed: {}, lying: 0, skip: new Map(), pick: 0, told: '', w: 0 };
+    const g = { i, body, tag: `H${i}`, name: String(man.name || 'The new one'), man, c, n, order: null, u: null, leg: '', t: 0, have: 0, tool: false, owed: {}, lying: 0, skip: new Map(), pick: 0, open: '', heard: 0, told: '', w: 0 };
     if (boss) { g.H = makeHands({ fence: f(), man, st: c.state, free: X.yard.room?.free || null, seed: X.seed * 13 + i * 7 + 5, shout: X.shout, pay: (d) => { for (const k in d) g.owed[k] = (g.owed[k] || 0) + d[k]; } }); rest(g); } men.push(g); return g;
   }
   const rec = (g) => X.mh?.people?.find((p) => p.id === `crew${g.n}`), up = (g) => { const p = rec(g); return !p || (p.mode === 'free' && !p.pair && !p.barrow); };
@@ -110,7 +110,7 @@ export function makeGang(X, { say, ask }) {
     B().hired = men.map(sayAt);
   }
   /** One of them as the others need him: what he is at (duo/work.js). */
-  const sayAt = (g) => { const u = g.u, q = u && B().tasks.find((t) => t.kind === u.kind && (u.run ? t.run === u.run : t.side === u.side)); return { on: true, hired: true, name: g.name, w: g.w, c: q?.id || '', cp: u?.post && g.w && u.kind !== 'dig' ? u.post.id : -1, ho: u?.post && g.w && u.kind === 'dig' ? u.post.id : -1, r: u?.run && g.w ? u.run.id : -1, o: g.order ? words(g.order) : '' }; };
+  const sayAt = (g) => { const u = g.u, q = u && B().tasks.find((t) => t.kind === u.kind && (u.run ? t.run === u.run : t.side === u.side)); return { on: true, hired: true, name: g.name, w: g.w, c: q?.id || '', cp: u?.post && g.w && u.kind !== 'dig' ? u.post.id : -1, ho: u?.post && g.w && u.kind === 'dig' ? u.post.id : -1, r: u?.run && g.w ? u.run.id : -1, ca: round(10 * clamp(g.man.care)) / 10, o: g.order ? words(g.order) : '' }; };
 
   // ── What you can ask of him ──
   /** The list for this man, the first one what most people want. [[step or '', side or -1] or null: a break]. */
@@ -119,6 +119,13 @@ export function makeGang(X, { say, ask }) {
     for (const k of K) { const J = jobsOf(f(), k); if (!J.length) continue; const S = [...new Set(J.map((u) => u.side))].map((s) => [s, min(...J.filter((u) => u.side === s).map((u) => hypot(u.x - at.x, u.z - at.z)))]).sort((a, b) => a[1] - b[1]); for (const [s] of S) L.push([k, s.i]); if (S.length > 1) L.push([k, -1]); }
     if (g.order || g.busy) L.push(null); return L;
   }
+  /** The same in two steps, for the screen: first what, then where. row: { say, o: the order } or { say, step, more } or { say, back }. */
+  function rows(g) {
+    const O = offers(g); if (g.open) { const S = O.filter((o) => o && o[0] === g.open); if (S.length) return [...S.map((o) => ({ say: o[1] < 0 ? 'All round' : `Side ${o[1] + 1}`, o })), { say: 'Back', back: true }]; g.open = ''; g.pick = 0; }
+    const L = [], had = new Set(); for (const o of O) { if (!o) L.push({ say: 'Take a break', o: null }); else if (!o[0]) L.push({ say: 'Whatever comes next', o }); else if (!had.has(o[0])) { had.add(o[0]); const n = O.filter((q) => q && q[0] === o[0]).length; L.push(n > 1 ? { say: STEP[o[0]].say, step: o[0], more: true } : { say: `${STEP[o[0]].say}, side ${o[1] + 1}`, o }); } } return L;
+  }
+  function take(g, r) { g.pick = 0; g.heard = 0; if (r.step || r.back) { g.open = r.step || ''; return; } g.open = ''; if (boss) G.order(g.i, r.o); else ask({ man: g.i, o: r.o }); }
+  let on = null, dev = '';
   const G = {
     get men() { return men; }, at: (i) => { const o = men[i]?.c.person.obj; return o ? { x: o.position.x, z: o.position.z, y: o.position.y } : null; }, words,
     order(i, o) { const g = men[i]; if (!boss || !g || B().done) return; if (!o) return give(g, null); const [k, s] = o; if ((k && !STEPS.includes(k)) || !(s === -1 || f().sides[s])) return; give(g, [k, s]); },
@@ -126,12 +133,22 @@ export function makeGang(X, { say, ask }) {
       if (X.help !== help0 || B() !== build0) { help0 = X.help; build0 = B(); men = []; R = stream(X.seed, 'gang'); }      // Career: another Project
       if (!X.help || !ready()) return; const L = boss ? list() : heard || NONE; while (men.length < L.length) hire(L[men.length]); if (boss) host(dt); else { men.forEach((g, i) => { g.busy = !!L[i]?.o; }); B().hired = L; }
     },
-    /** The circle is on him: Q and R go through the list. */
-    pointed(key, input) { const g = men.find((m) => key === `folk:man${m.i}`); for (const m of men) if (m !== g) m.pick = 0; if (!g || !input?.choose) return; const n = offers(g).length; if (n) g.pick = (g.pick + input.choose + n) % n; input.choose = 0; input.alt.pressed = input.swap.pressed = false; },
-    choices() {
-      if (!E.point) return NONE; const s = X.me.state, L = []; for (const g of men) { const p = G.at(g.i); if (!p || !up(g) || hypot(p.x - s.x, p.z - s.z) > GANG.near) continue; const O = offers(g); if (!O.length) continue; g.pick = min(g.pick, O.length - 1); const o = O[g.pick];
-        L.push({ key: `folk:man${g.i}`, x: p.x, z: p.z, y: 7, last: true, say: `${g.name}: ${words(o)}${O.length > 1 ? '<small>Q and R choose</small>' : ''}`, do: () => { g.pick = 0; if (boss) G.order(g.i, o); else ask({ man: g.i, o }); } }); } return L;
+    /** The circle is on him: he stands still to listen, and Q and R go through the list. */
+    pointed(key, input) {
+      const g = men.find((m) => key === `folk:man${m.i}`); on = null; for (const m of men) if (m !== g) { m.pick = 0; m.open = ''; m.heard = 0; } if (!g) return; const L = rows(g), n = L.length; if (!n) return; on = g; dev = input?.device || dev;
+      if ((g.heard += H) < GANG.hear) { if (boss) G.hear(g.i, X.me.state); else if ((g.asked = (g.asked || 0) - H) <= 0) { g.asked = 0.5; ask({ hear: g.i }); } }
+      if (!input?.choose) return; g.heard = 0; g.pick = (g.pick + input.choose + n) % n; input.choose = 0; input.alt.pressed = input.swap.pressed = false;
     },
+    /** He stops walking for a moment and looks at whoever has something to say. */
+    hear(i, at) { const s = men[i]?.c.state; if (s && at) { s.hear = 0.7; s.hearX = at.x; s.hearZ = at.z; } },
+    /** What is on the screen now (play/orders.js), and a finger on one of its rows. */
+    get menu() { if (!on) return null; const L = rows(on); return L.length ? { name: on.name, title: on.open ? STEP[on.open].say : '', i: min(on.pick, L.length - 1), rows: L, touch: dev === 'touch' } : null; }, tap(n) { const g = on, r = g && rows(g)[n]; if (r) take(g, r); },
+    choices() {
+      if (!E.point) return NONE; const s = X.me.state, L = []; for (const g of men) { const p = G.at(g.i); if (!p || !up(g) || hypot(p.x - s.x, p.z - s.z) > GANG.near) continue; const O = rows(g); if (!O.length) continue; g.pick = min(g.pick, O.length - 1); const r = O[g.pick];
+        L.push({ key: `folk:man${g.i}`, x: p.x, z: p.z, y: 7, last: true, say: `${g.name}: ${r.say.toLowerCase()}`, do: () => take(g, r) }); } return L;
+    },
+    /** Who pushes a wheelbarrow of concrete, on every page: its look (play/toolview.js) and what its wheel does to the lawn (view/marks.js). deep: a careless man takes it full tilt over the wet grass. */
+    get carts() { return men.map((g, i) => { const s = g.body.state, q = B()?.hired?.[i], push = s.carry === 'mixbarrow'; return { key: `gang${i}`, person: g.c.person, state: s, push, on: push || !!q?.c?.startsWith('set'), deep: GANG.rut[0] + (GANG.rut[1] - GANG.rut[0]) * (1 - clamp(q?.ca ?? g.man.care)) }; }); },
     pack: () => men.map((g) => ({ ...sayAt(g), on: 1, hired: 1 })), unpack(l) { heard = Array.isArray(l) ? l : null; },
   };
   void round; return G;

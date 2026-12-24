@@ -24,7 +24,8 @@ import { makeDrivenLook } from './drivenlook.js';
 const V3 = THREE.Vector3, UP = new V3(0, 1, 0), clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const SEG = 1.25, GU = 0.5, GV = 8;                        // feet per rail piece, feet per mesh column, mesh rows
 
-export function createFenceView({ scene, renderer, fence: f, ground = null, dress = K.plainDress, env = null, seed = 3 }) {
+/** kept: it is finished and stands in town (play/standing.js): no ribbons on what could be done over. */
+export function createFenceView({ scene, renderer, fence: f, ground = null, dress = K.plainDress, env = null, seed = 3, kept = false }) {
   const root = new THREE.Group(); root.name = 'fence'; scene.add(root);
   const R = makeRng(seed), S = f.spec, n = f.posts.length, total = f.sides.reduce((a, s) => a + s.len, 0);
   const envMap = env || K.steelSky(renderer, { sunDir: K.SUN.uSunDir.value });
@@ -163,7 +164,7 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
   };
 
   const panels = S.panel ? createPanelView({ root, fence: f, steel, zinc }) : S.wood ? createWoodView({ root, fence: f, std }) : S.temp ? createTempView({ root, fence: f, steel, zinc }) : S.farm ? createFarmView({ root, fence: f, steel, zinc, std, dress, winch: { puller, handle, come } }) : null;      // V5: ornamental posts, plates, panels, the pool gate. Wood: fence/woodview.js. Temp: fence/tempview.js. Farm: fence/farmview.js
-  const badOnes = S.temp ? null : makeBadView({ root, fence: f });
+  const badOnes = S.temp || kept ? null : makeBadView({ root, fence: f });
   const tmp = [0, 0, 0], va = new V3(), vb = new V3(); let time = 0;
   const driven = makeDrivenLook(root, f);                    // T-posts and wood posts that are driven (fence/driven.js)
   const steelUp = (p, i) => {                                // one post and its cap

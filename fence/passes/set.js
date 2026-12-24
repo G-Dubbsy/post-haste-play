@@ -61,7 +61,7 @@ export function makeSet(ctx, side, rev = true, live = null) {
   const wrong = (p) => { const d = missOf(p).d; return d > 1.1 ? 'redig' : d > 0.3 || p.lean > 3 ? 'ream' : ''; };
   const line = (p) => { for (const r of f.runs) if (r.posts.includes(p.id)) refit(f, r); };
   function mend(dt, p) {
-    const h = p.hole; spade -= dt; if (spade <= 0) { spade = 0.45; ctx.emit('dirt', { x: h.x, y: 0.2, z: h.z, q: 0.8, soil: p.ground.soil, color: p.ground.dirt }); }
+    const h = p.hole; spade -= dt; if (spade <= 0) { spade = 0.45; ctx.emit('dirt', { x: h.x, y: 0.2, z: h.z, q: 0.8, soil: p.ground.soil, color: p.ground.dirt }); ctx.emit('shovel', { x: h.x, y: 0.2, z: h.z, q: 0.7 }); }
     if (P.fix === 'ream') {
       const m = missOf(p), k = m.d > 0.001 ? Math.min(1, dt * 0.3 / m.d) : 0; p.x -= m.x * k; p.z -= m.z * k; h.x = p.x; h.z = p.z; h.lean = p.lean = Math.max(0, p.lean - dt * 2.4); h.wide = Math.min(1, h.wide + dt * 0.1); h.pile += dt * 0.12;
       if (missOf(p).d < 0.05 && p.lean < 0.2) { p.x = p.mx; p.z = p.mz; p.digQ = Math.max(p.digQ || 0, 0.78); line(p); P.fix = ''; } return;
