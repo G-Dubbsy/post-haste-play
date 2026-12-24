@@ -24,7 +24,7 @@ import { lowOf } from '../gen/slopelot.js';
 
 const { hypot, atan2 } = Math, NAMES = { house: 'the house', tree: 'a tree', yardfence: 'your own fence', yardgate: 'the gate', truck: 'your truck', pole: 'a pole', deck: 'the deck', shed: 'the shed', pool: 'the pool', hedge: 'the hedge', powerbox: 'the power box', fence: "the neighbour's fence" };
 /** ?shape= ?height= ?colour= ?weight= ?kind= ?style= ?stain= ?old= ?posts= on the link force what the Project rolls. */
-export function ask() { const q = typeof location === 'undefined' ? null : new URLSearchParams(location.search), w = {}; if (!q) return w; for (const k of ['shape', 'colour', 'weight', 'kind', 'style', 'stain', 'old', 'posts', 'gate', 'hot']) if (q.get(k)) w[k] = q.get(k); if (+q.get('height')) w.height = +q.get('height'); return w; }
+export function ask() { const q = typeof location === 'undefined' ? null : new URLSearchParams(location.search), w = {}; if (!q) return w; for (const k of ['shape', 'colour', 'weight', 'kind', 'style', 'stain', 'old', 'posts', 'gate', 'hot', 'bend']) if (q.get(k)) w[k] = q.get(k); if (+q.get('height')) w.height = +q.get('height'); return w; }
 /** ?ground=clay on the link: what the ground is like in Quick Build (LOTS in fence/ground.js). */
 const askSoil = () => { const k = typeof location === 'undefined' ? '' : new URLSearchParams(location.search).get('ground'); return LOTS[k] ? k : ''; };
 /** Where the machine with the post pounder is dropped off, and where the step ladder stands. Out of the way of the line, the piles, the house and the trees; worked out from the yard alone, so everybody has them in the same place. */

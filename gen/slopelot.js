@@ -1,16 +1,18 @@
 // gen/slopelot.js: the sledding hill at the edge of town, the one place where the ground under a Project is not level. Plain data, no three.js.
 //
 //   laySlope(S, dim)                    when the country is laid (gen/areas.js) and before the hills (gen/hills.js): finds a free field along the main road, puts the hill on it and its address 'h1' at the end of S.sites. Sets S.land.rise (shared/rise.js)
-//   slopeProject(S, seed, want, k)      the record every other Project has: chain link or wood, down one side of the hill, along the foot, up the other side. Both ends meet an old rail fence
+//   slopeProject(S, seed, want, k)      the record every other Project has: chain link, wood or page wire, down one side of the hill, along the foot, up the other side, now and then with one foot corner round. Both ends meet an old rail fence
 //   No free field: the town has no such hill. Its own random streams, so every other Project keeps its yard.
 import { stream } from './rand.js';
 import { lotToWorld } from './lot.js';
 import { specFor } from '../fence/model.js';
 import { woodWords } from '../fence/wood.js';
-const { abs, min, max, round, hypot, PI } = Math;
+import { farmWords } from '../fence/farm.js';
+import { BEND } from '../fence/bend.js';
+const { abs, min, max, round, ceil, sin, cos, hypot, PI } = Math;
 
-/** Everything to change is here, in feet. high: the top of the hill. foot, top, back: from the middle of the road to where it starts, is up, and starts down again. wet: the soft spots along the foot, [how far along, how big]. The fence: how wide, how far down the hill, how far its front stands from the road. */
-export const SLOPE = { high: [13, 18], foot: 34, top: 200, back: 246, flat: 60, side: [150, 176], wide: [54, 66], long: [70, 84], front: 58, gate: 5, wet: [[0.04, 9], [0.4, 7]], heights: [4, 5, 5, 6], wood: 0.35, lvl: 1 };
+/** Everything to change is here, in feet. high: the top of the hill. foot, top, back: from the middle of the road to where it starts, is up, and starts down again. wet: the soft spots along the foot, [how far along, how big]. The fence: how wide, how far down the hill, how far its front stands from the road. wood, farm: how often it is a wood fence, page wire; the rest is chain link. tube: the lengths of a farm gate. bend: how often one foot corner goes round in short pieces instead of square, round: its radius. */
+export const SLOPE = { high: [13, 18], foot: 34, top: 200, back: 246, flat: 60, side: [150, 176], wide: [54, 66], long: [70, 84], front: 58, gate: 5, wet: [[0.04, 9], [0.4, 7]], heights: [4, 5, 5, 6], wood: 0.35, farm: 0.18, tube: [10, 12, 14], bend: 0.35, round: [22, 26], lvl: 1 };
 
 export function laySlope(S, dim) {
   const A = S.areas; S.land.rise = null; if (!A) return; const K = SLOPE, R = stream(S.seed, 'slope lot'), V = S.inner.v1 - 24, can = [], need = K.side[0] + 6;
@@ -41,10 +43,16 @@ export function laySlope(S, dim) {
 /** The low spots of the hill, where the rain water runs to: along the foot of the fence. Nothing on any other address. */
 export const lowOf = (S, J) => { if (J.shape !== 'hill') return []; const [, a, b] = J.points; return SLOPE.wet.map(([k, r]) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, r]); };
 
+/** The line with its right foot corner taken off round, in short straight pieces like the round corner of a back yard (fence/bend.js). */
+function roundFoot(P, r) {
+  const [a, b, c, d] = P.pts, n = max(3, ceil(r * PI / 2 / BEND.curve.piece - 0.35)), arc = Array.from({ length: n + 1 }, (_, i) => { const t = i / n * PI / 2; return [c[0] - r + sin(t) * r, c[1] - r + cos(t) * r]; }); return [a, b, ...arc, d];
+}
+
 export function slopeProject(S, seed, want = {}, k = 0) {
-  const lot = S.customer, P = lot.plan; if (want.old || (want.shape && want.shape !== 'hill') || (want.kind && want.kind !== 'chain' && want.kind !== 'wood')) return null;
-  const R = stream(seed, k ? `at slope/${k}` : 'at slope'), at = ([x, z]) => lotToWorld(lot, x, z), roll = R.next(), wood = want.kind ? want.kind === 'wood' : roll < SLOPE.wood, h = R.pick(SLOPE.heights), black = R.next() < 0.3, points = P.pts.map(at); let feet = 0; for (let i = 1; i < points.length; i++) feet += hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
-  const spec = wood ? specFor({ kind: 'wood', style: want.style || R.pick(['privacy', 'picket']), stain: want.stain || 'cedar', height: want.height }) : specFor({ height: want.height || h, colour: want.colour === 'galvanized' ? 'galv' : want.colour || (black ? 'black' : 'galv'), weight: want.weight || 'light' });
-  const par = round((wood ? 3.1 : 2.35) * feet * 1.15 + 14 * P.corners + 22 + 25), gate = wood ? P.gate.replace('walk gate', 'wood gate') : P.gate;
-  return { shape: 'hill', points, lot: P.pts, closed: false, pads: [], gates: P.gates, gaps: [], spec, house: false, inside: at(P.inside), start: at(P.start), words: `${round(feet)} ft of ${wood ? woodWords(spec) : `${spec.height} ft ${spec.colour === 'black' ? 'black ' : ''}chain link`}, ${P.where}, ${gate}`, feet, par, things: [], fences: [-1, 1].map((s) => { const [x, z] = P.pts[s < 0 ? 0 : 3]; return { kind: 'rail', a: [x + s * 0.9, z], b: [x + s * 26, z], age: 0.6 }; }), colour: spec.colour, weight: spec.weight, key: { shape: 'hill', height: spec.height, colour: spec.colour, gate: P.gate } };
+  const lot = S.customer, P = lot.plan; if (want.old || (want.shape && want.shape !== 'hill') || (want.kind && !['chain', 'wood', 'farm'].includes(want.kind))) return null;
+  const R = stream(seed, k ? `at slope/${k}` : 'at slope'), at = ([x, z]) => lotToWorld(lot, x, z), roll = R.next(), wood = want.kind ? want.kind === 'wood' : roll < SLOPE.wood, farm = want.kind ? want.kind === 'farm' : !wood && roll > 1 - SLOPE.farm, h = R.pick(SLOPE.heights), black = R.next() < 0.3, B = stream(seed, k ? `slope line/${k}` : 'slope line'), bent = !farm && (want.bend ? want.bend === '1' : B.next() < SLOPE.bend), pts = bent ? roundFoot(P, B.range(...SLOPE.round)) : P.pts, points = pts.map(at); let feet = 0; for (let i = 1; i < points.length; i++) feet += hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+  const foot = pts[2][0] - pts[1][0], tube = B.pick(SLOPE.tube), gates = farm ? [{ side: 1, at: foot / 2, width: tube }] : bent ? [{ ...P.gates[0], at: min(P.gates[0].at, foot - 9) }] : P.gates;
+  const spec = farm ? specFor({ kind: 'farm', hot: want.hot === '1' }) : wood ? specFor({ kind: 'wood', style: want.style || R.pick(['privacy', 'picket']), stain: want.stain || 'cedar', height: want.height }) : specFor({ height: want.height || h, colour: want.colour === 'galvanized' ? 'galv' : want.colour || (black ? 'black' : 'galv'), weight: want.weight || 'light' });
+  const corners = pts.length - 2, par = round((farm ? 1.9 : wood ? 3.1 : 2.35) * feet * 1.15 + 14 * corners + 22 + 25), gate = farm ? `${tube} ft tube gate at the foot` : wood ? P.gate.replace('walk gate', 'wood gate') : P.gate, where = bent ? 'down both sides of the sledding hill and round the foot of it, one corner in a curve' : P.where;
+  return { shape: 'hill', points, lot: pts, closed: false, pads: [], gates, gaps: [], spec, house: false, inside: at(P.inside), start: at(P.start), words: farm ? `${farmWords(feet, gate, spec.hot)}, ${where}` : `${round(feet)} ft of ${wood ? woodWords(spec) : `${spec.height} ft ${spec.colour === 'black' ? 'black ' : ''}chain link`}, ${where}, ${gate}`, feet, par, things: [], fences: [-1, 1].map((s) => { const [x, z] = pts.at(s < 0 ? 0 : -1); return { kind: 'rail', a: [x + s * 0.9, z], b: [x + s * 26, z], age: 0.6 }; }), colour: spec.colour, weight: spec.weight, key: { shape: 'hill', height: spec.height, colour: spec.colour, gate, bent } };
 }

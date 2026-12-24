@@ -44,7 +44,7 @@ export const pays = (J) => Math.round((J.feet * RATE[kindOf(J)] + over(J) + (J.o
 /** How much of the going price they pay a company with this much of a name, 0 to 100: nobody knows a new one yet. */
 export const fame = (name) => FAME.start + (1 - FAME.start) * Math.min(1, Math.max(0, name) / FAME.full);
 /** Which level a Project takes before they ring for it (play/prices.js RANKS). */
-export const needs = (J) => (J.big ? 4 : lvlOf(J.shape) || ({ chain: 0, wood: 1, temp: 1, panel: 2, farm: 2, barb: 3 })[kindOf(J)] || (J.old ? 1 : 0));
+export const needs = (J) => (J.big ? 4 : (J.shape === 'hill' && J.spec.farm ? 2 : lvlOf(J.shape)) || ({ chain: 0, wood: 1, temp: 1, panel: 2, farm: 2, barb: 3 })[kindOf(J)] || (J.old ? 1 : 0));
 /** Every kind: for a check, and for a day that was begun before there were levels. */
 export const ALL = 9;
 /** What the material for it costs him, to the nearest $10. Taking the old fence down takes none. */

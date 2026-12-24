@@ -29,13 +29,16 @@ const SHOT = {
   haul: { dist: 46, up: 12, side: 0, pitch: -0.2, fov: 60, lead: 0.13, follow: 3.1, wait: 1.1 },        // Career: the truck with a skid steer or a mini excavator on the trailer, seen from up high over it (HAUL_TILT)
 };
 
+/** An old fence this high or lower never pushes the camera up against him: it looks over it. The one he builds never did. */
+const SEE_OVER = 5, past = (own) => (s) => s === own || (s.tall <= SEE_OVER && min(s.hx, s.hz) <= 0.25);
+
 export function makeCamera(cam, { world = null, yaw = 0, crowns = [], poles = [], trees = [], see = null } = {}) {
   const mv = makeMachineView(), ms = { x: 0, y: 3, z: 0, dist: 14, pitch: -0.4, low: 0 }, focus = new THREE.Vector3(); let mOn = null, mW = 0, mSolid = null;      // the machine he drives, and how far the camera has gone over to its view
   let duck = 0, lift = 0;                                                                  // how far the camera drops to stay under the leaves
   const now = { ...SHOT.walk }, look = new THREE.Vector3(), eye = new THREE.Vector3(), lead = { x: 0, z: 0 }, at = { x: 0, y: 0, z: 0 }; let pitch = SHOT.walk.pitch, idle = 9, reach = 1, trauma = 0, t = 0, first = true, hintW = 0, haulW = 0, offYaw = 0, offPitch = 0, tall = cam.aspect < 1;
   const api = { yaw, hint: null, update, shake(k) { trauma = min(1, trauma + k); }, get pitch() { return pitch; }, get dist() { return reach; }, snap() { first = true; }, zoom: 1, /** Career: () => true while something tall rides the trailer. */ tall: null, /** Pointing (play/aim.js): () => [x, y, z] of the circle, or null. Squeezed up against a hedge the camera looks down enough to keep it in sight. */ tip: null, rig: null, task: null, get held() { return !!mOn && mv.held; } };
   let nod = 0; let lean = 1, leanT = 0, tight = 1;                                             // which side of the work line a framed shot looks from (the other one when a wall is in the way), and how squeezed it is
-  const room = (yaw, d, hgt, x, z, skip) => { if (!world) return 1; const pt = -Math.atan2(hgt - 3.2, d), c = cos(pt); const g = high(x, z); return world.ray(x, g + 3.4, z, x + sin(yaw) * c * d, g + 3.4 - sin(pt) * d, z + cos(yaw) * c * d, 0.55, skip); };
+  const room = (yaw, d, hgt, x, z, skip) => { if (!world) return 1; const pt = -Math.atan2(hgt - 3.2, d), c = cos(pt); const g = high(x, z); return world.ray(x, g + 3.4, z, x + sin(yaw) * c * d, g + 3.4 - sin(pt) * d, z + cos(yaw) * c * d, 0.55, past(skip)); };
   const last = {}, hs = { on: false, x: 0, y: 3.4, z: 0, d: 12, h: 7 };          // the shot a pass asks for, eased: one shot to the next is a glide too
   /** How far a point in the leaves has to drop to be under them. */
   if (hasRise()) crowns = crowns.map((c) => ({ ...c, y: c.y + riseAt(c.x, c.z), g: (c.g || 0) + riseAt(c.x, c.z) }));
@@ -63,7 +66,7 @@ export function makeCamera(cam, { world = null, yaw = 0, crowns = [], poles = []
     if (M) {                                                                   // on a machine: its working end in sight, or the way ahead (actors/machineview.js)
       const m = M.state, sx = O.x - (m.x ?? O.x), sz = O.z - (m.z ?? O.z), e = M.tip?.() || (M.forks ? M.forks.tip() : { x: M.bit.x, y: 1, z: M.bit.z }), J = api.task?.() || {}; if (mOn !== M) { mOn = M; mv.enter(); }
       const s = mv.update(dt, { kind: M.view || M.kind, x: O.x, z: O.z, face: head0 + (m.swing || 0), v, tip: { x: e.x + sx, y: e.y, z: e.z + sz }, work: J.work ?? null, busy: !!J.busy }, { x: turn.hand === false ? 0 : turn.x, y: turn.hand === false ? 0 : turn.y }, api.yaw,
-        world && ((a, b, d, x, y, z) => { const c = cos(b); y += riseAt(x, z); return world.ray(x, y, z, x + sin(a) * c * d, y - sin(b) * d, z + cos(a) * c * d, 0.55, M.solid); }));
+        world && ((a, b, d, x, y, z) => { const c = cos(b); y += riseAt(x, z); return world.ray(x, y, z, x + sin(a) * c * d, y - sin(b) * d, z + cos(a) * c * d, 0.55, past(M.solid)); }));
       api.yaw = wrap(api.yaw + wrap(s.yaw - api.yaw) * (first ? 1 : ease(dt, 5))); ms.x = s.x - O.x; ms.y = s.y; ms.z = s.z - O.z; ms.dist = s.dist; ms.pitch = s.pitch; ms.low = s.low;
     } else if (H) {                                                                   // a pass is framing it: the mouse leans the view and it springs back
       const p = st.path, line = H.line ?? (p ? Math.atan2(-(p.bx - p.ax), -(p.bz - p.az)) : head); offYaw = clamp(offYaw - turn.x, -2.6, 2.6); offPitch = clamp(offPitch + turn.y, -0.7, 0.5); if (idle > 3) { offYaw *= 1 - ease(dt, 1.1); offPitch *= 1 - ease(dt, 1.1); }      // where you turned it, it stays for a while
@@ -84,14 +87,14 @@ export function makeCamera(cam, { world = null, yaw = 0, crowns = [], poles = []
     { const up = on ? on.state.floor || 0 : st.fly || 0; lift = first ? up : lerp(lift, up, ease(dt, 9)); }      // up on something, or in the air: it goes up with him (actors/leap.js)
     const p = P2(O, seated, dt), sy = sin(api.yaw), cy = cos(api.yaw), narrow = tall ? 0.35 : 1, side = now.side * narrow * (1 - hintW);
     let px = p.x + lead.x + cy * side, py = now.up + p.y + lift, pz = p.z + lead.z - sy * side, dist = now.dist * api.zoom * (tall ? on ? 1.12 : 1.3 : 1) + (on ? min(5, abs(v) * 0.09) : 0), pit = pitch - HAUL_TILT * haulW;
-    if (last.H || H) { const h = H || last.H; if (H) last.H = { ...H }; const L = h.look, kh = hs.on && !first ? ease(dt, h.k || 2.4) : 1, T = { x: L ? (L.x - p.x) * 0.62 * tight : lead.x, y: L ? (L.y ?? 3 + (on ? lift : 0)) : 3.4 + p.y + (on ? lift : 0), z: L ? (L.z - p.z) * 0.62 * tight : lead.z, d: h.dist, h: h.height || 7 }; for (const k in T) hs[k] += (T[k] - hs[k]) * kh; hs.on = true;
+    if (last.H || H) { const h = H || last.H; if (H) last.H = { ...H }; const L = h.look, kh = hs.on && !first ? ease(dt, h.k || 2.4) : 1, T = { x: L ? (L.x - p.x) * 0.62 * tight : lead.x, y: L ? (L.y ?? 3 + (on ? lift : 0)) + high(L.x, L.z) : 3.4 + p.y + (on ? lift : 0), z: L ? (L.z - p.z) * 0.62 * tight : lead.z, d: h.dist, h: h.height || 7 }; for (const k in T) hs[k] += (T[k] - hs[k]) * kh; hs.on = true;
       const hd = hs.d, hp = -Math.atan2(hs.h - 3.2, hd) + offPitch; dist = lerp(dist, hd * (tall ? 1.15 : 1), hintW); pit = lerp(pit, hp, hintW); px = lerp(px, p.x + hs.x, hintW); pz = lerp(pz, p.z + hs.z, hintW); py = lerp(py, hs.y, hintW); if (!H && hintW < 0.01) { last.H = null; hs.on = false; } }
     if (!M) mOn = null; mW = first ? +!!M : mW + (+!!M - mW) * ease(dt, 2.8);
     if (mW > 0.002) { px = lerp(px, p.x + ms.x, mW); py = lerp(py, p.y + ms.y, mW); pz = lerp(pz, p.z + ms.z, mW); dist = lerp(dist, ms.dist * api.zoom * (tall ? 1.15 : 1), mW); pit = lerp(pit, ms.pitch, mW); }
     // ── Back off until something's in the way, but never the machine he is on or is just getting off ──
-    if (M) mSolid = M.solid; const mine = on?.solid || (mW > 0.02 && mSolid) || null;
-    if (world) { const a = world.ray(p.x, py, p.z, px, py, pz, 0.5, mine); if (a < 1) { px = lerp(p.x, px, a); pz = lerp(p.z, pz, a); } }
-    const cp = cos(pit), bx = sy * cp, by = -sin(pit), bz = cy * cp; let want = dist; if (by < 0) want = min(want, (py - p.y - 0.75) / -by); if (world) want = min(want, dist * world.ray(px, py, pz, px + bx * dist, py + by * dist, pz + bz * dist, 0.55 + 1.45 * haulW, mine));
+    if (M) mSolid = M.solid; const mine = on?.solid || (mW > 0.02 && mSolid) || null, skip = past(mine);
+    if (world) { const a = world.ray(p.x, py, p.z, px, py, pz, 0.5, skip); if (a < 1) { px = lerp(p.x, px, a); pz = lerp(p.z, pz, a); } }
+    const cp = cos(pit), bx = sy * cp, by = -sin(pit), bz = cy * cp; let want = dist; if (by < 0) want = min(want, (py - p.y - 0.75) / -by); if (world) want = min(want, dist * world.ray(px, py, pz, px + bx * dist, py + by * dist, pz + bz * dist, 0.55 + 1.45 * haulW, skip));
     want = max(want, 1.2); reach = first ? want : want < reach ? lerp(reach, want, ease(dt, 26)) : lerp(reach, want, ease(dt, 4.2)); if (reach > want * 1.02 && want < dist * 0.98) reach = min(reach, want * 1.02 + 0.2);
     tight = first ? 1 : lerp(tight, clamp((reach - 2) / max(1, dist * 0.6 - 2), 0.15, 1), ease(dt, 2.5));      // squeezed against a wall it stays behind him, not past him
     eye.set(px + bx * reach, max(0.7 + high(px + bx * reach, pz + bz * reach), py + by * reach), pz + bz * reach); look.set(px - bx * 10, py - by * 10, pz - bz * 10);

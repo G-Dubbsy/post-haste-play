@@ -296,7 +296,7 @@ hud.another = () => (nextKey ? toYard(nextKey) : hud.newTown()); hud.nextYard = 
 hud.standing = Object.keys(book.done).length;
 /** The fence is finished: it goes in the town's book, and here is who is left on the street. */
 hud.street = () => { book.save(S.at, fence, build.money, project); const done = Object.keys(book.done); return { done: done.length, money: book.money, left: offers(S, seed, done, lastThree()) }; };
-hud.pick = (at) => { if (!duo) for (const k of ['shape', 'height', 'colour', 'weight', 'kind', 'style', 'stain', 'old', 'posts', 'gate', 'hot']) Q.delete(k); toYard(at); };
+hud.pick = (at) => { if (!duo) for (const k of ['shape', 'height', 'colour', 'weight', 'kind', 'style', 'stain', 'old', 'posts', 'gate', 'hot', 'bend']) Q.delete(k); toYard(at); };
 addEventListener('keydown', (e) => { if (e.repeat || e.ctrlKey) return; if (e.code === 'KeyG') graphics(); else if (e.code === 'KeyF') $('stats').hidden = !$('stats').hidden; else if (e.code === 'KeyN' || (CR && e.code === 'KeyB')) bKey(); });
 /** B in Career: the board, the shop, the yard crew. N in Quick Build: the finished card again, or a new neighbourhood. On a controller both are Share. */
 function bKey() { if (CR) CR.key(); else if (!hud.again()) hud.askNew(hud.newTown); }
