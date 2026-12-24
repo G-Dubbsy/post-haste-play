@@ -67,7 +67,7 @@ export function makeMarks({ scene, S, place, surface, yard = null, fence = null,
       const x = s.x + w.x * c + w.z * n, z = s.z - w.x * n + w.z * c, on = surface(x, z), soft = SOFT.has(on), loose = soft || on === 'gravel';
       if (!soft) { const k = on !== 'gravel' && r.truck && w.rear && r.spin > 0.25 ? r.spin * 0.75 : 0; lay(w.pen, x, z, 0.8, k, SKID, EARTH, high(on, x, z), 90); }
       else if (r.truck && !w.rear && lean < 0.06) w.pen.on = false;                       // running straight, the back wheels go over the front ones' marks
-      else { const so = soilAt(x, z), deep = clamp(base + lean * 0.42 + r.spin * 0.55 + (so === SOILS.wet ? 0.22 : 0)); lay(w.pen, x, z, r.wide * (1 + 0.25 * r.spin), deep, r.truck || r.tow ? RUT : CLEAT, so.dirt, high(on, x, z)); }
+      else { const so = soilAt(x, z), deep = clamp(base + lean * 0.42 + r.spin * 0.55 + (so === SOILS.wet ? 0.22 : 0)) * (R.soft ?? 1); lay(w.pen, x, z, r.wide * (1 + 0.25 * r.spin), deep, r.truck || r.tow ? RUT : CLEAT, so.dirt, high(on, x, z)); }
       if (!air || !w.rear) continue; const vv = r.truck || r.tow ? sp : (sp + tw * 1.6) * 0.9, fx = -n * v, fz = -c * v;
       w.dust += dt * (loose ? (on === 'grass' ? 0.55 : 1) * max(0, vv - 4) * (r.tow ? 0.25 : 0.55) + r.spin * 20 : r.spin > 0.3 ? r.spin * 22 : 0);
       if (w.dust >= 1) { w.dust = min(w.dust, 4); for (; w.dust >= 1; w.dust--) { PUFF.x = x; PUFF.y = place.y(x, z) + 0.2; PUFF.z = z; PUFF.color = loose ? DUST[on] : DUST.road; PUFF.size = 1.5 + vv * 0.035; PUFF.up = 1.2 + vv * 0.03; PUFF.vx = fx * 0.18; PUFF.vz = fz * 0.18; PUFF.alpha = loose ? 0.32 : 0.26; air.puff(PUFF); } }
@@ -111,5 +111,5 @@ export function makeMarks({ scene, S, place, surface, yard = null, fence = null,
   }
   /** Career: the next Project in the same page. What is on the ground stays there; the feet of lawn start again. */
   function retarget(q) { yard = q.yard; fence = q.fence; C = S.customer; ringed.clear(); rolls.clear(); for (const p of hauled) p.on = false; for (const k in R.feet) R.feet[k] = 0; }
-  return { update, crew, retarget, feet: R.feet, ring, mesh, dispose() { off.forEach((f) => f()); scene.remove(mesh); g.dispose(); mat.dispose(); } };
+  return { update, crew, retarget, ruts: R, feet: R.feet, ring, mesh, dispose() { off.forEach((f) => f()); scene.remove(mesh); g.dispose(); mat.dispose(); } };
 }

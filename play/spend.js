@@ -1,0 +1,76 @@
+// play/spend.js: Career K2, "spend it": what the company owns, buying and renting, and where the money went today. No three.js, no page.
+// Every number is in play/prices.js. The page's side is play/shopcard.js and play/careerplay.js.
+//
+//   tidyOwn(c)              what a save says about it, put right: { own, use, spent } and today's { rented, crew, driven, lines }
+//   buy(co, id)             true when there was the money for it and it wasn't his yet. A truck or trailer he buys is the one he takes
+//   rent(co, id)            true when there was the money for today. short(co, price): what is missing, 0 when there is enough
+//   loadOf(co, machine)     feet of fence the crew gets on for one trip      fill(total, feet, room, bulk)   which pieces that is
+//   lines: every dollar in and out today, { k, t, m }: k is one of KINDS, t the words, m dollars (in +, out -). The day sheet adds them up
+// The company never goes broke. Buying and renting stop at what is there; wages, the shop and a fine can put it under $0, and then he earns it back.
+import { TRUCKS, TRAILERS, RIGS, EXTRAS, COST, PERK, BULK } from './prices.js';
+
+export const GOODS = [...TRUCKS, ...TRAILERS, ...RIGS, ...EXTRAS], START = ['old', 'small', 'auger'];
+const BY = new Map(GOODS.map((g) => [g.id, g])), { max, min, round, floor } = Math, num = (v, d = 0) => (Number.isFinite(v) ? v : d);
+export const goodOf = (id) => BY.get(id) || null;
+const isTruck = (id) => TRUCKS.some((t) => t.id === id), isTrailer = (id) => TRAILERS.some((t) => t.id === id);
+
+/** What a line can be: money in by Project, then money out. bought: what he chose to buy, apart from the day's costs. */
+export const KINDS = { in: 'Projects', rent: 'Rent', wages: 'Wages', shop: 'The shop', lawn: 'Lawn repair', fines: 'Fines and mishaps', buy: 'Bought' };
+
+/** The new parts of a company, and whatever a save has in them put right. A save from before there was anything to buy: the truck, the trailer and the auger he had. */
+export function tidyOwn(c = {}) {
+  const own = [...new Set([...START, ...(Array.isArray(c.own) ? c.own : [])])].filter((id) => BY.has(id)), pick = (id, list, d) => (own.includes(id) && list(id) ? id : d), u = c.use && typeof c.use === 'object' ? c.use : {}, s = c.spent && typeof c.spent === 'object' ? c.spent : {};
+  return { own, use: { truck: pick(u.truck, isTruck, 'old'), trailer: pick(u.trailer, isTrailer, 'small') }, spent: Object.fromEntries(Object.keys(KINDS).filter((k) => k !== 'in').map((k) => [k, max(0, round(num(s[k])))])) };
+}
+export const newDay = () => ({ rented: [], crew: 0, driven: false, lines: [] });
+export function tidyDay(t = {}) { const D = newDay(); return { rented: Array.isArray(t.rented) ? [...new Set(t.rented)].filter((id) => BY.get(id)?.rent > 0) : D.rented, crew: min(9, max(0, num(t.crew) | 0)), driven: t.driven === true, lines: Array.isArray(t.lines) ? t.lines.filter((l) => l && KINDS[l.k] && Number.isFinite(l.m)).map((l) => ({ k: l.k, t: String(l.t || ''), m: round(l.m) })) : D.lines }; }
+
+export const owns = (co, id) => co.own.includes(id);
+/** His for today: his own, or rented this morning. */
+export const has = (co, id) => owns(co, id) || co.today.rented.includes(id);
+export const short = (co, price) => max(0, price - co.money);
+/** Money in or out, in the book. Fines count against a Project's pay, so its line is what the work earned and the fines have their own. */
+export function book(co, k, t, m) { m = round(m); if (!m) return; const L = co.today.lines, was = k !== 'in' && k !== 'buy' && L.find((l) => l.k === k && l.t === t); if (was) was.m += m; else L.push({ k, t, m }); if (k !== 'in') co.spent[k] = max(0, (co.spent[k] || 0) - m); }
+const pay = (co, k, t, m) => { co.money -= m; book(co, k, t, -m); };
+
+export function buy(co, id) { const g = BY.get(id); if (!g || !(g.price > 0) || owns(co, id) || short(co, g.price)) return false; pay(co, 'buy', g.name, g.price); co.own.push(id); if (isTruck(id)) co.use.truck = id; if (isTrailer(id)) co.use.trailer = id; return true; }
+export function rent(co, id) { const g = BY.get(id); if (!g || !(g.rent > 0) || has(co, id) || short(co, g.rent)) return false; pay(co, 'rent', g.name, g.rent); co.today.rented.push(id); return true; }
+/** A machine that comes with the Project and has to be there (the post pounder machine): a day's rent, whether or not there is money for it now. */
+export function dropOff(co, id) { const g = BY.get(id); if (!g || has(co, id)) return false; pay(co, 'rent', g.name, g.rent); co.today.rented.push(id); return true; }
+/** Which of his trucks or trailers he takes. */
+export function useIt(co, id) { if (!owns(co, id)) return false; if (isTruck(id)) co.use.truck = id; else if (isTrailer(id)) co.use.trailer = id; else return false; return true; }
+export const inUse = (co, id) => co.use.truck === id || co.use.trailer === id;
+
+// ── The load ──
+/** Feet of fence for one trip: the truck, and the trailer with or without a machine on it. */
+export const loadOf = (co, machine = false, use = co.use) => BY.get(use.truck).load + BY.get(use.trailer)[machine ? 'both' : 'load'];
+/** How many trips this many feet of fence take. */
+export const tripsOf = (feet, load) => max(1, Math.ceil(feet / load - BULK.over));
+/** How many loads a call takes: the first with a machine on the trailer or not, the rest without one. */
+export const loadsFor = (co, J, digs) => { const b = bulkOf(J), one = loadOf(co, digs); return b <= one * (1 + BULK.over) ? 1 : 1 + tripsOf(b - one, loadOf(co, false)); };
+export const bulkOf = (J) => (J.spec?.temp ? 0 : J.feet * (J.spec?.farm ? BULK.farm : 1));
+const SHARE = { posts: 0.25, concrete: 0.3, gate: 0.03, pipe: 0.21, panel: 0.42, mesh: 0.21 }, ORDER = ['posts', 'concrete', 'gate', 'pipe', 'panel', 'mesh'];
+/** What one piece of each kind takes, in feet of fence: together the whole Project's pieces take exactly its feet. */
+export function weights(total, feet) { const k = ORDER.filter((q) => total[q] > 0), sum = k.reduce((a, q) => a + SHARE[q], 0); return Object.fromEntries(ORDER.map((q) => [q, k.includes(q) ? feet * SHARE[q] / sum / total[q] : 0])); }
+/** What of these pieces goes on in the room there is, in the order the work wants them: posts first, mesh last. Always at least one piece. */
+export function fill(want, room, w) { const out = {}; let left = room * (1 + BULK.over), any = false; for (const k of ORDER) { const n = want[k] || 0, fit = w[k] > 0 ? min(n, floor(left / w[k] + 1e-6)) : n; out[k] = fit; left -= fit * w[k]; any ||= fit > 0; } if (!any) { const k = ORDER.find((q) => want[q] > 0); if (k) out[k] = 1; } return out; }
+/** What it all takes, in feet of fence. */
+export const bulk = (n, w) => ORDER.reduce((a, k) => a + (n[k] || 0) * w[k], 0);
+
+// ── The day's costs ──
+/** What today will still cost at the end of it: wages for whoever worked beside him, and the shop. */
+export const due = (co) => ({ wages: co.today.crew * COST.wage, shop: COST.shop });
+/** The end of the day: wages and the shop are paid. */
+export function closeDay(co) { const d = due(co), n = co.today.crew; if (d.wages) pay(co, 'wages', `${n} ${n === 1 ? 'helper' : 'helpers'}, $${COST.wage} each`, d.wages); pay(co, 'shop', 'The shop, a day', d.shop); }
+/** What fixing the lawn costs for this many feet of ruts. */
+export const lawnBill = (feet) => min(COST.rutMost, round(max(0, feet) * COST.rut));
+/** The lawn is put right after a Project. Gives back what it cost. */
+export function payLawn(co, feet) { const m = lawnBill(feet); if (m) pay(co, 'lawn', 'Lawn repair', m); return m; }
+/** How deep the wheels go, 1 = bare lawn (view/marks.js). */
+export const rutsLeft = (co) => (owns(co, 'mats') ? PERK.ruts : 1);
+/** What the fence work gets from the extras (fence/passes/ties.js, set.js). null: nothing. */
+export const perkOf = (co) => ({ ties: owns(co, 'twister') ? PERK.ties : 1, pull: owns(co, 'laser') ? PERK.pull : 1 });
+/** What today comes to, for the day sheet. lines by kind; left: what the day made, before anything he bought. */
+export function sums(today) { const by = Object.fromEntries(Object.keys(KINDS).map((k) => [k, today.lines.filter((l) => l.k === k)])), t = (L) => L.reduce((a, l) => a + l.m, 0), out = Object.keys(KINDS).filter((k) => k !== 'in' && k !== 'buy').reduce((a, k) => a + t(by[k]), 0); return { by, came: t(by.in), out, bought: t(by.buy), left: t(by.in) + out }; }
+/** What he could buy tomorrow with this much, dearest first (no truck or trailer that carries less than one he has), and the next thing up that he can't yet. */
+export function canAfford(co, tools = []) { const best = (L) => max(...L.filter((g) => owns(co, g.id)).map((g) => g.load)), worse = (g) => [TRUCKS, TRAILERS].some((L) => L.includes(g) && g.load < best(L)), all = [...GOODS.filter((g) => g.price > 0 && !owns(co, g.id) && !worse(g)), ...tools].sort((a, b) => b.price - a.price); return { yes: all.filter((g) => g.price <= co.money), next: all.filter((g) => g.price > co.money).at(-1) || null }; }

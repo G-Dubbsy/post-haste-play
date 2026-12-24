@@ -2,6 +2,7 @@
 //
 // The wheel only ever rolls the way it points. It never goes sideways. What he does with his feet does two things:
 //   pushing the way it points      gets it rolling. It is heavy: it takes a moment to get going, and it takes him along when he lets go
+//   (which way that is comes from actors/player.js: by the wheelbarrow, not by the camera)
 //   pushing to the side            walks the handles round the wheel, so the nose comes round to where he pushes. Standing still that is a circle with
 //                                  the wheel in the middle
 //   pushing mostly backward        pulls it back, slowly, and it does not turn round

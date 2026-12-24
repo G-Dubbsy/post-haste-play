@@ -27,18 +27,20 @@ import { BARROW } from '../fence/passes/set.js';
 import { makeGlint } from './glint.js';
 import { barOf, wheelOf, GRIP } from '../actors/handles.js';
 import { layRow } from './grabs.js';
+import { KEEP } from './mix.js';
+import { PILE } from './onhand.js';
 
 const { sin, cos, hypot, round, abs, max, PI } = Math, clamp = (v, a, b) => (v < a ? a : v > b ? b : v), AHEAD = 5, FLAT = new Set(['winch', 'clamshell']), WIDE = { mixbarrow: 3.6, winch: 3.4, clamshell: 2.6, pounder: 2.4 };
 /** Where each one rides on the truck, in the truck's own feet: x, y, z, then how it is turned (x, y, z). Only a company's own are shown there. The wheelbarrow lies upside down on the pallet of concrete, or in the empty box (low). */
 const RIDE = { mixbarrow: [0, 5.4, 7.3, 0, 0, PI], bandsaw: [-1.3, 5.42, 4.05], nailer: [-0.6, 5.42, 4.05], saw: [0.15, 5.42, 4.05], pounder: [0.85, 5.42, 4.05, 0, PI / 2], winch: [-3.12, 5.02, 7.4, PI / 2] }, LOW = 3.05;
 
-export function makeTools({ scene, me, yard, haul, truck, place, duo = null, loaded = null, levels = null, byHand = () => false, say = () => {}, down: felled = () => null }) {
+export function makeTools({ scene, me, yard, haul, truck, place, duo = null, mix = null, loaded = null, levels = null, byHand = () => false, say = () => {}, down: felled = () => null }) {
   const st = me.state, { fence, build } = yard, kinds = kindsOf(fence), T = new Map(), root = new THREE.Group(), host = !duo?.guest, mine = host ? 'h' : 'g', told = new Set(), foot = { x: st.x, z: st.z, h: st.heading }; root.name = 'big tools'; scene.add(root);
-  st.tool = null; st.prop = null; let LV = null, wanted = null, asked = null, mixed = false, clock = 0, lateAt = -1, push = { id: null, n: 0, t: 0 }, home = null, out = false, dirty = true;
+  st.tool = null; st.prop = null; let LV = null, wanted = null, asked = null, mixed = false, clock = 0, lateAt = -1, push = { id: null, n: 0, t: 0 }, home = null, out = false, dirty = true, bagT = 0, bagN = 1;
   const lay = yard.lay, gy = (x, z) => place?.y?.(x, z) ?? 0, r1 = (v) => round(v * 10) / 10;
   /** What is on the truck changes at the shop: new ones wait aboard, ones taken off it are gone. */
   const setLevels = (by) => { LV = by || null; setLooks(LV); }, lvOf = (id) => LV?.[id] ?? null;
-  const bare = (t) => { t.o?.removeFromParent(); t.o = null; };
+  const bare = (t) => { t.o?.removeFromParent(); t.o = t.mix = null; };
   function refresh() { if (!host) return; setLevels(levels?.()); const L = aboard(kinds, loaded?.() || null, byHand()); for (const id of L) if (!T.has(id)) T.set(id, { id, s: 'a', x: 0, z: 0, h: 0, o: null }); for (const [id, t] of T) if (t.s === 'a' && !L.includes(id)) { bare(t); T.delete(id); } dirty = true; }
   /** A row along the long side of the orange box, on whichever side has the open ground. */
   function row() {
@@ -66,6 +68,19 @@ export function makeTools({ scene, me, yard, haul, truck, place, duo = null, loa
   /** How far his hands are from it. The wheelbarrow is long: anywhere along it, from the wheel back to the grips. */
   const midOf = (t, k = 0.5) => (t.id === 'mixbarrow' ? [t.x + sin(t.h) * AHEAD * k, t.z + cos(t.h) * AHEAD * k] : [t.x, t.z]), away = (t) => { const k = t.id === 'mixbarrow' ? clamp(((st.x - t.x) * sin(t.h) + (st.z - t.z) * cos(t.h)) / AHEAD, 0, 1) : 0, [x, z] = midOf(t, k); return hypot(x - st.x, z - st.z); };
   function near() { if (!free() || st.near || EP.point) return null; let b = null, bd = NEAR; for (const t of T.values()) if (t.s === 'd') { const d = away(t); if (d < bd) { bd = d; b = t; } } return b; }
+  // ── The wheelbarrow has concrete in it whenever there are bags near it (play/mix.js): nothing to fill ──
+  /** Where it is: where it stands, or in front of whoever has it. null: on the truck. */
+  const cartAt = () => { const t = T.get('mixbarrow'); if (!t || t.s === 'a') return null; if (t.s === 'd') return [t.x, t.z]; const s = t.s === mine ? st : duo?.body?.state; if (!s) return null; const w = wheelOf(s, 'mixbarrow'); return [w.x, w.z]; };
+  const bags = (c = cartAt()) => (!mix || !c ? 99 : mix.at(c[0], c[1], BARROW.fill > 0.5 ? KEEP : 0));
+  /** For play/load.js, the same as the yard's own ones (mayhem/index.js carts). whose: in the other one's hands, so it is not there for him. */
+  const carts = () => { const c = cartAt(), t = T.get('mixbarrow'); return c && mix ? [{ x: c[0], z: c[1], n: bags(c), use: (k) => mix.use(c[0], c[1], k), whose: t.s === 'd' || t.s === mine ? null : t.s }] : []; };
+  /** The wheelbarrows near enough to him to set a post from. */
+  const beside = () => (build.foot ? (haul.carts?.() || []).filter((q) => !q.whose && hypot(q.x - st.x, q.z - st.z) < PILE) : []);
+  /** One of them has concrete near it. arms: or he brings it himself. */
+  const mixBy = () => beside().some((q) => q.n > 0 || mix?.arms(q.x, q.z) > 0);
+  /** One stands here, and it is empty: it is the bags that are missing. */
+  const dry = () => !!mix && mix.due() && mix.any() && beside().length > 0 && !mixBy();
+  const DRY = 'No concrete near the wheelbarrow. Bring bags, or push it to them';
   const theirs = (id) => { const s = T.get(id)?.s; return !!duo && (s === 'h' || s === 'g') && s !== mine; };
 
   // ── Pictures of the ones lying there ──
@@ -74,7 +89,7 @@ export function makeTools({ scene, me, yard, haul, truck, place, duo = null, loa
     for (const t of T.values()) {
       const up = t.s === 'a' && !!LV && !!RIDE[t.id] && !!truck?.body, v = t.s === 'd' || up; if (t.o && t.up !== up) bare(t); if (!v) { if (t.o) t.o.visible = false; continue; }
       if (!t.o) {
-        const g = t.o = new THREE.Group(), i = new THREE.Group(), R = up && RIDE[t.id]; t.up = up; g.add(i); if (t.id === 'mixbarrow') { const c = makeCart(i); if (c) { c.g.visible = true; if (up) { c.mix.removeFromParent(); c.shovel.removeFromParent(); } } else i.add(makeProp('bucket')); } else { i.add(makeProp(t.id)); if (!up && FLAT.has(t.id)) i.rotation.x = PI / 2; }
+        const g = t.o = new THREE.Group(), i = new THREE.Group(), R = up && RIDE[t.id]; t.up = up; g.add(i); if (t.id === 'mixbarrow') { const c = makeCart(i); if (c) { c.g.visible = true; t.mix = c.mix; t.mixY = c.mix.scale.y; if (up) { c.mix.removeFromParent(); c.shovel.removeFromParent(); } } else i.add(makeProp('bucket')); } else { i.add(makeProp(t.id)); if (!up && FLAT.has(t.id)) i.rotation.x = PI / 2; }
         if (up) i.rotation.set(R[3] || 0, R[4] || 0, R[5] || 0); g.updateMatrixWorld(true); box.setFromObject(i); if ((up || t.id !== 'mixbarrow') && Number.isFinite(box.min.y)) { i.position.y = -box.min.y; if (up) { i.position.x = -(box.min.x + box.max.x) / 2; i.position.z = -(box.min.z + box.max.z) / 2; } } (up ? truck.body : root).add(g);
         if (up) g.position.set(R[0], R[1], R[2]);
       }
@@ -83,28 +98,29 @@ export function makeTools({ scene, me, yard, haul, truck, place, duo = null, loa
     for (const c of [...root.children]) if (![...T.values()].some((t) => t.o === c)) c.removeFromParent();
   }
 
+  const pick = (id) => (id === 'mixbarrow' ? `Take the wheelbarrow${mix && !bags() && mix.due() && mix.any() ? '. No concrete near it' : ''}` : `Pick up ${BIG[id].the}`);
   const kit = {
-    list: T, root, kinds, refresh, take, drop, near, midOf, /** Pointing: where it is taken hold of, { x, z }, and where he stands with it (the wheelbarrow only) and the middle of it. */
+    list: T, root, kinds, refresh, take, drop, near, midOf, carts, /** Pointing: where it is taken hold of, { x, z }, and where he stands with it (the wheelbarrow only) and the middle of it. */
     gripOf(t) { if (t.id !== 'mixbarrow') return { x: t.x, z: t.z }; const s = sin(t.h), c = cos(t.h), at = (k) => [t.x + s * k, t.z + c * k], [x, z] = at(GRIP.mixbarrow); return { x, z, stand: at(AHEAD), body: at(1) }; }, nameOf: (id) => BIG[id]?.the || '', /** Where the row is, once it is out: the crew fetch theirs there too. */ get at() { return out && home ? [home.saw.x, home.saw.z] : null; }, get out() { return out; }, get wanted() { return wanted; }, byHand,
-    byName: (id) => BIG[id]?.the || '', has: (id) => !!build.auto || st.tool === id || (id === 'mixbarrow' && mixed), /** Setting posts out of the yard's own wheelbarrow, standing near him (mayhem/barrow.js). */ get mixed() { return mixed; }, /** Asked every step the work is going, so what a bad tool costs is counted here: seconds, by piece of work. */ late: {},
+    byName: (id) => BIG[id]?.the || '', has: (id) => !!build.auto || st.tool === id || (id === 'mixbarrow' && mixed), /** Setting posts out of a wheelbarrow that stands near him. */ get mixed() { return mixed; }, /** Asked every step the work is going, so what a bad tool costs is counted here: seconds, by piece of work. */ late: {},
     pace: (kind) => { const id = bigFor(kind), p = paceOf(kind, kit.has(id), lvOf(id), theirs(id)); if (p < 1 && lateAt !== clock) { lateAt = clock; kit.late[id] = (kit.late[id] || 0) + (1 - p) / 60; } return p; },
     /** How much the tool in his hands squeals and drags: 1 a rusty one, 0 a good one. */
     rough: (kind) => { const id = bigFor(kind), lv = lvOf(id); return lv === null || lv < 0 || !(kit.has(id) || !BIG[id].slow) ? 0 : SKINS[lv].rough; }, lvOf,
     wants(kind) {
-      const id = bigFor(kind); if (!id || build.auto || st.tool === id || (id === 'mixbarrow' && haul.load?.mixNear) || (kind === 'drive' && handFirst(fence))) return null; if (!T.has(id)) refresh(); const t = T.get(id); if (!t || theirs(id)) return null;
+      const id = bigFor(kind); if (!id || build.auto || st.tool === id || (id === 'mixbarrow' && (mixBy() || (beside().length > 0 && mix && !mix.any()))) || (kind === 'drive' && handFirst(fence))) return null; if (!T.has(id)) refresh(); const t = T.get(id); if (!t || theirs(id)) return null;
       if (t.s === 'a') { if (!here()) return null; if (host) unload(); else if (!t.lag || t.lag < clock) { t.lag = clock + 1.5; ask('out'); } }
       if (t.s === 'd') { if (t.gx !== t.x || t.gz !== t.z || clock > (t.gt || 0)) Object.assign(t, { gx: t.x, gz: t.z, gt: clock + 1, got: canGet(t) }); if (!t.got) return null; }      // nobody can get to it: the slow way
       asked = id; return id;
     },
     /** The big tool it takes and he hasn't got in his hands: only to say so. */
-    lacks(kind) { const id = bigFor(kind); return id && !build.auto && st.tool !== id && !(id === 'mixbarrow' && haul.load?.mixNear) && !(kind === 'drive' && handFirst(fence)) && T.get(id)?.s === 'd' ? BIG[id].the : ''; },
+    lacks(kind) { const id = bigFor(kind); return id && !build.auto && st.tool !== id && !(id === 'mixbarrow' && beside().length) && !(kind === 'drive' && handFirst(fence)) && T.get(id)?.s === 'd' ? BIG[id].the : ''; },
     /** E at the start spot without it. The third time you mean it: true, and the work goes the slow way. So nothing can ever hold a Project up. */
     insist(id) {
       push = push.id === id && clock < push.t ? { id, n: push.n + 1, t: clock + 8 } : { id, n: 1, t: clock + 8 }; if (push.n > 2) { push.n = 0; return true; }
       if (push.n === 2) emit('digNote', { text: !BIG[id].slow ? `Once more and ${BIG[id].the} is brought over` : `Once more starts it without ${BIG[id].the}, the slow way`, who: 'you' }); return false;
     },
     begin(kind) {
-      const id = bigFor(kind); if (st.tool && st.tool !== id) drop({ x: st.x, z: st.z, h: st.heading }); mixed = !build.auto && id === 'mixbarrow' && st.tool !== id && !!haul.load?.mixNear; if (mixed) return; if (id && kit.has(id) && lvOf(id) === 0 && !told.has(id)) { told.add(id); emit('digNote', { text: `The ${titleOf(id, 0).toLowerCase()} ${id === 'winch' ? 'grinds and slips' : 'wobbles and drags'}. The next one up is ${timesOf(LEVELS[0].speed, LEVELS[1].speed)}`, who: 'you' }); } if (!id || kit.has(id) || (BIG[id].slow && told.has(id))) return;
+      const id = bigFor(kind); if (st.tool && st.tool !== id) drop({ x: st.x, z: st.z, h: st.heading }); mixed = !build.auto && id === 'mixbarrow' && st.tool !== id && (mixBy() || (beside().length > 0 && !!mix && !mix.any())); if (mixed) return; if (id && kit.has(id) && lvOf(id) === 0 && !told.has(id)) { told.add(id); emit('digNote', { text: `The ${titleOf(id, 0).toLowerCase()} ${id === 'winch' ? 'grinds and slips' : 'wobbles and drags'}. The next one up is ${timesOf(LEVELS[0].speed, LEVELS[1].speed)}`, who: 'you' }); } if (!id || kit.has(id) || (BIG[id].slow && told.has(id))) return;
       if (!BIG[id].slow) {                                       // there is no doing it without: one that nobody can get to is handed over, and there is a spare for the second pair of hands
         const t = T.get(id); if (t && !theirs(id)) { if (t.s === 'a' && host) unload(); if (take(id)) return; } if (!told.has(id) && theirs(id)) emit('digNote', { text: `${duo.pal.name} has ${BIG[id].the}. You use the spare`, who: 'you' }); told.add(id); return;
       }
@@ -129,12 +145,13 @@ export function makeTools({ scene, me, yard, haul, truck, place, duo = null, loa
     last(input, taken) { if (input.use.pressed && (EP.on ? myE('toolDown') : !taken && !st.near && !yard.atStart) && st.tool && free()) { input.use.pressed = false; drop(); } },
     /** For play/pick.js: every one at your feet, and the one in your hands when there is nothing else. */
     choices() {
-      if (!free()) return []; const L = []; for (const t of T.values()) if (t.s === 'd' && away(t) < NEAR + 1) L.push({ key: `tool:${t.id}`, x: midOf(t)[0], z: midOf(t)[1], y: 2.6, r: 0.6, w: t.id === wanted ? -4 : 0, say: `Pick up ${BIG[t.id].the}${st.tool ? `, leave ${BIG[st.tool].the} here` : ''}`, obj: t.o });
+      if (!free()) return []; const L = []; for (const t of T.values()) if (t.s === 'd' && away(t) < NEAR + 1) L.push({ key: `tool:${t.id}`, x: midOf(t)[0], z: midOf(t)[1], y: 2.6, r: 0.6, w: t.id === wanted ? -4 : 0, say: `${pick(t.id)}${st.tool ? `, leave ${BIG[st.tool].the} here` : ''}`, obj: t.o });
       if (st.tool) L.push({ key: 'toolDown', idle: true, x: st.x, z: st.z, say: `Put down ${BIG[st.tool].the}` }); return L;
     },
     hint(K) {
       if (me.on || yard.working || build.done) return null; const n = near(), w = wanted && T.get(wanted), swap = n && st.tool ? `. ${BIG[st.tool].the[0].toUpperCase() + BIG[st.tool].the.slice(1)} stays here` : '';
-      if (n && (!w || n === w || hypot(w.x - st.x, w.z - st.z) > 12)) return { h: K('E', `Pick up ${BIG[n.id].the}${swap}`), loud: n === w, want: n === w, near: true, mark: n === w ? null : w ? [w.x, 3, w.z, BIG[w.id].the.replace(/^the ./, (s) => s[4].toUpperCase())] : undefined };
+      if (n && (!w || n === w || hypot(w.x - st.x, w.z - st.z) > 12)) return { h: K('E', `${pick(n.id)}${swap}`), loud: n === w, want: n === w, near: true, mark: n === w ? null : w ? [w.x, 3, w.z, BIG[w.id].the.replace(/^the ./, (s) => s[4].toUpperCase())] : undefined };
+      if ((w?.id === 'mixbarrow' && !st.carry && dry()) || (st.tool === 'mixbarrow' && dry())) return { h: `${DRY}${st.tool ? ` &nbsp; ${K('E', `Put down ${BIG[st.tool].the}`)}` : ''}`, want: true, loud: !st.tool };
       if (w && w.s === 'd') return { h: st.carry ? 'Put that down first' : `You need ${BIG[w.id].the}. ${EP.point ? 'The arrow shows where' : 'Follow the light to it'}`, want: true, loud: true, mark: [w.x, 3, w.z, BIG[w.id].the.replace(/^the ./, (s) => s[4].toUpperCase())] };
       return st.tool && free() ? { h: K('E', `Put down ${BIG[st.tool].the}`), idle: true } : null;
     },
@@ -148,7 +165,7 @@ export function makeTools({ scene, me, yard, haul, truck, place, duo = null, loa
       if (host) return; setLevels(readLevels(tv)); if (!Array.isArray(tl)) return; const got = new Set(); for (const [i, s, x, z, h] of tl) { const id = IDS[i]; if (!id) continue; got.add(id); let t = T.get(id); if (!t) T.set(id, t = { id, s: 'a', x: 0, z: 0, h: 0, o: null }); if (t.lag > clock) { if (t.s === s) t.lag = 0; continue; } if (t.s !== s || t.x !== x || t.z !== z) { Object.assign(t, { s, x, z, h }); dirty = true; } if (s === 'd' && !out) { out = true; home = Object.fromEntries(IDS.map((k) => [k, { x, z, h }])); } }
       for (const [id, t] of T) if (!got.has(id)) { bare(t); T.delete(id); } const t = T.get(st.tool); if (st.tool && !(t?.lag > clock) && t?.s !== 'g') st.tool = st.prop = null; if (!st.tool) for (const q of T.values()) if (q.s === 'g' && !(q.lag > clock) && free()) st.tool = q.id;      // the host says so: it is his list
     },
-    draw(dt = 0) { for (const t of T.values()) if (t.from) { t.from.k += dt / 0.4; if (t.from.k >= 1 || t.s !== 'd') t.from = null; dirty = true; } if (dirty) { dirty = false; draw(); } const b = T.get('mixbarrow'); if (b?.up && b.o) b.o.position.y = haul.pallet ? RIDE.mixbarrow[1] : LOW; glint.step(dt, !!LV && STEPPED.some((id) => LV[id] === TOP)); },
+    draw(dt = 0) { for (const t of T.values()) if (t.from) { t.from.k += dt / 0.4; if (t.from.k >= 1 || t.s !== 'd') t.from = null; dirty = true; } if (dirty) { dirty = false; draw(); } const b = T.get('mixbarrow'); if ((bagT -= dt) <= 0) { bagT = 0.2; bagN = bags(); } BARROW.fill = clamp(BARROW.fill + (bagN > 0 ? 1 : -1) * dt / 0.6, 0, 1); if (b?.mix && b.s === 'd') { b.mix.visible = BARROW.fill > 0.05; b.mix.scale.y = b.mixY * max(0.05, BARROW.fill); } if (b?.up && b.o) b.o.position.y = haul.pallet ? RIDE.mixbarrow[1] : LOW; glint.step(dt, !!LV && STEPPED.some((id) => LV[id] === TOP)); },
     dispose() { off?.(); off2(); glint.dispose(); for (const t of T.values()) bare(t); root.removeFromParent(); st.tool = st.prop = null; if (build.kit === kit) build.kit = null; },
   };
   refresh(); build.kit = kit; void abs; return kit;

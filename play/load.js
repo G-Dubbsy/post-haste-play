@@ -88,7 +88,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
   /** Lying where he works, or on the way to it. What fell off the truck further back (play/shed.js) is there for whoever goes and gets it, but the work never waits for it: then it is lost, and the crew brings more. */
   const by = (q) => !EP.point || hypot(q.x - S.truck.x, q.z - S.truck.z) < 150 || spots.some((sp) => hypot(q.x - sp.x, q.z - sp.z) < 150);
   /** Is there any left to bring? */
-  const anyLeft = (k, sp) => onTruck[k] > 0 || arm?.k === k || trip?.k === k || L.pal?.()?.k === k || loose.some((q) => q.k === k && by(q)) || spareAt(k, sp);
+  const anyLeft = (k, sp) => onTruck[k] > 0 || L.rest?.[k] > 0 || arm?.k === k || trip?.k === k || L.pal?.()?.k === k || loose.some((q) => q.k === k && by(q)) || spareAt(k, sp);
   function shortOf(P, at) { const { n, key } = pieceOf(P, at); if (key && did.has(key)) return null; for (const k of KINDS) if (n[k] && reach(P, at, k) < n[k] && anyLeft(k, spots[spotOf[P.side.i]])) return k; return null; }
   /** Host: it is used up, nearest pile first, then the box, then the truck beside it. */
   function spend(P, at, n) {
@@ -168,7 +168,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
   const cap = document.createElement('div'); cap.style.cssText = 'position:absolute;left:50%;bottom:100%;transform:translate(-50%,-8px);white-space:nowrap;padding:4px 12px;border-radius:9px;background:rgba(16,20,24,.74);color:#fff;font:700 16px "Segoe UI",Arial;display:none'; strip.append(cap);
   function paintMenu() {
     if (!menu) { if (cap.style.display !== 'none') { cap.style.display = 'none'; for (const t of tiles) t.d.style.display = 'flex'; } return; } const k0 = menu.kinds[menu.i], n = stockAt(menu.p, k0); strip.style.opacity = '1'; strip.style.pointerEvents = 'auto'; cap.style.display = 'block';
-    const said = `${nameOf(k0, 2).replace(/^./, (c) => c.toUpperCase())}: ${n} ${menu.p.sp ? 'in the box' : 'on the truck'}${arm?.k === k0 ? `, ${arm.n} in your arms` : ''}`; const dev = menu.dev || 'keys'; if (menu.said !== said + dev) { menu.said = said + dev; cap.innerHTML = `${said}${dev === 'touch' ? '' : `<div style="font-size:13px;font-weight:600;opacity:.8;text-align:center">${dev === 'pad' ? 'LB and RB choose. Y takes one, hold for more' : 'Q and R choose. E takes one, hold for more'}. Walk off to close</div>`}`; }
+    const said = `${nameOf(k0, 2).replace(/^./, (c) => c.toUpperCase())}: ${n} ${menu.p.sp ? 'in the box' : 'on the truck'}${arm?.k === k0 ? `, ${arm.n} in your arms` : ''}`; const dev = menu.dev || 'keys'; if (menu.said !== said + dev) { menu.said = said + dev; cap.innerHTML = `${said}${dev === 'touch' ? '' : `<div style="font-size:13px;font-weight:600;opacity:.8;text-align:center">Q and R choose. E takes one, hold for more. Walk off to close</div>`}`; }
     for (const t of tiles) { const i = menu.kinds.indexOf(t.k), on = i === menu.i; t.d.style.display = i < 0 ? 'none' : 'flex'; if (i < 0) continue; const c = stockAt(menu.p, t.k); t.d.style.opacity = c ? '1' : '0.3'; t.d.style.borderColor = on ? AIM.color.material : 'transparent'; t.d.style.transform = on ? 'scale(1.1)' : ''; t.d.style.boxShadow = on ? `0 0 18px ${AIM.color.material}` : ''; t.n.textContent = c ? String(c) : ''; }
   }
   if (EP.point) addEventListener('keydown', (e) => { const n = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1]; if (menu && n && !e.repeat && menu.kinds[n - 1]) menu.i = n - 1; });
@@ -237,7 +237,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
       next() { for (const k of FIRST) { if (!open(k)) continue; const a = from(k); if (a) return { ...a, k, say: T.name(k), text: `${a.text} the ${WORD[k].replace('the ', '')} ${a.off}` }; } return null; },
     },
     /** What this piece of work still waits for at its spot: the first kind short, or null. None of it left anywhere: null, and the crew brings more when it starts (begin). */
-    short(P, at = null) { if (TH || !P || !USES[P.kind] || still) return null; if (foot()) return shortOf(P, at); if (did.has(keyOf(P))) return null; const sp = spots[spotOf[P.side.i]], n = want(P); for (const k of USES[P.kind]) if (sp.have[k] < n[k]) { if (onTruck[k] > 0 || arm?.k === k || trip?.k === k || L.pal?.()?.k === k || loose.some((q) => q.k === k && by(q)) || spareAt(k, sp)) return k; }
+    short(P, at = null) { if (TH || !P || !USES[P.kind] || still) return null; if (foot()) return shortOf(P, at); if (did.has(keyOf(P))) return null; const sp = spots[spotOf[P.side.i]], n = want(P); for (const k of USES[P.kind]) if (sp.have[k] < n[k]) { if (onTruck[k] > 0 || L.rest?.[k] > 0 || arm?.k === k || trip?.k === k || L.pal?.()?.k === k || loose.some((q) => q.k === k && by(q)) || spareAt(k, sp)) return k; }
       return null; },
     /** It starts: its own stuff comes off the pile. */
     begin(P, at = null) { if (TH || !P || !USES[P.kind]) return; if (foot() || at) { const { n, key } = pieceOf(P, at); if (!key || did.has(key)) return; did.add(key); const cp = key.split(':')[3]; tell({ b: [P.kind, P.side.i, P.run?.id ?? -1, cp === undefined ? -1 : +cp, at?.x ?? 0, at?.z ?? 0] }); if (host && !still) spend(P, at, n); return; } const key = keyOf(P); if (did.has(key)) return; did.add(key); tell({ b: [P.kind, P.side.i, P.run?.id ?? -1] }); const sp = spots[spotOf[P.side.i]], n = want(P); if (host && !still) for (const k of USES[P.kind]) if (sp.have[k] < n[k]) { sp.have[k] = n[k]; L.extra += 60; yard.build.money -= 60; emit('digNote', { text: `The crew brought more ${WORD[k]}. -$60`, who: 'you' }); }      // none left anywhere: never stuck, it just costs
@@ -353,7 +353,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
     },
     spareAt, lose,
     /** The trailer shows what is on it again (after something fell off or went back on). */
-    refresh() { carrying(); },
+    refresh() { carrying(); }, /** Career: what did not fit on the truck and waits at the shop (play/careerplay.js), and is that the only place left with any of k? */ rest: null, atShop: (k) => L.rest?.[k] > 0 && !from(k) && arm?.k !== k && trip?.k !== k,
     dispose() { unkit(); strip.remove(); padG?.removeFromParent(); if (EP.point) for (const q of loose) q.g.removeFromParent(); for (const sp of spots) sp.g.removeFromParent(); },
   };
   // The helper's way round the house: a 2 ft grid over the yard and the street, open where a man fits, looked at only as the search gets there.

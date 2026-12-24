@@ -118,11 +118,13 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
       case 'pick': pickUp(p, o.t); return true;
     } return false;
   }
-  /** For a moment he does not trip, slip or get run into (play/aim.js: he walks to the wheelbarrow by himself). The host has to know it of a friend. */
-  function steady(p, s = 0.25) { p.tripIn = max(p.tripIn, s); p.safe = max(p.safe, s); if (remote && !((p.steadyT = (p.steadyT || 0) - H) > 0)) { p.steadyT = 0.4; remote.tell('steady', 1); } }
+  /** Posts still to set, bags somewhere, and none of them near this wheelbarrow. */
+  const dry = (b) => !!yard?.mix && !barrows.bagsAt(b) && yard.mix.due() && yard.mix.any();
   /** Off the grass and into his arms with the rest of its kind (play/grabs.js): from here on it is material, play/load.js counts it. */
   function takeOut(p, t) { if (remote) remote.tell('gone', t.id); W.remove(t); }
-  const barrowSay = (b) => (b.data.fill < 0.1 ? 'Push the wheelbarrow. It is empty' : b.data.fill > 0.1 && b.data.set < 0.98 ? `Push the wheelbarrow: concrete for ${barrows.posts(b)} post${barrows.posts(b) === 1 ? '' : 's'}` : 'Push the wheelbarrow');
+  const barrowSay = (b) => `Take the wheelbarrow${dry(b) ? '. No concrete near it' : ''}`;
+  /** For a moment he does not trip, slip or get run into (play/aim.js: he walks to the wheelbarrow by himself). The host has to know it of a friend. */
+  function steady(p, s = 0.25) { p.tripIn = max(p.tripIn, s); p.safe = max(p.safe, s); if (remote && !((p.steadyT = (p.steadyT || 0) - H) > 0)) { p.steadyT = 0.4; remote.tell('steady', 1); } }
   /** The one thing E would do with empty hands (or a stick for the dog). The prompt asks this too, so the screen never promises something else.
    *  Beside a machine's door E gets you in, unless a friend is stuck right there. */
   function offer(p) {
@@ -141,7 +143,7 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
     for (const tr of troubles.all(p)) add({ k: 'trouble', tr }, tr.k + (tr.id ?? ''), tr.x, tr.z, tr.say || tr.label, -6, tr.r || 1, tr.y || 3.4, V?.troubleObj?.(tr)); if (!free) return L;
     const glove = troubles.state.dg.hasGlove, b = barrows.near(s.x, s.z), t = rolls.near(s.x, s.z, 4.4), j = remote ? remoteJoinable(p) : carries.joinable(p);
     if (t && t.data.loose) add({ k: 'loose', t }, t.id, t.cur[0], t.cur[2], 'Stop the roll', -5, 1, 3, V?.obj?.(t.id)); if (j) { const q = j.pair || j.target?.st || s; add({ k: 'join', j }, 'j', q.x ?? s.x, q.z ?? s.z, `Help carry the ${j.label}`, -1, 2, 4); }
-    if (b) add({ k: 'barrow', b }, b.id, b.cur[0], b.cur[2], b.data.fill < 0.1 && barrows.nearPile(b) ? 'Refill the wheelbarrow' : b.data.fill > 0.1 && b.data.set < 0.98 ? `Push the wheelbarrow: concrete for ${barrows.posts(b)} post${barrows.posts(b) === 1 ? '' : 's'}` : 'Push the wheelbarrow', 0.5, 1.2, 3.4, V?.obj?.(b.id));
+    if (b) add({ k: 'barrow', b }, b.id, b.cur[0], b.cur[2], barrowSay(b), 0.5, 1.2, 3.4, V?.obj?.(b.id));
     for (const q of W.things.values()) {
       if (!q.K.hold || q.gone || q.kind === 'toolbox' || q.kind === 'barrow' || (q.kind === 'roll' && q.data.loose)) continue; const d = distTo(q, s.x, s.z), reach = q.kind === 'stick' && glove ? 4.8 : 3.4; if (d > reach || abs(q.cur[1] - W.gy(s.x, s.z)) > 3) continue; const long = q.K.long; let x = q.cur[0], z = q.cur[2]; if (long) { x = seg[0] + (seg[3] - seg[0]) * near.k; z = seg[2] + (seg[5] - seg[2]) * near.k; }
       add({ k: 'pick', t: q }, q.id, x, z, q.kind === 'stick' && glove ? 'Pick up the stick to trade for your glove' : LOOSE[q.kind] || 'Pick it up', q.kind === 'stick' && glove ? -3 : 0.5, 0.4, 2.6, V?.obj?.(q.id));
@@ -175,7 +177,6 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
     else if (what === 'barrow' && close && !s.carry && !p.barrow) barrows.grab(p, t);
     else if (what === 'steady') steady(p, 0.7);
     else if (what === 'barrowDrop' && p.barrow) { if (Array.isArray(v) && v.length === 5) p.holeCool = max(p.holeCool || 0, 1.6); barrows.release(p, Array.isArray(v) && v.every(Number.isFinite) && hypot(v[0] - s.x, v[1] - s.z) < 5 ? { x: v[0], z: v[1], h: v[2] } : null, 0, Array.isArray(v) && v.length === 5 && v.every(Number.isFinite) ? [v[3], v[4]] : null); }      // set down to start work: the hole he works at is not one to fall in, and that he works comes a moment later
-    else if (what === 'barrowAct' && p.barrow) barrows.action(p);
     else if (what === 'pairDrop' && p.pair) carries.release(p);
     else if (what === 'pairJoin' && !s.carry && !p.pair) {
       if (v?.p) { const pr = carries.pairs.find((x) => x.id === v.p); if (pr) carries.attach(p, pr); }
@@ -229,15 +230,14 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
   let remWig = 0, remMx = 0;
   function mine(want, swing, dir, inp) {
     remote.step(H, F, you); troubles.applyRemote(remote.troubles?.() || null, remote.name); for (const q of F.list) if (q.puppet && q.mode === 'free') { q.puppet.step(); remote.pipe(q, LONG[q.st.carry] && !q.working ? q.puppet.pipe() : null); } const p = you, s = p.st; p.vx = (s.x - p.prev.x) / H; p.vz = (s.z - p.prev.z) / H; if (hypot(p.vx, p.vz) > 60) p.vx = p.vz = 0; for (const [k, v] of p.hits) v <= 0 ? p.hits.delete(k) : p.hits.set(k, v - H);
-    barrows.mirror(you, M.busy ? null : inp); if (remWig > 0) remWig -= H;
+    if (barrows.mirror(you, M.busy ? null : inp)) remote.tell('barrowDrop', null);      /* if the answer was only slow, the host lets go of it for him too */ if (remWig > 0) remWig -= H;
     if (p.mode === 'inHole' && inp && remWig <= 0) {
       if (inp.act.pressed) { remMx = remMx >= 0 ? -1 : 1; remote.tell('wiggle', remMx); remWig = 0.16; }
       else if (abs(inp.mx) > 0.35 && sign(inp.mx) !== remMx) { remMx = sign(inp.mx); remote.tell('wiggle', remMx); remWig = 0.16; }
     }
     if (p.mode === 'free') {
       barrows.aside(p); if (p.dustT > 0) { p.dustT -= H; if (p.dustT <= 0 || s.speed > 1.2) { p.dustT = 0; if (s.pose === 'dust') s.pose = 'idle'; } }
-      if (s.carry === 'barrow') { if (inp?.act?.pressed) remote.tell('barrowAct', 1); }
-      else if (s.carry === 'pair' || s.carry === 'pairPipe' || s.carry === 'pairGate' || s.carry === 'gate') {
+      if (s.carry === 'pair' || s.carry === 'pairPipe' || s.carry === 'pairGate' || s.carry === 'gate') {
         s.pose = 'carry2'; s.slow = s.carry === 'gate' ? 0.45 : 0.88;
         const pr = M.pairs.find((x) => x.b && (x.a === 'you' || x.b === 'you'));
         if (pr) {
@@ -288,7 +288,7 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
       }
       const what = on ? on.kind : overHose(p) ? 'hose' : null; if (!what) continue; p.tripIn = 0.9; const run = v > 10.5, odds = (p.kind === 'you' ? (run ? 0.85 : on?.K.hold || p.barrow ? 0 : 0.08) : run ? 0.8 : 0.07) * (what === 'hose' ? 0.8 : 1) * M.level; if (!p.rng.chance(odds)) continue;
       const dx = p.vx / v, dz = p.vz / v; F.knock(p, { v: [p.vx * 1.15 + dx * 2, 6, p.vz * 1.15 + dz * 2], spin: [dz * 4.2, p.rng.range(-1.5, 1.5), -dx * 4.2], by: what, how: 'trip', speed: v });
-      if (on) { const k = on.K.mass > 30 ? 0.35 : 0.6; on.body.setLinvel({ x: p.vx * k, y: 3, z: p.vz * k }, true); on.body.setAngvel({ x: 0, y: p.rng.range(-2, 2), z: 0 }, true); if (on.K.ring) emit('clang', { who: p.id, what, x: p.st.x, y: 0.3, z: p.st.z, q: 0.25 }); }
+      if (on && !on.gone) { const k = on.K.mass > 30 ? 0.35 : 0.6; on.body.setLinvel({ x: p.vx * k, y: 3, z: p.vz * k }, true); on.body.setAngvel({ x: 0, y: p.rng.range(-2, 2), z: 0 }, true); if (on.K.ring) emit('clang', { who: p.id, what, x: p.st.x, y: 0.3, z: p.st.z, q: 0.25 }); }
     }
   }
 
@@ -299,7 +299,7 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
         if (!F.canFall(p) || p.hits.get(t.id) > 0 || (t.data.by === p.id && t.age < 0.5) || (t.shoved === p.id && t.shovedT > M.time)) continue; const d = distTo(t, p.st.x, p.st.z), y = (t.K.long ? near.y : t.cur[1]) - W.gy(p.st.x, p.st.z); if (d > 0.95 || y > F.top(p) || y < 0.35) continue;
         let vx = t.vel[0], vz = t.vel[2]; if (w) { const k = near.k - 0.5; vx += w.y * (seg[5] - seg[2]) * k; vz -= w.y * (seg[3] - seg[0]) * k; } const s = hypot(vx, vz), e = s * min(1, t.K.mass / 22); if (s < 8) continue; p.hits.set(t.id, 0.8);
         const dx = vx / s, dz = vz / s, far = clamp(e * 0.6, 8, 22), top = y > 3 ? 4.5 : -5; if (e > M.need.knock) F.knock(p, { v: [dx * far, 8, dz * far], spin: [dz * top, 0, -dx * top], by: t.data.by || t.kind, how: 'thing', speed: s }); else F.stumble(p, dx * e * 0.8, dz * e * 0.8, { by: t.data.by || t.kind });
-        t.body.setLinvel({ x: t.vel[0] * 0.35, y: 5, z: t.vel[2] * 0.35 }, true); if (t.K.ring) emit('clang', { who: p.id, what: t.kind, x: p.st.x, y, z: p.st.z, q: clamp(s / 45, 0.15, 1) }); if (you && t.data.by === you.id) M.punch(you, p, s); break;
+        if (!t.gone) t.body.setLinvel({ x: t.vel[0] * 0.35, y: 5, z: t.vel[2] * 0.35 }, true); if (t.K.ring) emit('clang', { who: p.id, what: t.kind, x: p.st.x, y, z: p.st.z, q: clamp(s / 45, 0.15, 1) }); if (you && t.data.by === you.id) M.punch(you, p, s); break;
       }
     }
   }
@@ -364,8 +364,8 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
   }
   /** The wheelbarrow he has by the handles, or null. */
   const pushed = (p) => p.barrow || p.holds || (p.st.carry === 'barrow' && [...W.things.values()].find((t) => t.kind === 'barrow' && t.data.pusher === p.id)) || null;
-  /** Every wheelbarrow somebody has wheeled off, with good wet concrete in it: where, for how many posts (n), and use(k) when so many are taken out of it. For play/load.js. */
-  function wet() { const L = []; for (const t of W.things.values()) { const n = t.kind === 'barrow' && t.data.out ? barrows.posts(t) : 0; if (n) L.push({ x: t.cur[0], z: t.cur[2], n, use: (k) => barrows.use(t, k) }); } return L; }
+  /** Every wheelbarrow in the yard: where, how many posts the bags near it are good for (n), and use(k) when so many are taken out of it. For play/load.js, by way of play/main.js. */
+  function carts() { const L = []; for (const t of W.things.values()) if (t.kind === 'barrow' && !t.gone && (t.data.pusher || t.data.fill > 0.1)) L.push({ x: t.cur[0], z: t.cur[2], n: barrows.bagsAt(t), use: (k) => yard?.mix?.use(t.cur[0], t.cur[2], k) }); return L; }
   /** Work starts with the handles in his hands: it stands beside him, upright, off the line he works on. */
   function park(p, side = null, clear = []) {
     const t = pushed(p), to = t && barrows.parkAt(p, t, side, clear); if (remote) { if (p.st.carry !== 'barrow') return; remote.tell('barrowDrop', barrows.leave(p, to)); p.st.carry = null; if (p.st.pose === 'barrow') p.st.pose = 'idle'; } else if (p.barrow) barrows.release(p, null, 0, to);
@@ -377,12 +377,10 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
     if (p.mode === 'inHole') return `Stuck in a hole! ${K('A/D', 'or')} ${K('Space', 'wiggle free')}`;
     if (p.mode !== 'free' || F.driving(p)) return '';
     if (p.barrow || s.carry === 'barrow') {
-      const b = pushed(p), D = b?.data, n = barrows.posts(b), box = n && yard?.boxTakes?.(b.cur[0], b.cur[2]), w = box ? null : yard?.work?.(), down = K('E', 'Set down'), low = D?.set > 0.6 && n ? ' &nbsp; Setting!' : '';
-      if (w && !w.lack) return `${K('Space', w.say)} &nbsp; ${down}${low}`;
-      if (w && D && D.set < 0.98) return `${w.lack} needed here too &nbsp; ${down}${low}`;
-      if (D && D.fill > 0.1) return D.set >= 0.98 ? `${K('Space', 'Chip concrete out')} &nbsp; ${K('E', 'Set down')}` : `${box ? K('Space', 'Tip the concrete into the box') : n < 6 && barrows.nearPile(b) ? K('Space', 'Fill it up') : `Concrete for ${n} post${n === 1 ? '' : 's'}. Wheel it to the holes`} &nbsp; ${down}${low}`;
-      if (p.barrow && barrows.nearPile(p.barrow)) return `${K('Space', 'Fill concrete')} &nbsp; ${K('E', 'Set down')}`;
-      return K('E', 'Set wheelbarrow down');
+      const b = pushed(p), n = b ? barrows.bagsAt(b) : 0, w = yard?.work?.(), down = K('E', 'Set down');
+      if (b && dry(b)) return `No concrete near the wheelbarrow. Bring bags, or push it to them &nbsp; ${down}`;
+      if (w) return `${w.lack ? `${w.lack} needed here too` : K('Space', w.say)} &nbsp; ${down}`;
+      return n && yard?.mix?.due() ? `Concrete ${n < 99 ? `for ${n} post${n === 1 ? '' : 's'} close by` : 'in it'}. Wheel it to the holes &nbsp; ${down}` : K('E', 'Set the wheelbarrow down');
     }
     if (p.pair || s.carry === 'pair' || s.carry === 'pairPipe' || s.carry === 'pairGate' || s.carry === 'gate') {
       const pr = p.pair || M.pairs.find((x) => x.a === p.id || x.b === p.id);
@@ -395,7 +393,7 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
     if (troubles.shooHint(p)) return K('H', 'Shoo the goose'); { const w = troubles.waveHint(p); if (w) return K('H', w); }
     if (o?.k === 'loose') return K('E', 'Stop it!');
     if (o?.k === 'join') return K('E', `Help carry the ${o.j.label}`);
-    if (o?.k === 'barrow') return K('E', o.b.data.fill < 0.1 && barrows.nearPile(o.b) ? 'Refill the wheelbarrow' : o.b.data.fill > 0.1 && o.b.data.set < 0.98 ? `Push the wheelbarrow: concrete for ${barrows.posts(o.b)} post${barrows.posts(o.b) === 1 ? '' : 's'}` : 'Push the wheelbarrow');
+    if (o?.k === 'barrow') return K('E', barrowSay(o.b));
     if (s.carry === 'rail') return `${K('Space', 'Swing')} &nbsp; ${K('E', p.pipe && abs(p.pipe.om) > 2.4 ? 'Let it fly' : 'Put it down')} &nbsp; ${K('H', 'Helper')}`;
     if (s.carry === 'mesh') return `${K('E', 'Drop')} &nbsp; ${K('hold E', 'Stand up')} &nbsp; ${K('H', 'Helper')}`;
     if (s.carry) return K('E', 'Put it down');
@@ -406,7 +404,7 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
     /** True while the fence work has hold of him: he can't be knocked over, and what he carries is the fence's. */
     set busy(b) { M.busy = b; }, wall: W.wall, unwall: W.unwall,
     level, setLevel, leave, M, you: wireYou, pal: wirePal, crew: wireCrew, act, add, hose(pts, r, color) { M.hoses.push(pts); pts.mesh = V?.hose(pts, r, color) || null; return pts; }, unhose(pts) { const i = M.hoses.indexOf(pts); if (i >= 0) M.hoses.splice(i, 1); if (pts.mesh) { pts.mesh.removeFromParent(); pts.mesh.geometry.dispose(); pts.mesh.material.dispose(); pts.mesh = null; } }, step, draw, warp, lens, count: M.count.data, snapshot, people: F.list, folk: F, things: W.things, knock: F.knock, stumble: F.stumble, toss(p, v, up = 0) { if (remote) remote.tell('toss', [...v, up]); else fling(p, v, up); },
-    offers, take, takeOut, steady, barrowSay, gripOf: (t) => barrows.gripOf(t), objOf: (id) => V?.obj?.(id) || null, pickable, rolls, holes: holesSys, setHoles: holesSys.set, barrows, carries, wet, park, pushed, troubles, splats: M.splats, pairs: M.pairs, prompt, carry(p, what) { p.st.carry = what; p.pipe = null; }, get slow() { return M.slowT > 0; }, ground: W.gy, dispose() { V?.dispose(); W.dispose(); },
+    offers, take, takeOut, steady, barrowSay, gripOf: (t) => barrows.gripOf(t), objOf: (id) => V?.obj?.(id) || null, pickable, rolls, holes: holesSys, setHoles: holesSys.set, barrows, carries, carts, park, pushed, troubles, splats: M.splats, pairs: M.pairs, prompt, carry(p, what) { p.st.carry = what; p.pipe = null; }, get slow() { return M.slowT > 0; }, ground: W.gy, dispose() { V?.dispose(); W.dispose(); },
   };
 }
 

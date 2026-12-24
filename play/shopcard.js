@@ -1,0 +1,56 @@
+// play/shopcard.js: Career K2 on the page: the list of what the company owns and what is for sale or for rent, the day sheet, and the keys for Career's cards.
+// It draws and it asks; what may be bought and what it costs is play/spend.js, the numbers are play/prices.js.
+//   const shop = makeShop({ co, card, cash, head, tools, again, change })
+//     card(html, more)   puts a card up, gives back its element        tools: { row(), wire(el, again) }   the hand tools' tiles (play/careerplay.js)
+//     change(id, how)    'buy' | 'rent' | 'use': it is done and paid, tell the game and save        back()   where Close goes
+//   shop.open(tab, note, back)      daySheet({ ... })  the html of the day sheet
+import { TRUCKS, TRAILERS, RIGS, EXTRAS } from './prices.js';
+import { buy, rent, useIt, inUse, owns, has, short, sums, canAfford, KINDS } from './spend.js';
+
+const TABS = [['trucks', 'Trucks and trailers'], ['machines', 'Machines'], ['tools', 'Hand tools'], ['extras', 'Extras']];
+const LOOK = `<style>.shop{width:min(700px,92vw);box-sizing:border-box}.shop .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.shop .tabs button{flex:1 1 auto;padding:10px 12px;font-size:15px}
+.goods{display:grid;grid-template-columns:repeat(auto-fit,minmax(262px,1fr));gap:8px;text-align:left}.goods h3{grid-column:1/-1;margin:6px 0 0;font-size:15px}.good{background:#efe7d3;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:5px;font-size:14px;line-height:1.35}.good.his{background:#dfe9d8}
+.good .top{display:flex;justify-content:space-between;gap:10px;font-size:16px;font-weight:800}.good .top span{white-space:nowrap}.good .his{color:#3d6b2c}.good i{color:#55626c}.good .btns{display:flex;gap:6px;margin-top:auto;padding-top:3px}.sheet .good button{flex:1;padding:11px 8px;font-size:15px}.sheet .good button.buy{background:#e8641c;color:#fff}.sheet button:disabled{opacity:.72;cursor:default}
+.sheet .day2{width:100%;margin:8px 0;border-spacing:0 3px;font-size:16px;text-align:left}.sheet .day2 td{padding:2px 0;font-weight:500}.sheet .day2 td:last-child{white-space:nowrap;padding-left:14px}.sheet .day2 th{padding:9px 0 1px;font-size:14px;color:#55626c;font-weight:700}.sheet .day2 .sum td{border-top:2px solid #d9ceb2;font-weight:800;padding-top:5px}.sheet .day2 .all td{font-size:19px;font-weight:800}
+@media(max-width:560px){.sheet.day,.sheet.day.shop{padding:14px;width:94vw;max-width:94vw;box-sizing:border-box}.sheet.day h1{font-size:28px}.shop .tabs button{flex:1 1 44%}}</style>`;
+
+/** The keys on Career's cards, in this one place. Q and R (or the arrows) go along the buttons, E presses the one that is lit, Enter and Space do too.
+ *  Mouse and touch work as always. When the walking game gets input.choose (-1, 0, 1), this is where it goes in: choose(dir) and take(). */
+export function cardKeys() {
+  const up = () => { const c = document.getElementById('card'); return c && !c.classList.contains('gone') && !document.getElementById('levelup') ? c : null; }, list = (c) => [...c.querySelectorAll('button')].filter((b) => !b.disabled && b.offsetParent);
+  const choose = (dir) => { const c = up(); if (!c) return; const L = list(c), i = L.indexOf(document.activeElement); const b = L[i < 0 ? 0 : (i + dir + L.length) % L.length]; b?.focus({ focusVisible: true }); b?.scrollIntoView({ block: 'nearest' }); }, take = () => { const c = up(), b = document.activeElement; if (c && b?.tagName === 'BUTTON' && c.contains(b) && !b.disabled) b.click(); };
+  const DIR = { KeyQ: -1, ArrowLeft: -1, ArrowUp: -1, KeyR: 1, ArrowRight: 1, ArrowDown: 1 };
+  const on = (e) => { if (!up() || e.ctrlKey || e.metaKey || e.altKey) return; const d = DIR[e.code]; if (!d && e.code !== 'KeyE') return; e.preventDefault(); e.stopImmediatePropagation(); if (d) choose(d); else if (!e.repeat) take(); };
+  addEventListener('keydown', on, true); return { choose, take, off: () => removeEventListener('keydown', on, true) };
+}
+
+/** The day sheet: what came in by Project, what went out, what is left, and what that could buy tomorrow. d: what endDay gives back (play/career.js). tools: [{ name, price }], the next step of each hand tool. */
+export function daySheet({ d, co, cash, tools = [] }) {
+  const S = sums(d.today), A = canAfford(co, tools), tr = (t, m, c = '') => `<tr class="${c}"><td>${t}</td><td>${cash(m)}</td></tr>`, low = (s) => s[0].toLowerCase() + s.slice(1), costs = Object.keys(KINDS).filter((k) => k !== 'in' && k !== 'buy').flatMap((k) => S.by[k]);
+  const say = A.yes.length ? `<p id="afford"><b>You could buy tomorrow:</b> ${A.yes.slice(0, 4).map((g) => `${low(g.name)} (${cash(g.price)})`).join(', ')}${A.yes.length > 4 ? ` and ${A.yes.length - 4} more` : ''}.</p>` : '<p id="afford">Nothing in the shop you can afford yet.</p>', next = A.next ? `<p id="next"><b>Next up:</b> ${low(A.next.name)}, ${cash(A.next.price - co.money)} to go.</p>` : '';
+  return `${LOOK}<h2>Day ${d.day} is done</h2><table class="day2"><tr><th colspan="2">Money in</th></tr>${S.by.in.map((l) => tr(l.t, l.m)).join('') || '<tr><td>No Project finished today</td><td>$0</td></tr>'}<tr><th colspan="2">Money out</th></tr>${costs.map((l) => tr(l.k === 'rent' ? `Rent: ${low(l.t)}` : l.t, l.m)).join('')}${tr(S.left < 0 ? 'The day lost' : 'The day made', S.left, 'sum')}${S.by.buy.length ? `<tr><th colspan="2">Bought today</th></tr>${S.by.buy.map((l) => tr(l.t, l.m)).join('')}` : ''}${tr('In the company', d.money, 'sum all')}</table>${d.late ? '<p>Worked late to finish the last one.</p>' : ''}${d.money < 0 ? '<p><b>The company owes money.</b> The next Project pays that back first.</p>' : ''}${say}${next}<p>The company is saved.</p><div class="row"><button class="go">Next morning</button></div>`;
+}
+
+export function makeShop({ co, card, cash, head, tools, change }) {
+  let tab = 'trucks', back = null;
+  const buyBtn = (g) => { const s = short(co, g.price); return s ? `<button disabled>${cash(s)} short</button>` : `<button class="buy" data-buy="${g.id}">Buy, ${cash(g.price)}</button>`; }, rentBtn = (g) => { const s = short(co, g.rent); return s ? `<button disabled>Rent: ${cash(s)} short</button>` : `<button data-rent="${g.id}">Rent today, ${cash(g.rent)}</button>`; };
+  const carries = (g) => (g.both !== undefined ? `Material for ${g.load} ft of fence, or ${g.both ? `a machine and ${g.both} ft` : 'a machine and none'}. ` : g.load ? `Carries ${g.load} ft of fence a trip. ` : '');
+  function good(g) {
+    const his = owns(co, g.id), day = !his && has(co, g.id), some = his && (g.load && !inUse(co, g.id)), say = his ? (inUse(co, g.id) ? 'Yours, in use' : 'Yours') : day ? 'Rented today' : `${cash(g.price)}${g.rent ? ` or ${cash(g.rent)} a day` : ''}`;
+    const btns = his ? (some ? `<button data-use="${g.id}">Take this one</button>` : '') : `${g.rent && !day ? rentBtn(g) : ''}${buyBtn(g)}`, all = along(g) + btns;
+    return `<div class="good${his || day ? ' his' : ''}" data-good="${g.id}"><div class="top"><b>${g.name}</b><span class="${his || day ? 'his' : ''}">${say}</span></div><div>${carries(g)}${g.does}</div>${g.later ? `<i>Later: ${g.later}.</i>` : ''}${all ? `<div class="btns">${all}</div>` : ''}</div>`;
+  }
+  /** The post pounder machine goes along, or stays home, for the day. */
+  const along = (g) => (g.id === 'pounder' && has(co, g.id) ? `<button data-${co.today.driven ? 'leave' : 'along'}="${g.id}">${co.today.driven ? 'Along today. Leave it' : 'Take it along today'}</button>` : '');
+  const part = (t, L) => `<h3>${t}</h3>${L.map(good).join('')}`;
+  function draw(note = '') {
+    const body = tab === 'trucks' ? `<div class="goods">${part('Trucks', TRUCKS)}${part('Trailers', TRAILERS)}</div>` : tab === 'machines' ? `<div class="goods">${RIGS.map(good).join('')}</div>` : tab === 'extras' ? `<div class="goods">${EXTRAS.map(good).join('')}</div>` : tools.row();
+    const el = card(`${LOOK}<h2>Buy and rent</h2>${head()}${note ? `<p id="note"><b>${note}</b></p>` : ''}<div class="tabs">${TABS.map(([k, n]) => `<button class="${k === tab ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</div>${body}<div class="row"><button class="stay">Back</button></div>`, ' day shop');
+    const each = (k, fn) => { for (const b of el.querySelectorAll(`[data-${k}]`)) b.onclick = () => fn(b.dataset[k]); }, name = (id) => [...TRUCKS, ...TRAILERS, ...RIGS, ...EXTRAS].find((g) => g.id === id).name;
+    each('tab', (t) => { tab = t; draw(); el.querySelector('.sheet')?.scrollTo(0, 0); $tab(); }); each('buy', (id) => { const r = buy(co, id); if (r) change(id, 'buy'); draw(r ? `${name(id)}: bought, it is yours` : 'Not enough money for that'); }); each('rent', (id) => { const r = rent(co, id); if (r) change(id, 'rent'); draw(r ? `${name(id)}: yours for today` : 'Not enough money for that'); }); each('use', (id) => { if (useIt(co, id)) change(id, 'use'); draw(`You take the ${name(id)[0].toLowerCase()}${name(id).slice(1)}`); });
+    each('along', (id) => { change(id, 'along'); draw('Along today: from the next call you take, every post that can be driven is'); }); each('leave', (id) => { change(id, 'leave'); draw('It stays at the shop: posts go in holes, with concrete'); });
+    if (tab === 'tools') tools.wire(el, draw); el.querySelector('.stay').onclick = () => back?.(); return el;
+  }
+  const $tab = () => document.querySelector(`#card [data-tab="${tab}"]`)?.focus();
+  return { /** which tab, what to say, where Back goes. */ open(t, note = '', b = back) { tab = TABS.some(([k]) => k === t) ? t : tab; back = b; draw(note); $tab(); }, get up() { return !!document.querySelector('#card:not(.gone) .shop'); } };
+}

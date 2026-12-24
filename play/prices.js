@@ -1,0 +1,43 @@
+// play/prices.js: every price and every number about money in Career, in one place, to tune. All made up for the game. No three.js, no rules
+// (those are play/spend.js and play/toolrules.js). dev/spend-days.mjs plays thirty pretend days on these numbers and prints what comes of them.
+//
+// does   one plain line for the shop: what it changes in the game today        later   what it will do once the game has it: said on the card as "Later"
+// load   feet of fence the crew gets on it for one trip                          seats   for the crew that is hired in a later round
+
+/** Trucks. load: in the truck's own box and on its rack. */
+export const TRUCKS = [
+  { id: 'old', name: 'Old Faithful', price: 0, load: 100, seats: 2, does: 'Your first truck.' },
+  { id: 'half', name: 'Half-ton', price: 9500, load: 130, seats: 5, does: 'A bit more on every trip.', later: '5 seats for a bigger crew' },
+  { id: 'dually', name: 'Dually', price: 24000, load: 200, seats: 5, does: 'Twice what Old Faithful carries: fewer trips back.', later: '5 seats for a bigger crew' },
+  { id: 'rack', name: 'Rack truck', price: 38000, load: 200, seats: 6, does: 'Twice what Old Faithful carries: fewer trips back.', later: '6 seats, and a liftgate that unloads faster' },
+];
+/** Trailers. load: material on it with no machine there. both: material that still fits beside a machine. */
+export const TRAILERS = [
+  { id: 'small', name: 'Small trailer', price: 0, load: 80, both: 0, does: 'Takes a machine or material, not both.' },
+  { id: 'big', name: 'Big trailer', price: 8500, load: 160, both: 80, does: 'Takes a machine and material in one trip.' },
+];
+/** Machines. rent: dollars a day. */
+export const RIGS = [
+  { id: 'auger', name: 'Auger', price: 0, rent: 0, does: 'Digs the post holes.' },
+  { id: 'loader', name: 'Skid steer with forks', price: 36000, rent: 380, does: 'Carries whole bundles on its forks. Does not dig.' },
+  { id: 'ex', name: 'Mini excavator', price: 28000, rent: 340, does: 'Digs the post holes with its boom, from further away.' },
+  { id: 'pounder', name: 'Post pounder machine', price: 4000, rent: 90, does: 'Drives every post: no holes, no concrete, and nothing to dig with on the trailer.' },
+];
+/** The rest. */
+export const EXTRAS = [
+  { id: 'mats', name: 'Ground mats', price: 2400, does: 'Your wheels and tracks leave far fewer ruts, so the lawn costs less to fix.' },
+  { id: 'twister', name: 'Power tie twister', price: 350, does: 'Ties go on faster, chain link only.' },
+  { id: 'laser', name: 'Laser kit', price: 2800, does: 'A post you are setting pulls half as hard out of plumb.' },
+];
+/** How well the extras work. ruts: how deep a wheel or track goes with mats down, 1 = as on bare lawn. Most then stays too shallow to count. ties: how fast, 1 = by hand. pull: how much of the pull is left. */
+export const PERK = { ruts: 0.35, ties: 1.5, pull: 0.5 };
+
+/** What the first one of each hand tool costs, and what each level is times that (rusty, basic, blue, red, black, gold). Speeds: play/toolrules.js. */
+export const TOOL = { mixbarrow: 180, winch: 260, bandsaw: 280, nailer: 320, saw: 240, pounder: 600 };
+export const STEPS = [0, 1, 2.5, 6, 13, 28];
+
+/** Money that goes out whatever you buy. wage: a day for each helper who works beside you. shop: a day. rut: a foot of rutted lawn. rutMost: the most for one Project. */
+export const COST = { wage: 160, shop: 60, rut: 0.5, rutMost: 250 };
+
+/** How much room a foot of fence takes, against a foot of chain link. Temp fence is not in here: its panels stand on any trailer, all of them. */
+export const BULK = { farm: 0.5, over: 0.1 };      // over: how much too much the crew still squeezes on, so nobody drives back for three pieces

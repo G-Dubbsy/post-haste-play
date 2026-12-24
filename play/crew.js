@@ -7,6 +7,7 @@ import { stream } from '../gen/rand.js';
 import { insideBy } from '../fence/model.js';
 import { on } from '../shared/bus.js';
 import { E as EP } from '../shared/press.js';
+import { offWork } from '../mayhem/small.js';
 
 export const LEVELS = [{ id: 'calm', name: 'Calm', level: 0, note: 'Nobody falls over' }, { id: 'some', name: 'Some', level: 0.45, note: 'People trip and tumble now and then' }, { id: 'full', name: 'Full Mayhem', level: 1, note: 'Pipes swing, people fly' }];
 
@@ -55,7 +56,9 @@ export function makeHelp({ S, yard, world, truck, auger, seed }) {
     scatter(mh0, full, clutter = 1) {
       // pointing (?point=1): everything lies where it always did. Only what would lie half over another kind of thing, or over the work on the fence, moves a little (play/grabs.js)
       const LIE = /^(sack|roll|barrow|stick|pipe|shovel)$/, mh = !EP.point ? mh0 : { ...mh0, add(kind, o = {}) { if (!LIE.test(kind) || !EP.fit) return mh0.add(kind, o); const [x, z, heading] = EP.fit({ t: kind, up: o.up }, o.x, o.z, o.heading || 0, true); return mh0.add(kind, { ...o, x, z, heading }); } };
-      const front = (n, kind, r, mine, near) => { const lots = S.lots.filter((l) => l.onMain && Math.abs(l.x - C.x) < 150 && !l.bent && !l.field); for (let k = 0, t = 0; k < n && t < 300; t++) { const l = k < n * mine && !C.field ? C : R.pick(lots), [x, z] = lotToWorld(l, R.range(-l.w * 0.45, l.w * 0.45), R.range(-near, -4)); if (!world.free(x, z, r + 0.8) || hypot(x - truck.state.x, z - truck.state.z) < 15) continue; mh.add(kind, { x, z, heading: l.rot + R.range(-0.6, 0.6) + Math.PI }); k++; } };
+      // out among the farms there is no house next door: on the farm's own ground then, half by the road, half in front of the barn. Not on the lane, not where the fence or the boxes go
+      const clear = offWork(fence, boxes), farm = (near) => { const H = C.house, D = H.drive, barn = near > 12 || R.chance(0.5), x = barn ? R.range(H.x0 - 10, H.x1 + 10) : C.plan.X(R.range(6, C.plan.wide - 6)), p = lotToWorld(C, x, barn ? R.range(H.front + 2, H.front + 24) : R.range(-near, -4)); return (x < D.x0 - 4 || x > D.x1 + 4) && clear(...p) ? p : null; };
+      const front = (n, kind, r, mine, near) => { const next = S.lots.filter((l) => l.onMain && Math.abs(l.x - C.x) < 150 && !l.bent && !l.field), alone = !next.length && C.field, lots = next.length ? next : [C]; for (let k = 0, t = 0; k < n && t < 300; t++) { const l = k < n * mine && !C.field ? C : R.pick(lots), [x, z] = (alone ? farm(near) : lotToWorld(l, R.range(-l.w * 0.45, l.w * 0.45), R.range(-near, -4))) || [NaN, NaN]; if (Number.isNaN(x) || !world.free(x, z, r + 0.8) || hypot(x - truck.state.x, z - truck.state.z) < 15) continue; mh.add(kind, { x, z, heading: l.rot + R.range(-0.6, 0.6) + Math.PI }); k++; } };
       const back = (n, kind, r) => { n = Math.round(n * clutter); for (let k = 0; k < n; k++) { const [x, z] = roam(r + 0.8, 8); if (hypot(x - pile[0], z - pile[1]) > 5 && hypot(x - auger.state.x, z - auger.state.z) > 9) mh.add(kind, { x, z, heading: R.range(-3, 3) }); } };
       const lots = stream(seed, 'gnomes').next() < 0.04;                     // about one Project in 25 is the gnome house
       front(lots ? 18 : full ? 2 : 1, 'gnome', 0.8, 1, 24); front(full ? 3 : 2, 'gnome', 0.8, 0, 24); back(lots ? 14 : full ? 2 : 1, 'gnome', 0.8); H.gnomeHouse = lots; front(full ? 8 : 5, 'can', 1.1, 0.2, 9); front(full ? 9 : 5, 'trash', 1.1, 0.15, 8); back(full ? 4 : 2, 'chair', 1.4); back(full ? 2 : 1, 'can', 1.1);

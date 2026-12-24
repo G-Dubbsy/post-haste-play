@@ -39,11 +39,11 @@ export function makeTies(ctx, run, rev = false) {
     if (P.done) return;
     P.t += dt; slow = Math.max(0, slow - dt); if (!foot) P.hand = L.along(player) + HAND;
     player.mode = 'walk'; player.pose = 'tie'; player.carry = 'twister';      // the bottom wire is hog-ringed on the walk back (rings.js)
-    const v = 4.1 + 3.0 * ctx.flow();
+    const quick = f.perk?.ties ?? 1, v = (4.1 + 3.0 * ctx.flow()) * quick;
     if (foot && !P.zip && P.beat) P.hand = stride(P, L, player, v, HAND, P.beat.s, beats[P.i - 1]?.s); else player.path = L.path(0.9, L.len - 0.9, L.st * LANE, foot ? 0 : P.zip ? 0.9 : P.i === i0 ? brake(from + 0.05 - P.hand, 8) : slow > 0 ? v * 0.5 : v);
     if (!foot && P.i === i0 && !P.zip && P.hand > from + (from < 1.2 ? (P.back ? 1.9 : 4) : P.back ? 0.8 : 1)) { P.back = true; player.path = { ...L.path(L.len + 2, 0.9, -L.st * LANE, 9), auto: true }; return; }
     if (P.zip) {                                                  // down the post, five ties in a breath
-      const z = P.zip, p = z.b.post; z.k += dt / (ZIP / (1 + 0.5 * ctx.flow()));
+      const z = P.zip, p = z.b.post; z.k += dt / (ZIP / (1 + 0.5 * ctx.flow())) * (f.perk?.ties ?? 1);
       while (z.n < Math.floor(z.k * 5) && z.n < 5) { z.n++; ctx.emit('tie', { x: p.x, y: H * (1 - z.n / 5.4), z: p.z, q: z.q, zip: z.n }); ctx.kick(0.07); }
       p.ties = z.n;
       if (z.k >= 1 || (!input.act?.down && z.k > 0.12)) {

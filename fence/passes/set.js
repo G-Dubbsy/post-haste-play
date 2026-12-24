@@ -10,8 +10,8 @@ import { inches } from './dig.js'; import { standOn } from '../route.js';
 import { fallBands, note, row } from '../grade.js';
 
 const LANE = 2.1, BEFORE = 2.3, CLOSE = [1.15, 0.95], { abs } = Math;
-/** Is there a wheelbarrow to draw? play/toolview.js says so once the models are in; with nobody drawing (the checks) there is. */
-export const BARROW = { here: true };
+/** here: is there a wheelbarrow to draw? play/toolview.js says so once the models are in; with nobody drawing (the checks) there is. fill: how full the tool one looks, 0..1 (play/tools.js). */
+export const BARROW = { here: true, fill: 1 };
 /** Seconds until the concrete has hold of a post for good, how long it is held plumb before he walks on, and how long it takes to stand one in. */
 /** The live scale (fence/grade.js): degrees off plumb, and how far off full the hole is: [short, over]. */
 const PLUMB = fallBands(0.6, 5.4), FULL = [[0.068, 0.14, 0.24, 0.34], [0.111, 0.165, 0.24, 0.315]];
@@ -95,7 +95,7 @@ export function makeSet(ctx, side, rev = true, live = null) {
     const rx = -L.uz, rz = L.ux, a = Math.cos(y) * rx - Math.sin(y) * rz, b = -Math.sin(y) * rx - Math.cos(y) * rz; if (deep ? Math.abs(a) > 0.8 : Math.abs(a) < 0.6) deep = !deep;
     face = (deep ? b : a) < 0 ? -1 : 1; return (deep ? input.my || 0 : input.mx || 0) * face;
   };
-  /** mixed: the yard's own wheelbarrow stands beside him with the concrete in it, so there is no second one. The mix rides in the wheelbarrow and goes in by the shovel. Without one it is a bag at a time. The posts lie on the grass by their holes (fence/view.js). */
+  /** mixed: a wheelbarrow stands near him with the concrete in it, so he brings no second one. The mix rides in the wheelbarrow and goes in by the shovel. Without one it is a bag at a time. The posts lie on the grass by their holes (fence/view.js). */
   const barrow = () => BARROW.here && (ctx.has?.('mixbarrow') ?? true), mixed = !!ctx.mixed?.(), haul = (pl) => { if (mixed) { pl.pose = 'idle'; pl.carry = null; return; } pl.pose = barrow() ? 'barrow' : 'carry'; pl.carry = barrow() ? 'mixbarrow' : 'bag'; };
   P.update = (dt, { input, player }) => {
     if (P.done) return;
@@ -138,7 +138,7 @@ export function makeSet(ctx, side, rev = true, live = null) {
     // ── levelling ── the grip comes on as the concrete goes off
     P.cure = Math.min(1, P.cure + dt / CURE); P.grip = ramp(P.cure, ...(F.grip || [0.34, 0.93]));
     const free = 1 - 0.965 * P.grip;
-    const heavy = p.terminal ? 0.82 : 1, rest = P.bias + (F.bob ? Math.sin(P.t * 3.1) * F.bob : 0); if (F.drift) P.bias += Math.sin(P.t * 0.9 + p.id * 2.3) * F.drift * free * dt;
+    const heavy = p.terminal ? 0.82 : 1, rest = P.bias * (f.perk?.pull ?? 1) + (F.bob ? Math.sin(P.t * 3.1) * F.bob : 0); if (F.drift) P.bias += Math.sin(P.t * 0.9 + p.id * 2.3) * F.drift * free * dt;
     if (F.jolts && jolt < F.jolts.length && P.cure > F.jolts[jolt]) { jolt++; P.leanV += way * F.kick * (jolt % 2 ? 1 : -1); ctx.emit('rock', { x: p.x, y: 0.2, z: p.z, q: 0.5 }); ctx.kick(0.4); }
     P.leanV += (mx * 74 * (F.push || 1) * heavy * free - (P.lean - rest) * 13 * free) * dt;
     P.leanV -= P.leanV * (3.6 + 26 * P.grip) * dt; P.lean = clamp(P.lean + P.leanV * dt, -12, 12);

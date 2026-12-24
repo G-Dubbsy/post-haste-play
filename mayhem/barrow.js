@@ -1,17 +1,19 @@
-// mayhem/barrow.js — a contractor wheelbarrow of concrete: wobbly on its single wheel, and setting the whole time.
+// mayhem/barrow.js — a contractor wheelbarrow of concrete: wobbly on its single wheel.
 // Walk steady and you can wheel wet concrete anywhere; sprint or whip a sharp turn and it tips and spills a concrete
-// splat that starts slippery and hardens into a lump. Let it sit too long and it sets solid in the pan.
+// splat that starts slippery and hardens into a lump. That costs a bag. There is nothing else to do with it but take it, push it and set it down: it is full
+// whenever there are bags of concrete near it (M.yard.mix, play/mix.js), and empty when there are none.
 // No three.js: plain physics + state, drawn by mayhem/view.js and synced via duo/wire.js.
 // How it is pushed is in actors/handles.js: it rolls on its front wheel and he walks round that. His place and heading say where it is, so whoever
 // sees him puts it there (seat): the host for the friend, and mirror() on the friend's own computer, where nothing is worked out but this.
 import { H, engine } from './world.js';
 import { clamp, lerp, wrap } from './people.js';
 import { emit } from '../shared/bus.js';
+import { KEEP } from '../play/mix.js';
 import { barOf, lean, longOf, wheelOf, wheeled, FEEL, WHEEL, GRIP } from '../actors/handles.js';
 
 const { sin, cos, abs, min, max, hypot, sign, atan2, PI } = Math;
-/** On the model (mayhem/shapes.js): how high the axle is over the ground and how far in front of its middle. Tipped back by HELD the grips are in his fists. */
-const AXLE = [0.6, 1.935], HELD = 0.303, DUMP = 0.5, LIFT = 0.42, PULL = 0.32, SWING = 0.45;
+/** On the model (mayhem/shapes.js): how high the axle is over the ground and how far in front of its middle. Tipped back by HELD the grips are in his fists. FILL: seconds to come up full. DRY: seconds it stays empty after a spill. */
+const AXLE = [0.6, 1.935], HELD = 0.303, PULL = 0.32, SWING = 0.45, FILL = 0.6, DRY = 1.5;
 /** How hard the nose hits, ft/s of coming together: a shove, off his feet. Scaled by how wild the yard is. */
 const NOSE = { stumble: 4.6, knock: 9.5 };
 
@@ -29,10 +31,10 @@ export function makeBarrows(M) {
   const F = M.folk, { W } = M, splats = [];
   let nextSplat = 1;
 
-  function place(x, z, heading = 0, { fill = 1, set = 0, pile = null } = {}) {
+  function place(x, z, heading = 0, { fill = 1 } = {}) {
     const t = W.add('barrow', {
       x, z, heading,
-      data: { fill, set, tilt: 0, tiltV: 0, dumpT: 0, pusher: null, lastH: heading, warn: false, hardWarn: false, pile: pile || [x, z] },
+      data: { fill, tilt: 0, tiltV: 0, dry: 0, bags: fill > 0.1 ? 99 : 0, pusher: null, lastH: heading },
     });
     return t;
   }
@@ -48,13 +50,12 @@ export function makeBarrows(M) {
     return best;
   }
 
-  function nearPile(t) {
-    const p = t.data.pile;
-    if (p && hypot(t.cur[0] - p[0], t.cur[2] - p[1]) < 11) return true;
-    for (const q of W.things.values()) {
-      if (q.kind === 'sack' && !q.gone && hypot(q.cur[0] - t.cur[0], q.cur[2] - t.cur[2]) < 9) return true;
-    }
-    return false;
+  /** How many posts the bags near it are good for: 0 none. Without a yard round it (the checks) it stays as it was put there. */
+  const bagsAt = (t) => (M.yard?.mix ? M.yard.mix.at(t.cur[0], t.cur[2], t.data.fill > 0.5 ? KEEP : 0) : t.data.bags), upY = (t) => 1 - 2 * (t.cur[3] ** 2 + t.cur[5] ** 2);
+  /** Full while there are bags near it, empty when there are none, when it lies on its side and just after a spill. The host works it out, the friend is told. */
+  function fillUp(t) {
+    const D = t.data; if (D.dry > 0) D.dry -= H; D.bags = bagsAt(t); D.calm = hypot(...t.vel) < 1.5 ? (D.calm || 0) + H : 0; const on = D.bags > 0 && !(D.dry > 0) && (D.pusher || D.glide || (D.fill > 0.5 ? upY(t) > 0.42 : upY(t) > 0.85 && D.calm > 0.5));      // empty, it has to stand on its legs, and still: rocking on its edge it would fill, go over once more and cost another bag
+    D.fill = on ? min(1, D.fill + H / FILL) : max(0, D.fill - H / FILL);
   }
 
   function addSplat(x, z, by = null, r = 1.65) {
@@ -81,14 +82,14 @@ export function makeBarrows(M) {
   }
 
   /** How heavy it is to push: st.slow, and how much of its weight he feels. */
-  const slowOf = (D) => (D.fill < 0.1 ? 0.98 : D.set >= 0.98 ? 0.52 : lerp(0.84, 0.62, D.set)), loadOf = (D) => (D.fill < 0.1 ? 0 : D.set >= 0.98 ? 1.3 : lerp(1, 1.15, D.set)), upOf = (D) => (D.dumpT > 0 ? sin((D.dumpT / DUMP) * PI) : 0);
+  const slowOf = (D) => (D.fill < 0.1 ? 0.98 : 0.84), loadOf = (D) => (D.fill < 0.1 ? 0 : 1);
   /** Where it stands: its wheel and the way it points, for hold(). One lying on its side points where it lies. */
   function standOf(t) { const [x, , z, a, b, c, w] = t.cur, dx = -2 * (a * c + w * b), dz = -(1 - 2 * (a * a + b * b)), l = hypot(dx, dz) || 1; return { x: x + dx / l * AXLE[1], z: z + dz / l * AXLE[1], h: l > 0.2 ? atan2(-dx / l, -dz / l) : 0 }; }
   /** Where to take hold of it (play/grabs.js): its grips, where he stands with it, and its nose. */
   function gripOf(t) { const s = standOf(t), at = (k) => [s.x + sin(s.h) * k, s.z + cos(s.h) * k], [x, z] = at(GRIP.barrow); return { x, z, stand: at(WHEEL.barrow), body: at(1) }; }
   /** Where it is with him at the handles: the wheel on the ground, the grips in his fists, leaning over by tilt round the wheel. */
-  function seat(s, tilt, up, out) {
-    const h = s.heading, w = wheelOf(s, 'barrow', up), fx = -sin(h), fz = -cos(h), gy = W.gy(w.x, w.z), pitch = -(HELD + LIFT * up + atan2(W.gy(s.x, s.z) - gy, longOf('barrow', up) - 1.2)), q = quatYXZ(h, pitch, tilt);
+  function seat(s, tilt, out) {
+    const h = s.heading, w = wheelOf(s, 'barrow'), fx = -sin(h), fz = -cos(h), gy = W.gy(w.x, w.z), pitch = -(HELD + atan2(W.gy(s.x, s.z) - gy, longOf('barrow') - 1.2)), q = quatYXZ(h, pitch, tilt);
     const a = AXLE[0], b = AXLE[1], ay = cos(pitch) * a * cos(tilt) + sin(pitch) * b, back = sin(pitch) * a * cos(tilt) - cos(pitch) * b;      // from its middle to the axle, turned: up and back
     out[0] = w.x + fx * back; out[1] = gy + a * cos(tilt) - ay; out[2] = w.z + fz * back; out[3] = q.x; out[4] = q.y; out[5] = q.z; out[6] = q.w; return out;
   }
@@ -103,22 +104,12 @@ export function makeBarrows(M) {
   function grab(p, t) {
     if (!t || t.gone || t.kind !== 'barrow' || t.data.pusher || p.mode !== 'free' || F.driving(p)) return false;
     const D = t.data;
-    // Empty near the bags/pile? Top it up with fresh wet concrete as you pick it up.
-    if (D.fill < 0.12 && nearPile(t)) {
-      D.fill = 1; D.set = 0; D.warn = false; D.hardWarn = false;
-      emit('pour', { who: p.id, x: t.cur[0], y: 1.4, z: t.cur[2], q: 0.7 });
-    }
-    D.pusher = p; D.tilt = 0; D.tiltV = 0; D.dumpT = 0; D.lastH = p.st.heading; D.rest = t.cur.slice(); D.k = 0; D.glide = null; D.held = false; D.rush = 0; D.out = true; if (!p.puppet) reach(p, t);
+    D.pusher = p; D.tilt = 0; D.tiltV = 0; D.lastH = p.st.heading; D.rest = t.cur.slice(); D.k = 0; D.glide = null; D.held = false; if (!p.puppet) reach(p, t);
     p.barrow = t; p.st.carry = 'barrow'; p.pipe = null;
     setKin(t, true);
     emit('clang', { who: p.id, what: 'barrow', x: t.cur[0], y: 1.5, z: t.cur[2], q: 0.2 });
     return true;
   }
-
-  /** Concrete in it that is still good, in posts: 6 when full. */
-  const posts = (t) => (t && !t.gone && t.data.set < 0.98 ? Math.round((t.data.fill || 0) * 6) : 0);
-  /** So many posts' worth is used up. */
-  function use(t, n) { const D = t.data, k = max(0, posts(t) - n); D.fill = k / 6; if (!k) { D.set = 0; D.warn = D.hardWarn = false; } }
 
   /** Where it can stand while he works: about 5 ft from him on his own side of the fence, clear of the holes and posts, as near as can be to where it is. side: { ax, az, ux, uz }, the line he works on. */
   function parkAt(p, t, side = null, clear = []) {
@@ -162,6 +153,10 @@ export function makeBarrows(M) {
     const t = p.barrow; if (!t) return; const v = rollOf(p); if (v > 7.2) return tip(t, p, sign(t.data.tilt) || 1, true); release(p, null, why === 'hole' ? 2.7 : 0);
   }
 
+  /** What was in it is on the grass, and that was a bag of concrete: 1 when there was one to lose. The bag itself goes at the next step (bill): he may have gone over by tripping on that very bag,
+   *  and whoever is still busy with it would push a body that is gone. That stops the physics for good. */
+  const bill = [];
+  function lost(D, x, z) { D.fill = 0; D.dry = DRY; if (!M.yard?.mix?.costs(x, z)) return 0; bill.push([x, z]); return 1; }
   /** Tip over: throws the handles loose, dumps wet concrete into a splat, stumbles/knocks the pusher. */
   function tip(t, p = null, dir = 1, hard = false) {
     if (!t || t.gone) return;
@@ -178,13 +173,12 @@ export function makeBarrows(M) {
     t.body.setLinvel({ x: (p ? p.vx * 0.55 : 0) - rx * side * (4 + sp * 0.25) + fx * 2.5, y: 3.8, z: (p ? p.vz * 0.55 : 0) - rz * side * (4 + sp * 0.25) + fz * 2.5 }, true);
     t.body.setAngvel({ x: fz * side * 4.5, y: side * 1.4, z: -fx * side * 4.5 }, true);
 
-    if (D.fill > 0.15 && D.set < 0.98) {
+    if (D.fill > 0.15) {
       // Wet concrete spills out to the low side
-      const sx = bx - rx * side * 1.7 + fx * 0.8, sz = bz - rz * side * 1.7 + fz * 0.8;
-      D.fill = 0; D.set = 0; D.warn = false; D.hardWarn = false;
+      const sx = bx - rx * side * 1.7 + fx * 0.8, sz = bz - rz * side * 1.7 + fz * 0.8, cost = lost(D, bx, bz);
       addSplat(sx, sz, p?.id || null, 1.75);
       M.count.spill(p?.id);
-      emit('barrowTip', { who: p?.id || null, x: sx, y: gy + 0.5, z: sz, wet: 1, q: 0.95 });
+      emit('barrowTip', { who: p?.id || null, x: sx, y: gy + 0.5, z: sz, wet: 1, q: 0.95, cost });
       if (p && p.kind === 'you') M.kick = max(M.kick, 0.45);
       if (p && !p.going && F.canFall(p)) {
         if ((hard || sp > 9.5) && M.level >= 0.8) {
@@ -193,10 +187,6 @@ export function makeBarrows(M) {
           F.stumble(p, -rx * side * 9 + fx * 3, -rz * side * 9 + fz * 3, { dur: 0.65, by: 'barrow' });
         }
       }
-    } else if (D.fill > 0.15) {
-      // Hardened solid block stays glued in the pan and clangs like a boulder
-      emit('clang', { who: p?.id || null, what: 'barrow', x: bx, y: gy + 0.8, z: bz, q: 0.95 });
-      if (p && !p.going && F.canFall(p)) F.stumble(p, -rx * side * 7, -rz * side * 7, { dur: 0.5, by: 'barrow' });
     } else {
       emit('clang', { who: p?.id || null, what: 'barrow', x: bx, y: gy + 0.6, z: bz, q: 0.55 });
     }
@@ -213,71 +203,22 @@ export function makeBarrows(M) {
     emit('thud', { who: null, what: 'barrow', x: c[0], y: c[1] + 0.4, z: c[2], q: 0.25 });
   }
 
-  /** Space while pushing: into an orange box, chip a hardened block out, or fill it at the pile. Wet concrete never goes on the grass this way: only tipping it over does that. */
-  function action(p) {
-    const t = p.barrow; if (!t || t.gone) return false;
-    const D = t.data, s = p.st, h = s.heading, fx = -sin(h), fz = -cos(h);
-    const sx = t.cur[0] + fx * 2.1, sz = t.cur[2] + fz * 2.1, gy = W.gy(sx, sz);
-    if (D.fill < 0.12 || (D.fill < 0.9 && D.set < 0.98 && nearPile(t) && !M.yard?.boxTakes?.(t.cur[0], t.cur[2]))) {
-      if (nearPile(t)) {
-        D.set *= D.fill < 0.12 ? 0 : D.fill; D.fill = 1; D.warn = false; D.hardWarn = false;
-        emit('pour', { who: p.id, x: t.cur[0], y: gy + 1.5, z: t.cur[2], q: 0.8 });
-        return true;
-      }
-      return false;
-    }
-    if (D.set < 0.98 && M.yard?.pour) {                          // in an orange box it is concrete for the posts, not a puddle
-      const n = M.yard.pour(t.cur[0], t.cur[2], p.id, posts(t));
-      if (n < 0) return false;
-      if (n > 0) { D.dumpT = DUMP; D.fill = 0; D.set = 0; D.warn = false; D.hardWarn = false; emit('pour', { who: p.id, x: sx, y: gy + 0.5, z: sz, q: 0.95 }); return true; }
-    }
-    if (D.set >= 0.98) {
-      D.dumpT = DUMP;
-      // Bang out the set concrete block into chunks
-      D.fill = 0; D.set = 0; D.warn = false; D.hardWarn = false;
-      const R = M.rng;
-      for (let i = 0; i < 5; i++) {
-        W.add('bit', {
-          x: sx + R.range(-0.4, 0.4), y: gy + 1.1 + R.range(0, 0.5), z: sz + R.range(-0.4, 0.4),
-          v: [fx * 4 + R.range(-5, 5), R.range(3, 8), fz * 4 + R.range(-5, 5)],
-          w: [R.range(-8, 8), R.range(-8, 8), R.range(-8, 8)],
-          data: { piece: 4 },
-        });
-      }
-      addSplat(sx, sz, p.id, 1.35).wet = 0.05;
-      emit('smash', { what: 'concrete', by: p.id, x: sx, y: gy + 0.6, z: sz, q: 0.85 });
-      if (p.kind === 'you') M.kick = max(M.kick, 0.35);
-      return true;
-    }
-    return false;
-  }
-
   function stepPushed(t, p, you, inp) {
     const D = t.data, s = p.st;
     if (p.mode !== 'free' || F.driving(p) || p.working) { if (p.working) release(p, null, 0, parkAt(p, t)); else if (F.driving(p)) release(p); else letGo(p, p.mode === 'inHole' ? 'hole' : p.mode); return; }
-    if (p === you && inp?.act?.pressed) action(p);
 
     const h = s.heading, rx = cos(h), rz = -sin(h), sp = max(0, rollOf(p)), turn = clamp(wrap(h - D.lastH) / H, -3, 3);
     D.lastH = h;
-    if (D.dumpT > 0) D.dumpT = max(0, D.dumpT - H);
 
-    // Concrete sets over time while loaded
-    if (D.fill > 0.1 && D.set < 1) {
-      const rate = (M.level >= 0.8 ? 1 / 55 : 1 / 80);
-      D.set = min(1, D.set + rate * H);
-      if (D.set >= 0.6 && !D.warn) { D.warn = true; emit('concreteWarn', { who: p.id, x: t.cur[0], y: 1.5, z: t.cur[2], q: 0.5 }); }
-      if (D.set >= 1 && !D.hardWarn) { D.hardWarn = true; emit('concreteSet', { who: p.id, x: t.cur[0], y: 1.5, z: t.cur[2], q: 0.9 }); }
-    }
-
-    s.slow = slowOf(D); s.pose = 'barrow'; const own = !p.puppet && s.bar, up = p.puppet ? max(upOf(D), s.gas || 0) : upOf(D);
-    if (own) { own.load = loadOf(D); own.up = up; s.gas = up; if (own.hit > 3) D.tiltV += (sign(D.tilt) || 1) * own.hit * (own.hit > 9.2 ? 0.45 : 0.16); }
+    s.slow = slowOf(D); s.pose = 'barrow'; const own = !p.puppet && s.bar;
+    if (own) { own.load = loadOf(D); if (own.hit > 3) D.tiltV += (sign(D.tilt) || 1) * own.hit * (own.hit > 9.2 ? 0.45 : 0.16); }
 
     // Single-wheel wobble: stable at a steady walk, wild if sprinting or turning sharp
-    const e = 1.2; lean(D, { sp, turn, wet: D.fill > 0.1 ? 1 - D.set * 0.55 : 0, level: M.level, time: M.time, id: t.id, slope: (W.gy(t.cur[0] + rx * e, t.cur[2] + rz * e) - W.gy(t.cur[0] - rx * e, t.cur[2] - rz * e)) / (2 * e), fix: p === you && inp ? -inp.mx * 0.9 * (sp > 2 ? 1 : 0) : 0 }, H);
+    const e = 1.2; lean(D, { sp, turn, wet: D.fill > 0.1 ? 1 : 0, level: M.level, time: M.time, id: t.id, slope: (W.gy(t.cur[0] + rx * e, t.cur[2] + rz * e) - W.gy(t.cur[0] - rx * e, t.cur[2] - rz * e)) / (2 * e), fix: p === you && inp ? -inp.mx * 0.9 * (sp > 2 ? 1 : 0) : 0 }, H);
 
     // What lies in its way is shoved aside. That must not come back at him as if somebody threw it (flying() in mayhem/index.js)
     for (const q of W.things.values()) if (q !== t && hypot(q.cur[0] - t.cur[0], q.cur[2] - t.cur[2]) < 3.4 + (q.K.long || 0) / 2 && hypot(...q.vel) < 7) { q.shoved = p.id; q.shovedT = M.time + 0.8; }
-    const c = seat(s, D.tilt, up, now7); if (D.k < 1) { D.k = min(1, D.k + H / PULL); blend(D.rest, c, ease(D.k)); }
+    const c = seat(s, D.tilt, now7); if (D.k < 1) { D.k = min(1, D.k + H / PULL); blend(D.rest, c, ease(D.k)); }
     t.body.setNextKinematicTranslation({ x: c[0], y: c[1], z: c[2] });
     t.body.setNextKinematicRotation({ x: c[3], y: c[4], z: c[5], w: c[6] });
     s.steer = clamp(D.tilt / 0.65, -1, 1);
@@ -303,16 +244,19 @@ export function makeBarrows(M) {
   /** On the friend's computer: a wheelbarrow somebody holds is drawn where that somebody is, not where the host had it a moment ago. */
   function mirror(you, inp) {
     if (you.mode !== 'free') { you.holds = null; if (you.st.carry === 'barrow') you.st.carry = null; }
+    // the host did not give it to him (he saw him still on the ground, or somebody else had it first): his hands are empty again, or he walks about with a wheelbarrow that is only on his own screen
+    let gave = false; const h = you.holds; if (h && h.data.pusher === you.id) h.mineT = null; else if (h && h.mineT !== null && M.time > h.mineT) { gave = true; you.holds = null; you.st.carry = null; if (you.st.pose === 'barrow') you.st.pose = 'idle'; you.st.slow = 1; you.st.steer = 0; }
     for (const t of W.things.values()) {
-      if (t.kind !== 'barrow' || t.gone) continue; const D = t.data; let p = you.holds === t ? you : F.list.find((q) => q.id === D.pusher) || null; if (p === you && you.st.carry !== 'barrow') p = you.holds = null; if (D.dumpT > 0) D.dumpT = max(0, D.dumpT - H);
+      if (t.kind !== 'barrow' || t.gone) continue; const D = t.data; D.bags = bagsAt(t); let p = you.holds === t ? you : F.list.find((q) => q.id === D.pusher) || null; if (p === you && you.st.carry !== 'barrow') p = you.holds = null;
       if (!p || p.mode !== 'free') { t.inHand = null; if (t.stays) { if ((!D.pusher && !t.staysK) || M.time > t.staysTill) { t.rest = t.cur.slice(); t.stays = null; } else if (t.staysK) { t.staysK = min(1, t.staysK + H / SWING); const c = blend(t.staysFrom, t.stays.slice(), ease(t.staysK)); for (let i = 0; i < 7; i++) t.cur[i] = c[i]; } else for (let i = 0; i < 7; i++) t.cur[i] = t.stays[i]; } continue; }
       if (t.inHand !== p) { t.inHand = p; t.rest = t.prev.slice(); t.k = 0; }
-      const s = p.st, own = p === you, up = own ? upOf(D) : s.gas || 0; if (own) { const b = barOf(s); b.load = loadOf(D); b.up = up; s.gas = up; s.slow = slowOf(D); s.pose = 'barrow'; if (inp?.act?.pressed && D.fill > 0.12 && (D.set >= 0.98 || M.yard?.boxTakes?.(t.cur[0], t.cur[2]))) D.dumpT = DUMP; }
-      seat(s, D.tilt || 0, up, t.cur); if (t.k < 1) { t.k = min(1, t.k + H / PULL); blend(t.rest, t.cur, ease(t.k)); }
+      const s = p.st; if (p === you) { barOf(s).load = loadOf(D); s.slow = slowOf(D); s.pose = 'barrow'; }
+      seat(s, D.tilt || 0, t.cur); if (t.k < 1) { t.k = min(1, t.k + H / PULL); blend(t.rest, t.cur, ease(t.k)); }
     }
+    return gave;
   }
   /** The friend takes the handles or lets go: his own picture does not wait for the host. */
-  function take(you, t) { you.holds = t; reach(you, t); }
+  function take(you, t) { you.holds = t; t.mineT = M.time + 1.6; reach(you, t); }
   function leave(you, to = null) { const s = you.st, t = you.holds || [...W.things.values()].find((q) => q.kind === 'barrow' && q.data.pusher === you.id), w = wheelOf(s, 'barrow'); you.holds = null; s.gas = 0; s.steer = 0; if (t) { t.stays = stood(w.x, w.z, s.heading); t.staysTill = M.time + 1.2; t.staysK = 0; if (to) { t.staysFrom = t.cur.slice(); t.staysK = 1e-6; t.stays = standing(to, s.heading); } } return to ? [s.x, s.z, s.heading, ...to] : [s.x, s.z, s.heading]; }
 
   function stepSplats() {
@@ -346,8 +290,8 @@ export function makeBarrows(M) {
     }
   }
 
-  // Standing there with good concrete in it: whoever walks by goes round it and whoever works beside it leaves it standing. A run into it, a machine or a thing thrown at it still puts it over
-  const FAST = 9.2, stands = (t) => posts(t) > 0 && !t.data.pusher && !t.data.glide && 1 - 2 * (t.cur[3] ** 2 + t.cur[5] ** 2) > 0.9, turnOf = (t) => Math.atan2(2 * (t.cur[6] * t.cur[4] + t.cur[3] * t.cur[5]), 1 - 2 * (t.cur[4] ** 2 + t.cur[3] ** 2));
+  // Standing there with concrete in it: whoever walks by goes round it and whoever works beside it leaves it standing. A run into it, a machine or a thing thrown at it still puts it over
+  const FAST = 9.2, stands = (t) => t.data.fill > 0.5 && !t.data.pusher && !t.data.glide && upY(t) > 0.9, turnOf = (t) => Math.atan2(2 * (t.cur[6] * t.cur[4] + t.cur[3] * t.cur[5]), 1 - 2 * (t.cur[4] ** 2 + t.cur[3] ** 2));
   function aside(p) {
     if (p.mode !== 'free' || p.working || F.driving(p) || p.barrow || p.st.carry === 'barrow' || p.st.path || hypot(p.vx, p.vz) > FAST) return; const s = p.st;
     for (const t of W.things.values()) {
@@ -356,13 +300,15 @@ export function makeBarrows(M) {
     }
   }
   // the friend's steps come over the link in jerks, up to 20 ft/s for a frame while he only walks: his pace is taken over a quarter of a second, and it takes more to call it a run
+  // only a player puts it over by running into it: a helper dashes to his place at 14 ft/s as a Project starts, right through it, and it lay there empty before anybody had touched it
   const pace = (p) => (p.puppet ? (p.pace || 0) - 2.8 : hypot(p.vx, p.vz));
   function hold(t) {
-    const D = t.data; let slow = false, fast = false; if (stands(t)) for (const p of F.list) { if (F.driving(p) || hypot(p.st.x - t.cur[0], p.st.z - t.cur[2]) > 5.5) continue; if (!p.working && pace(p) > FAST) fast = true; else slow = true; }
+    const D = t.data; let slow = false, fast = false; if (stands(t)) for (const p of F.list) { if (F.driving(p) || hypot(p.st.x - t.cur[0], p.st.z - t.cur[2]) > 5.5) continue; if (p.kind === 'you' && !p.working && pace(p) > FAST) fast = true; else slow = true; }
     const want = slow && !fast && (D.held || hypot(...t.vel) < 1.5); if (want !== !!D.held) { D.held = want; setKin(t, want); }
   }
 
   function step(you, inp) {
+    while (bill.length) M.yard?.mix?.spill(...bill.pop());
     for (const p of F.list) if (!p.puppet) aside(p); else p.pace = lerp(p.pace || 0, min(24, hypot(p.vx, p.vz)), H * 4);
     for (const t of W.things.values()) {
       if (t.kind !== 'barrow' || t.gone) continue;
@@ -371,27 +317,21 @@ export function makeBarrows(M) {
         stepPushed(t, D.pusher, you, inp);
       } else {
         if (D.glide) stepGlide(t); else hold(t);
-        // Slowly sets while sitting idle full of concrete
-        if (D.fill > 0.1 && D.set < 1) {
-          D.set = min(1, D.set + H / 260);
-          if (D.set >= 1 && !D.hardWarn) { D.hardWarn = true; emit('concreteSet', { x: t.cur[0], y: 1.4, z: t.cur[2], q: 0.6 }); }
-        }
         // Knocked sideways while parked (by truck, pipe, etc.) -> spills wet concrete!
-        if (D.fill > 0.15 && D.set < 0.98 && t.age > 0.5) {
-          const [, , , qx, qy, qz, qw] = t.cur;
-          const upY = 1 - 2 * (qx * qx + qz * qz);
-          if (upY < 0.42 || t.bang > 16) {
-            D.fill = 0; D.set = 0; D.warn = false; D.hardWarn = false;
+        if (D.fill > 0.15 && t.age > 0.5) {
+          if (upY(t) < 0.42 || t.bang > 16) {
+            const cost = lost(D, t.cur[0], t.cur[2]);
             addSplat(t.cur[0], t.cur[2], D.by || null, 1.7);
             M.count.spill(D.by || null);
-            emit('barrowTip', { who: D.by || null, x: t.cur[0], y: t.cur[1], z: t.cur[2], wet: 1, q: 0.85 });
+            emit('barrowTip', { who: D.by || null, x: t.cur[0], y: t.cur[1], z: t.cur[2], wet: 1, q: 0.85, cost });
           }
         }
       }
+      fillUp(t);
     }
     for (const p of F.list) nose(p);
     stepSplats();
   }
 
-  return { place, posts, use, parkAt, aside, near, nearPile, grab, release, letGo, take, leave, mirror, tip, action, step, splats, addSplat, gripOf };
+  return { place, bagsAt, parkAt, aside, near, grab, release, letGo, take, leave, mirror, tip, step, splats, addSplat, gripOf };
 }

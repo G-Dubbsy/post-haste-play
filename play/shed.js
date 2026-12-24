@@ -80,7 +80,7 @@ export function makeShed({ L, truck, trailer, world, scene, me, build, level = 1
       }
       surf = T.surface; lastSpeed = v;
       // ruts: the first time the truck works its way across grass, a few dollars and a line on the bill
-      if (!rutted && level && !duo && abs(v) > 3 && T.surface === 'grass') { rutT += dt; if (rutT > 1.2) { rutted = true; build.money -= 25; emit('digNote', { text: 'Ruts in the lawn. -$25', who: 'you' }); emit('thud', { x: T.x, y: 0.5, z: T.z, q: 0.4 }); } }
+      if (!rutted && level && !duo && !L.byFoot && abs(v) > 3 && T.surface === 'grass') { rutT += dt; if (rutT > 1.2) { rutted = true; build.money -= 25; emit('digNote', { text: 'Ruts in the lawn. -$25', who: 'you' }); emit('thud', { x: T.x, y: 0.5, z: T.z, q: 0.4 }); } }
       // the pieces: a bounce, a roll, then they lie there
       if (EP.point) return;
       for (const q of down) {

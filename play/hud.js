@@ -8,6 +8,7 @@ import { makeGradeBar } from '../fence/gradebar.js';
 import { costWords } from '../fence/grade.js';
 import { makeLeft } from './left.js';
 import { makeTodo, split } from './todo.js';
+import { watchKeys } from './keys.js';
 import { COL } from '../duo/order.js';
 import { E as EP } from '../shared/press.js';
 const $ = (id) => document.getElementById(id), clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`, cash = (v) => `${Math.round(v) < 0 ? '-' : ''}$${Math.abs(Math.round(v)).toLocaleString('en-CA')}`;
@@ -27,6 +28,7 @@ export function makeHud({ S, yard, me, auger, truck, input, cam, phone, duo = nu
   const toldOf = new Set(), seen = {}, done = new Set(), v = { x: 0 }; let shown = 0, sayT = 0, asked = 0, text = '', tipT = 0, tipFor = '', carded = false, lastKind = null;
   const left = makeLeft({ yard, me, duo }), todo = makeTodo({ yard }), sub = document.createElement('small'), where = () => { el.where.innerHTML = ''; el.where.append(`${num} ${S.name}`); el.where.append(sub, left.el); }; where(); el.purse.after(todo.el);      // what is left, all round the fence (play/left.js), and what to do next (play/todo.js)
   const red = el.arrow.cloneNode(true); red.removeAttribute('id'); red.className = 'off'; red.style.cssText = 'position:fixed;left:0;top:0;margin:-19px;width:38px;height:38px;pointer-events:none;transition:opacity .3s'; red.querySelector('path').setAttribute('fill', '#f0483a'); red.lastElementChild.style.cssText = 'position:absolute;left:50%;top:40px;transform:translateX(-50%);white-space:nowrap;font-weight:700;font-size:14px;text-shadow:0 1px 5px rgba(0,0,0,.8)'; el.arrow.after(red); let redT = 0, stepTold = 0;
+  watchKeys(input);      // the names of the buttons while a controller is in use (play/keys.js)
   const bar = makeGradeBar();      // the live scale while you dig, plumb, level, roll and pull (fence/gradebar.js)
   const words = () => { const w = yard.project?.words || `${Math.round(yard.feet)} ft of chain link`; return w[0].toUpperCase() + w.slice(1); };
   const K = (k, word) => (input.device === 'touch' ? (/^(hold )?E$|^wheel$/.test(k) ? `<i></i>${word}` : `<u></u>${word}`) : `<b>${k}</b>${word}`);

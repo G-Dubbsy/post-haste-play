@@ -12,6 +12,7 @@ import { makeGlow } from './glow.js';
 import { nameOf } from './grabs.js';
 import { size } from './outline.js';
 import { makeKeepOff } from './keepoff.js';
+import { dress } from './keys.js';
 
 const { sin, cos, hypot, min, max, PI } = Math, H = 1 / 60, NO = [], HOLD = 0.35, EACH = 0.13, WHY = { full: 'Hands full', none: 'None left', other: 'Put that down first' };
 
@@ -106,7 +107,7 @@ export function makeAim({ scene, cam, me, y = () => 0, world, free, grabs, load,
   function label(touch) {
     const c = on && !load()?.menu ? now : null, n = note ? { html: `<div style="margin-left:4px">${note.say}</div>`, dim: false } : c && rows(c, touch), o = note || c;
     if (!n?.html) { if (shown) { shown = null; text = ''; tag.classList.add('off'); } } else {
-      if (n.html !== text) { text = n.html; tag.innerHTML = text; w = tag.offsetWidth; h = tag.offsetHeight; } tag.style.borderLeftColor = note ? '#ff6a4a' : n.dim ? '' : AIM.color[c.sort]; tag.classList.toggle('dim', n.dim);
+      if (n.html !== text) { text = n.html; tag.innerHTML = text; dress(tag); w = tag.offsetWidth; h = tag.offsetHeight; } tag.style.borderLeftColor = note ? '#ff6a4a' : n.dim ? '' : AIM.color[c.sort]; tag.classList.toggle('dim', n.dim);
       const p = o.area && !note ? [cx, cz] : o.tag || [o.x, o.z], [X, Y] = screen(p[0], o.y ?? 3, p[1]), [tx, ty] = keepOff(min(innerWidth - w / 2 - 12, max(w / 2 + 12, X)), min(innerHeight * 0.74 - h, max(innerHeight * 0.16, max(Y, screen(p[0], 0, p[1])[1] - innerHeight * 0.22) - h - 10)), w, h), k = shown ? 0.4 : 1; px += (tx - px) * k; py += (ty - py) * k; tag.style.transform = `translate(${(px - w / 2).toFixed(1)}px,${py.toFixed(1)}px)`; if (!shown) tag.classList.remove('off'); shown = o;
     }
     const f = fullT > 0; faint.style.opacity = f ? AIM.full.opacity * min(1, fullT / 0.35) : 0; if (f) { if (faint.textContent !== fullSay) faint.textContent = fullSay; const [X, Y] = screen(st.x, 6.6, st.z); faint.style.transform = `translate(calc(${X.toFixed(1)}px - 50%),${(Y - 18).toFixed(1)}px)`; }

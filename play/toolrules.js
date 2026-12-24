@@ -1,4 +1,4 @@
-// play/toolrules.js: the big tools you manage. Every price, speed and size is up here, all of them guesses to tune. No three.js, so
+// play/toolrules.js: the big tools you manage. Every speed and size is up here, all of them guesses to tune; the prices are in play/prices.js. No three.js, so
 // dev/tools-check.mjs can run it. The game side is play/tools.js; the shop's side is play/careerplay.js.
 //
 // Small hand tools (pliers, tie twister, hog ring pliers, ratchet, impact driver, hammer, tape, levels, paint, line reel) are on your belt: never
@@ -15,6 +15,7 @@
 //     start          a new company owns it                     always: rides along whatever you load, costs no room
 //
 // Levels are for a company of your own. Quick Build has good tools at full speed in their ordinary look: no level there is null, everywhere.
+import { TOOL, STEPS } from './prices.js';
 export const ROOM = 4;                 // how much room the truck has for big tools (all of them together take 6)
 export const NEAR = 3.4;               // feet: this close and E picks it up
 /** Digging a hole by hand, Career, when no machine came along: feet a second in easy ground, and in the hard bits with the bar. */
@@ -22,23 +23,23 @@ export const HAND = { feet: 0.24, hard: 0.14, q: 0.86 };
 /** THE TABLE of tool levels: the word in the shop, how fast it works (1 = a good tool, as in Quick Build), and what getting there costs, times the
  *  tool's own price. One step at a time. What they look and sound like: shared/skins.js. Keep every tool's bare under the lowest speed it can have. */
 export const LEVELS = [
-  { name: 'Rusty', speed: 0.25, cost: 0 },
-  { name: 'Basic', speed: 0.4, cost: 1 },
-  { name: 'Blue', speed: 0.55, cost: 2.5 },
-  { name: 'Red', speed: 0.7, cost: 6 },
-  { name: 'Black', speed: 0.85, cost: 13 },
-  { name: 'Gold', speed: 1, cost: 28 },
+  { name: 'Rusty', speed: 0.25, cost: STEPS[0] },
+  { name: 'Basic', speed: 0.4, cost: STEPS[1] },
+  { name: 'Blue', speed: 0.55, cost: STEPS[2] },
+  { name: 'Red', speed: 0.7, cost: STEPS[3] },
+  { name: 'Black', speed: 0.85, cost: STEPS[4] },
+  { name: 'Gold', speed: 1, cost: STEPS[5] },
 ];
 export const TOP = LEVELS.length - 1, WORN = LEVELS[0].speed;
 export const BIG = {
-  mixbarrow: { name: 'Wheelbarrow and shovel', the: 'the wheelbarrow', for: ['set'], slow: 0.32, bare: 0.2, shared: 0.6, without: 'No wheelbarrow: you carry the mix a bag at a time', price: 180, room: 2, start: true, worn: true },
-  winch: { name: 'Come-along and stretcher bar', the: 'the come-along', for: ['mesh', 'fwire'], slow: null, price: 260, room: 0, start: true, always: true, worn: true },
-  bandsaw: { name: 'Portable band saw', the: 'the band saw', for: ['rail'], slow: 0.35, bare: 0.3, shared: 0.6, without: 'No band saw: you cut the last rail with a hacksaw', by: 'a hacksaw', price: 280, room: 1 },      // it was a cut-off saw until 2026-12-22 (OLD, below)
-  nailer: { name: 'Framing nailer', the: 'the nailer', for: ['stringer', 'board'], slow: 0.45, bare: 0.3, shared: 0.6, without: 'No nailer: hammer and nails', by: 'a hammer and nails', price: 320, room: 1 },
-  saw: { name: 'Circular saw', the: 'the circular saw', for: ['tops'], slow: 0.4, bare: 0.3, shared: 0.6, without: 'No circular saw: you cut the tops with a hand saw', by: 'a hand saw', price: 240, room: 1 },
+  mixbarrow: { name: 'Wheelbarrow and shovel', the: 'the wheelbarrow', for: ['set'], slow: 0.32, bare: 0.2, shared: 0.6, without: 'No wheelbarrow: you carry the mix a bag at a time', price: TOOL.mixbarrow, room: 2, start: true, worn: true },
+  winch: { name: 'Come-along and stretcher bar', the: 'the come-along', for: ['mesh', 'fwire'], slow: null, price: TOOL.winch, room: 0, start: true, always: true, worn: true },
+  bandsaw: { name: 'Portable band saw', the: 'the band saw', for: ['rail'], slow: 0.35, bare: 0.3, shared: 0.6, without: 'No band saw: you cut the last rail with a hacksaw', by: 'a hacksaw', price: TOOL.bandsaw, room: 1 },      // it was a cut-off saw until 2026-12-22 (OLD, below)
+  nailer: { name: 'Framing nailer', the: 'the nailer', for: ['stringer', 'board'], slow: 0.45, bare: 0.3, shared: 0.6, without: 'No nailer: hammer and nails', by: 'a hammer and nails', price: TOOL.nailer, room: 1 },
+  saw: { name: 'Circular saw', the: 'the circular saw', for: ['tops'], slow: 0.4, bare: 0.3, shared: 0.6, without: 'No circular saw: you cut the tops with a hand saw', by: 'a hand saw', price: TOOL.saw, room: 1 },
   drill: { name: 'Rotary hammer', the: 'the rotary hammer', for: ['plate'], slow: null, price: 0, room: 0, start: true, always: true },
   clamshell: { name: 'Clamshell and digging bar', the: 'the clamshell', for: ['handdig'], slow: null, price: 0, room: 0, start: true, always: true },
-  pounder: { name: 'Gas post pounder', the: 'the post pounder', for: ['drive'], slow: 0.35, bare: 0.3, without: 'No post pounder: the hand driver, one blow at a time', by: 'the hand driver', price: 600, room: 1 },      // driven line posts (fence/passes/drive.js). Last: the link sends tools by their place in this list
+  pounder: { name: 'Gas post pounder', the: 'the post pounder', for: ['drive'], slow: 0.35, bare: 0.3, without: 'No post pounder: the hand driver, one blow at a time', by: 'the hand driver', price: TOOL.pounder, room: 1 },      // driven line posts (fence/passes/drive.js). Last: the link sends tools by their place in this list
 };
 export const IDS = Object.keys(BIG);
 const BY = new Map(IDS.flatMap((id) => BIG[id].for.map((k) => [k, id]))), uniq = (a) => [...new Set(a)];

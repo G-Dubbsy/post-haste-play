@@ -42,10 +42,13 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
     if (world) { const r = world.slide(nx, nz, BODY); if (r.hit) { nx = r.x; nz = r.z; const into = st.vx * r.nx + st.vz * r.nz; if (into < 0) { st.vx -= into * r.nx; st.vz -= into * r.nz; } } }
     st.x = nx; st.z = nz; st.speed = hypot(st.x - prev.x, st.z - prev.z) / dt;
   }
-  /** With a wheelbarrow in his hands (actors/handles.js). The same keys, the same way round as walking. The one in the yard leans in mayhem/barrow.js, the tool here. */
+  /** With a wheelbarrow in his hands (actors/handles.js). The keys go by the wheelbarrow, wherever the camera looks: W pushes it the way it points, S pulls it back, D brings its
+   *  nose round to the right and A to the left. A stick the same. The one in the yard leans in mayhem/barrow.js, the tool here. */
   let clock = 0;
-  function wheel(dt, input, yaw, kind) {
-    const s = sin(yaw), c = cos(yaw), dx = -s * input.my + c * input.mx, dz = -c * input.my - s * input.mx, m = max(1, hypot(dx, dz)), was = st.heading, b = push(st, kind, { dx: dx / m, dz: dz / m, top: min((input.run ? RUN : WALK) * (LOAD[kind] ?? 1) * st.slow, st.top || 99) }, dt, world); spinV = 0; clock += dt;
+  function wheel(dt, input, kind) {
+    // a stick a little off straight ahead swings it a little. From 45 degrees on, which is W and D together, it is what it is
+    let { mx, my } = input; const off = Math.atan2(mx, my) / (PI / 4), l = hypot(mx, my); if (l > 0.05 && abs(off) < 1) { const a = off * (0.22 + 0.565 * off * off * off * Math.sign(off)); mx = sin(a) * l; my = cos(a) * l; }
+    const s = sin(st.heading), c = cos(st.heading), dx = -s * my + c * mx, dz = -c * my - s * mx, m = max(1, hypot(dx, dz)), was = st.heading, b = push(st, kind, { dx: dx / m, dz: dz / m, top: min((input.run ? RUN : WALK) * (LOAD[kind] ?? 1) * st.slow, st.top || 99) }, dt, world); spinV = 0; clock += dt;
     if (kind === 'mixbarrow') { lean(b, { sp: max(0, b.v), turn: wrap(st.heading - was) / dt, wet: 0.6, level: 0.6, time: clock }, dt); b.tilt = clamp(b.tilt, -0.42, 0.42); st.steer = clamp(b.tilt / 0.65, -1, 1); }      // the mix in it is dry: it leans and wobbles, but it stays on its wheel
     if (b.hit > 4) emit('clang', { what: 'barrow', x: st.x - sin(st.heading) * b.L, y: 1.2, z: st.z - cos(st.heading) * b.L, q: clamp(b.hit / 28, 0.12, 0.5) });
   }
@@ -78,7 +81,7 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
       if (hop.t >= T) { if (hop.dir < 0) { on = null; } else emit(hop.m.kind === 'truck' ? 'door' : 'step', { surface: 'concrete', x: hop.d.x, y: 3, z: hop.d.z, open: false, q: 0.7 }); hop.m.door(hop.d.side, false); hop = null; st.busy = false; }
     } else if (on) { if (input.use.pressed && !st.path && abs(on.state.speed) < 14) { if (on.bit?.depth > 0) later = 1.5; else if (abs(on.state.speed) < 2) getOut(); else leaving = true; } else if (later > 0) { later -= dt; if (!st.path && !(on.bit?.depth > 0)) { later = 0; getOut(); } } if (on) drive = input; }
     else {
-      const cart = st.path ? null : wheeled(st); if (!cart && st.bar) st.bar.on = null; if (st.path) follow(dt, input); else if (cart) wheel(dt, input, yaw, cart); else walk(dt, input, yaw);      // a piece of work that moves him comes first
+      const cart = st.path ? null : wheeled(st); if (!cart && st.bar) st.bar.on = null; if (st.path) follow(dt, input); else if (cart) wheel(dt, input, cart); else walk(dt, input, yaw);      // a piece of work that moves him comes first
       const n = st.path ? null : nearest(); st.near = n ? n.m.kind : null; if (n && input.use.pressed) { const c = EP.on ? doors().find((q) => myE('in:' + q.m.kind)) : n; if (c) getIn(c.m, c.d); }
       if (st.pose === 'drive' || st.pose === 'operate') st.pose = 'idle';           // off the machine any way at all (E, hopped, knocked, walked out): never seated on foot
       if (AUTO.has(st.pose) || (st.pose === 'barrow' && !st.carry)) st.pose = st.carry ? 'carry' : st.prop && CARRIED[st.prop] ? CARRIED[st.prop] : st.speed > 11 ? 'run' : st.speed > 0.6 ? 'walk' : 'idle';
