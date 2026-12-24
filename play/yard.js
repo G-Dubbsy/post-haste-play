@@ -131,7 +131,7 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
     const s = fence.sides[i]; for (const r of [14, 17, 20, 24]) for (const b of [12, 18, 24, 6]) { const [x, z, h] = spot(i, s.len - b, r); if (world.free(x, z, 4.6, auger.solid) && fence.sides.every((q) => (x - q.ax) * q.nx + (z - q.az) * q.nz > 9)) return [x, z, h]; } return null;
   }
   function wall(side) {
-    for (const r of side.runs.map((k) => fence.runs[k])) { const m = r.s0 + r.len / 2; const o = { x: side.ax + side.ux * m, z: side.az + side.uz * m, hx: r.len / 2, hz: 0.12, rot: -atan2(side.uz, side.ux), top: 5, tag: r.gate ? 'yardgate' : 'yardfence' }; if (r.gate) { r.wall = o; o.gate = r.id; } else { world.add(o); walled.set(r, o); } }      // a gate is only a wall while it is hung and shut: see gateTick
+    for (const r of side.runs.map((k) => fence.runs[k])) { const m = r.s0 + r.len / 2; const o = { x: side.ax + side.ux * m, z: side.az + side.uz * m, hx: r.len / 2, hz: 0.12, rot: -atan2(side.uz, side.ux), top: 5, tall: fence.spec.height || 5, tag: r.gate ? 'yardgate' : 'yardfence' }; if (r.gate) { r.wall = o; o.gate = r.id; } else { world.add(o); walled.set(r, o); } }      // a gate is only a wall while it is hung and shut: see gateTick
     G.onWall?.(side);
   }
   // ── A real machine in a tight yard ── what it knocks over, and what that costs whoever is driving

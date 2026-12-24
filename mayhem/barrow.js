@@ -51,7 +51,7 @@ export function makeBarrows(M) {
   }
 
   /** How many posts the bags near it are good for: 0 none. Without a yard round it (the checks) it stays as it was put there. */
-  const bagsAt = (t) => (M.yard?.mix ? M.yard.mix.at(t.cur[0], t.cur[2], t.data.fill > 0.5 ? KEEP : 0) : t.data.bags), upY = (t) => 1 - 2 * (t.cur[3] ** 2 + t.cur[5] ** 2);
+  const bagsAt = (t) => (M.yard?.mix ? M.yard.mix.at(t.cur[0], t.cur[2], t.data.fill > 0.5 ? KEEP : 0, t.id) : t.data.bags), upY = (t) => 1 - 2 * (t.cur[3] ** 2 + t.cur[5] ** 2);
   /** Full while there are bags near it, empty when there are none, when it lies on its side and just after a spill. The host works it out, the friend is told. */
   function fillUp(t) {
     const D = t.data; if (D.dry > 0) D.dry -= H; D.bags = bagsAt(t); D.calm = hypot(...t.vel) < 1.5 ? (D.calm || 0) + H : 0; const on = D.bags > 0 && !(D.dry > 0) && (D.pusher || D.glide || (D.fill > 0.5 ? upY(t) > 0.42 : upY(t) > 0.85 && D.calm > 0.5));      // empty, it has to stand on its legs, and still: rocking on its edge it would fill, go over once more and cost another bag
@@ -156,7 +156,7 @@ export function makeBarrows(M) {
   /** What was in it is on the grass, and that was a bag of concrete: 1 when there was one to lose. The bag itself goes at the next step (bill): he may have gone over by tripping on that very bag,
    *  and whoever is still busy with it would push a body that is gone. That stops the physics for good. */
   const bill = [];
-  function lost(D, x, z) { D.fill = 0; D.dry = DRY; if (!M.yard?.mix?.costs(x, z)) return 0; bill.push([x, z]); return 1; }
+  function lost(D, x, z, id = null) { D.fill = 0; D.dry = DRY; if (id !== null && M.yard?.mix?.wet?.(id)) { bill.push([x, z, id]); return 0; } if (!M.yard?.mix?.costs(x, z)) return 0; bill.push([x, z]); return 1; }
   /** Tip over: throws the handles loose, dumps wet concrete into a splat, stumbles/knocks the pusher. */
   function tip(t, p = null, dir = 1, hard = false) {
     if (!t || t.gone) return;
@@ -175,7 +175,7 @@ export function makeBarrows(M) {
 
     if (D.fill > 0.15) {
       // Wet concrete spills out to the low side
-      const sx = bx - rx * side * 1.7 + fx * 0.8, sz = bz - rz * side * 1.7 + fz * 0.8, cost = lost(D, bx, bz);
+      const sx = bx - rx * side * 1.7 + fx * 0.8, sz = bz - rz * side * 1.7 + fz * 0.8, cost = lost(D, bx, bz, t.id);
       addSplat(sx, sz, p?.id || null, 1.75);
       M.count.spill(p?.id);
       emit('barrowTip', { who: p?.id || null, x: sx, y: gy + 0.5, z: sz, wet: 1, q: 0.95, cost });
@@ -265,7 +265,7 @@ export function makeBarrows(M) {
       if (sp.wet > 0) sp.wet = max(0, sp.wet - H / 28);
       if (sp.age < 0.45 || M.level <= 0) continue;
       for (const p of F.list) {
-        if (!F.canFall(p) || p.working || p.mode !== 'free' || p.tripIn > 0 || p.y > 0.1 || p.st.bar?.hook) continue;      // (stepping to the handles is not running)
+        if (!F.canFall(p) || p.working || p.mode !== 'free' || p.tripIn > 0 || p.y + (p.st.fly || 0) > 0.1 || p.st.bar?.hook) continue;      // (stepping to the handles is not running)
         const d = hypot(p.st.x - sp.x, p.st.z - sp.z);
         if (d > sp.r) continue;
         const v = hypot(p.vx, p.vz);
@@ -320,7 +320,7 @@ export function makeBarrows(M) {
         // Knocked sideways while parked (by truck, pipe, etc.) -> spills wet concrete!
         if (D.fill > 0.15 && t.age > 0.5) {
           if (upY(t) < 0.42 || t.bang > 16) {
-            const cost = lost(D, t.cur[0], t.cur[2]);
+            const cost = lost(D, t.cur[0], t.cur[2], t.id);
             addSplat(t.cur[0], t.cur[2], D.by || null, 1.7);
             M.count.spill(D.by || null);
             emit('barrowTip', { who: D.by || null, x: t.cur[0], y: t.cur[1], z: t.cur[2], wet: 1, q: 0.85, cost });

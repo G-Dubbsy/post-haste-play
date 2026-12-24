@@ -3,7 +3,7 @@
 //   circle { x, z, r, top, tag }
 // Anything lower than 0.6 ft is stepped over. Pushing out the short way means you always slide, never stick.
 
-const MOVES = /^(car|traffic|truck|trailer|auger|loader|ex|delivery|yardthing|bin|yardrig)$/, CELL = 24, key = (i, j) => i * 73856093 ^ j * 19349663;
+const LOOSE = /^(yard(?!fence|gate|old)|traffic|delivery|truck|trailer|auger|loader|ex$|gear|bin|tree|pole|sign|hydrant)/, CELL = 24, key = (i, j) => i * 73856093 ^ j * 19349663;
 
 /** y(x, z): height of the ground there. Only for drawing; everything moves on the flat. */
 export function makeCollider(solids = [], y = () => 0) {
@@ -64,39 +64,24 @@ export function makeCollider(solids = [], y = () => 0) {
     }
     return best;
   }
-  /** The first standing thing a step from a to b goes right through: a fence, a wall, a house. Never a machine: that moves. skip as in slide. */
-  function crosses(ax, az, bx, bz, skip = null) {
-    const L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / (CELL / 2)));
+  /** The first standing box the line from a to b goes through that counts(s) says yes to. out: one that a is in already doesn't count, out of it he may. */
+  function through(ax, az, bx, bz, counts, out = false) {
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 4)); let done = null;
     for (let k = 0; k <= n; k++) {
-      const list = grid.get(key(Math.floor((ax + (bx - ax) * k / n) / CELL), Math.floor((az + (bz - az) * k / n) / CELL)));
+      const g = key(Math.floor((ax + (bx - ax) * k / n) / CELL), Math.floor((az + (bz - az) * k / n) / CELL)); if (g === done) continue; done = g; const list = grid.get(g);
       if (list) for (const s of list) {
-        if (s.r != null || s.off || (s.top ?? 9) < 2.5 || MOVES.test(s.tag || '') || (skip && skip(s))) continue; const c = Math.cos(s.rot || 0), q = Math.sin(s.rot || 0); let t0 = 0, t1 = 1, ok = true;
-        for (const [o, d, h] of [[(ax - s.x) * c - (az - s.z) * q, (bx - ax) * c - (bz - az) * q, s.hx], [(ax - s.x) * q + (az - s.z) * c, (bx - ax) * q + (bz - az) * c, s.hz]]) { if (Math.abs(d) < 1e-9) { if (Math.abs(o) > h) { ok = false; break; } continue; } const a = (-h - o) / d, b = (h - o) / d; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); if (t0 > t1) { ok = false; break; } }
+        if (s.r != null || s.off || !counts(s)) continue; const c = Math.cos(s.rot || 0), q = Math.sin(s.rot || 0), ox = (ax - s.x) * c - (az - s.z) * q, oz = (ax - s.x) * q + (az - s.z) * c; let t0 = 0, t1 = 1, ok = !(out && Math.abs(ox) < s.hx && Math.abs(oz) < s.hz);
+        if (ok) for (const [o, d, h] of [[ox, (bx - ax) * c - (bz - az) * q, s.hx], [oz, (bx - ax) * q + (bz - az) * c, s.hz]]) { if (Math.abs(d) < 1e-9) { if (Math.abs(o) > h) { ok = false; break; } continue; } const a = (-h - o) / d, b = (h - o) / d; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); if (t0 > t1) { ok = false; break; } }
         if (ok) return s;
       }
     }
     return null;
   }
+  /** A step from a to b: the fence, wall or house it goes right through, or null. Never a machine: that moves. skip as in slide. */
+  const crosses = (ax, az, bx, bz, skip = null) => through(ax, az, bx, bz, (s) => (s.top ?? 9) >= 2.5 && s.tag !== 'car' && !LOOSE.test(s.tag || '') && !(skip && skip(s)));
+  /** Is there a fence or a wall between a and b, for reaching over or working there? What rolls away, lies loose or grows doesn't count. */
+  const wall = (s) => (s.top ?? 9) >= 2 && !LOOSE.test(s.tag || ''), cross = (ax, az, bx, bz) => !!through(ax, az, bx, bz, wall, true);
   /** True when a circle fits here. */
   const free = (x, z, r, skip) => { slide(x, z, r, skip); return !out.hit; };
-  /** Is there a fence or a wall between a and b, at the height of a man? What rolls away, lies loose or grows doesn't count. */
-  const MOVES = /^(yard(?!fence|gate|old)|traffic|delivery|truck|trailer|auger|loader|ex$|gear|bin|tree|pole|sign|hydrant)/;
-  function cross(ax, az, bx, bz) {
-    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 4)); let done = 0;
-    for (let k = 0; k <= n; k++) {
-      const g = key(Math.floor((ax + (bx - ax) * k / n) / CELL), Math.floor((az + (bz - az) * k / n) / CELL)); if (k && g === done) continue; done = g;
-      for (const s of grid.get(g) || []) {
-        if (s.r != null || s.off || (s.top ?? 9) < 2 || MOVES.test(s.tag || '')) continue;
-        const c = Math.cos(s.rot || 0), q = Math.sin(s.rot || 0), ox = (ax - s.x) * c - (az - s.z) * q, oz = (ax - s.x) * q + (az - s.z) * c, dx = (bx - ax) * c - (bz - az) * q, dz = (bx - ax) * q + (bz - az) * c; let t0 = 0, t1 = 1, ok = true;
-        if (Math.abs(ox) < s.hx && Math.abs(oz) < s.hz) continue;                 // he stands in it already: out he may
-        for (const [o, d, h] of [[ox, dx, s.hx], [oz, dz, s.hz]]) {
-          if (Math.abs(d) < 1e-9) { if (Math.abs(o) > h) ok = false; continue; }
-          const a = (-h - o) / d, b = (h - o) / d; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); if (t0 > t1) ok = false;
-        }
-        if (ok) return true;
-      }
-    }
-    return false;
-  }
   return { add, remove, slide, ray, crosses, free, cross, y };
 }

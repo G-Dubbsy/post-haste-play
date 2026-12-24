@@ -17,6 +17,8 @@ export const BARROW = { here: true, fill: 1 };
 const PLUMB = fallBands(0.6, 5.4), FULL = [[0.068, 0.14, 0.24, 0.34], [0.111, 0.165, 0.24, 0.315]];
 /** A bad wheelbarrow slops: a lump this big (1 = a full hole) comes out by itself every so many seconds, as big as its jump says. By hand there is hardly anything to slop. */
 const SLOP = 0.065, EVERY = 1.1;
+/** No hose near the wheelbarrow: the water comes by the pail, and that is so many seconds more for a full hole, whatever wheelbarrow it is. */
+export const PAIL = 4;
 const CURE = 2.1, HOLD = 0.45, STAND = { hollow: 0.42, solid: 0.2 };
 // What the ground does to a post standing in it. grip: how far the concrete has gone off (0..1) before it starts to hold, and when it's solid.
 // push: how easily you move it. flow: how fast it fills. drift: wanders by itself. bob: rocks like a float.
@@ -47,7 +49,7 @@ export function makeSet(ctx, side, rev = true, live = null) {
   const start = (p, again = false) => {
     P.fix = ''; P.near = 9;
     P.fill = p.fill || 0; P.cure = 0; off = false; P.bias = leanRight(p, L.ux, L.uz) * 1.15; P.lean = again ? leanRight(p, L.ux, L.uz) : P.bias * 0.6 + p.ground.tilt; P.leanV = 0; P.grip = 0; away = 0; calm = 0;
-    F = FEEL[p.ground.soil] || FEEL.loam; way = p.ground.tilt < 0 ? -1 : 1; jolt = again ? 9 : 0; P.note = F.note || ''; if (!again) P.bias += way * (F.back || 0);
+    F = FEEL[p.ground.soil] || FEEL.loam; way = p.ground.tilt < 0 ? -1 : 1; jolt = again ? 9 : 0; P.pail = ctx.water?.() === false; if (P.pail && !f.pails) { f.pails = 1; ctx.emit('digNote', { text: 'No water near: you carry it by the pail. Bring the end of the garden hose close and the mix goes faster', who: 'you' }); } P.note = F.note || ''; if (!again) P.bias += way * (F.back || 0);
     if (again) P.phase = P.fill < ENOUGH ? 'pour' : 'plumb'; else if (hollow && P.fill < ENOUGH) P.phase = 'pour'; else stand(p);
   };
   /** Into the hole with it: dry for a wood post, into the wet concrete for a hollow one. */
@@ -143,7 +145,7 @@ export function makeSet(ctx, side, rev = true, live = null) {
     if (live && p.state !== 'hole' && p.state !== 'post') { pick(); return; }      // it is not there any more
     if (P.phase === 'pour') {
       HD = handOn(ctx, 'set'); if (act && P.fill < 1.36) {
-        player.pose = barrow() ? (L.st > 0 ? 'scoopL' : 'scoopR') : 'pour'; player.carry = barrow() ? 'shovel' : 'bag'; P.fill += dt * (0.6 + 0.12 * ctx.flow()) * (F.flow || 1) * (ctx.pace?.('set') ?? 1) * (1 - 0.4 * HD.jump) / (1 + p.hole.wide * 0.5) / (p.terminal ? 1.3 : 1); if (HD.jump && (slop -= dt) <= 0) { slop = EVERY * (1 + 0.5 * wob(p.id + 9, P.t * 3)); P.fill = Math.min(1.36, P.fill + SLOP * HD.jump * (barrow() || mixed ? 1 : Math.min(1, (ctx.pace?.('set') ?? 1) * 4))); ctx.emit('splash', { x: p.x, y: 0.3, z: p.z, q: 0.3 + 0.4 * HD.jump }); }
+        player.pose = barrow() ? (L.st > 0 ? 'scoopL' : 'scoopR') : 'pour'; player.carry = barrow() ? 'shovel' : 'bag'; const r = (0.6 + 0.12 * ctx.flow()) * (F.flow || 1) * (ctx.pace?.('set') ?? 1) * (1 - 0.4 * HD.jump) / (1 + p.hole.wide * 0.5) / (p.terminal ? 1.3 : 1); P.fill += dt * (P.pail ? r / (1 + r * PAIL) : r); if (HD.jump && (slop -= dt) <= 0) { slop = EVERY * (1 + 0.5 * wob(p.id + 9, P.t * 3)); P.fill = Math.min(1.36, P.fill + SLOP * HD.jump * (barrow() || mixed ? 1 : Math.min(1, (ctx.pace?.('set') ?? 1) * 4))); ctx.emit('splash', { x: p.x, y: 0.3, z: p.z, q: 0.3 + 0.4 * HD.jump }); }
         splash -= dt; if (splash <= 0) { splash = 0.12; ctx.emit('pour', { x: p.x, y: 0.2, z: p.z, q: clamp(P.fill), over: P.fill > 1.1 }); }
       }
       p.fill = P.fill; if (P.fill >= 1.36 || (!act && P.fill >= ENOUGH) || (away > 0.5 && P.fill > 0.3)) { away = 0; if (p.state === 'post') { P.phase = 'plumb'; P.leanV = P.lean > 0 ? 10 : -10; } else { stand(p); P.short = P.fill < ENOUGH; } }
@@ -163,7 +165,7 @@ export function makeSet(ctx, side, rev = true, live = null) {
   };
   P.guide = () => {
     const p = P.post; if (!p) return { x: 0, z: 0, label: P.phase === 'wait' ? 'Next hole is coming' : '' };
-    if (P.phase === 'pour') return { x: p.x, z: p.z, label: P.fill > 0.97 ? 'Let go!' : 'Pour', fill: P.fill, on: true, live: [row('Concrete', P.fill - 1, full(), { fill: true })] };
+    if (P.phase === 'pour') return { x: p.x, z: p.z, label: P.fill > 0.97 ? 'Let go!' : P.pail ? 'Pour. Water by the pail, the hose is too far away' : 'Pour', fill: P.fill, on: true, live: [row('Concrete', P.fill - 1, full(), { fill: true })] };
     if (P.phase === 'plumb') return { x: p.x, z: p.z, key: [deep ? 'W S' : 'A D', !P.plumb && P.grip < 0.9 ? (deep ? (P.lean * face > 0 ? 'pull it toward you' : 'push it away') : P.lean * face > 0 ? 'push it left' : 'push it right') : 'plumb, hold it there'], lean: P.lean, fill: P.fill, on: true, or: ['Space', 'leave it like that'], live: [row('Plumb', P.lean * face, PLUMB), row('Concrete', P.fill - 1, full(), { fill: true })], sofar: worth(rests(), highOf(p)) };
     if (P.fix) return { x: p.x, z: p.z, label: '', key: ['Q', redo > 0 ? `keep digging. ${Math.round(redo * 100)}%` : P.fix === 'ream' ? `hold to ream it over, ${missOf(p).d > 0.3 ? `${inches(missOf(p).d)} off` : 'it is crooked'}` : `hold to fill it and dig a new one, ${inches(missOf(p).d)} off`], or: redo > 0 ? null : ['Space', 'good enough'] };
     return { x: p.x, z: p.z, label: P.near < 3 ? !hollow || p.fill >= ENOUGH || p.state === 'post' ? 'Hold to set the post' : 'Hold to pour the concrete' : 'To the next hole' };

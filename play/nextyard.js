@@ -9,7 +9,7 @@ import { curbOf, carsInWay, routeTo } from './career.js';
 import { roomFor } from './route.js';
 import { stream } from '../gen/rand.js';
 
-export const LEAVE = /^([abfw]\d),(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/;
+export const LEAVE = /^([a-z]\d),(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/;
 export function nextAt(S, seed, done, want = {}, memory = null) {
   const L = S.sites.filter((l) => l !== S.customer && !done.includes(l.key)), R = stream(seed, `next/${done.length}/${S.at}`);
   for (const l of R.shuffle([...L])) { const J = projectAt(S, seed, l, want, memory); if (J && (!want.shape || J.shape === want.shape)) return l.key; } return null;

@@ -90,6 +90,7 @@ export function makePeople(T, seed, { emit = () => {} } = {}) {
   /** A post that is plainly wrong: out they come to look at it. */
   let odd = null;
   function customerDoes(p, dt, W) {
+    if (p.away && p.mode === 'inside') { if (win) { win.want = 0; win.wave = 0; win.peek += -win.peek * Math.min(1, dt * 2.4); } return; }      // Career: nobody home today (play/moods.js)
     if (odd && (odd.t -= dt) <= 0) odd = null; const P = odd && (p.mode === 'watch' || p.mode === 'visit') ? { ...W.player, x: odd.x, z: odd.z } : W.player; comeOut -= dt; cheer = Math.max(0, cheer - dt);
     if (win) { win.until -= dt; if (p.mode !== 'inside') win.want = 0; else if (win.until < 0) { win.want = win.want ? 0 : 1; win.until = win.want ? R.range(5, 12) : R.range(6, 16); win.side = R.pick([1, -1]); } win.peek += (win.want - win.peek) * Math.min(1, dt * 2.4); const a = wrap(headTo(P.x - win.x, P.z - win.z) - (win.rot + Math.PI)); win.look = clamp(-a, -1, 1); win.wave = win.want && Math.hypot(P.x - win.x, P.z - win.z) < 45 && win.until < 4 && win.until > 1.5 ? 1 : 0; }
     if (p.mode === 'inside') { if (comeOut < 0 && (!win || win.peek < 0.1 || (win.want = 0)) && !busy(cust) && W.time > 7 && W.time < 22 && Math.hypot(P.x - cust.foot[0], P.z - cust.foot[1]) < 170) exit(p, cust, () => { p.free = false; seek(p, P); }); }

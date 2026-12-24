@@ -120,7 +120,7 @@ export function makeTroubles(M, yard = null) {
       if (gh.mounds.some((q) => !q.plugged)) burrow(); else leaveTown(m, gh.by);
     } else if (gh.phase === 'under') { const t = gh.tun; t.t += H; const k = min(1, t.t / t.dur); t.x = lerp(t.ax, t.bx, k) + sin(k * 14) * 0.5; t.z = lerp(t.az, t.bz, k) + cos(k * 11) * 0.5; if (k >= 1) { if (gh.mounds[t.i].plugged) { gh.head = t.i; gh.phase = 'down'; gh.tun = null; } else come(t.i); } }
     for (const p of F.list) {                                                   // a boot in a burrow, at a run
-      if (!F.canFall(p) || p.working || p.mode !== 'free' || p.tripIn > 0 || p.y > 0.1) continue; const v = hypot(p.vx, p.vz); if (v < 9.5) continue;
+      if (!F.canFall(p) || p.working || p.mode !== 'free' || p.tripIn > 0 || p.y + (p.st.fly || 0) > 0.1) continue; const v = hypot(p.vx, p.vz); if (v < 9.5) continue;
       const q = gh.mounds.find((b) => !b.plugged && b.hole < 0 && far(p, b.x, b.z) < 0.9); if (!q) continue; p.tripIn = 1.4; F.stumble(p, p.vx * 0.85, p.vz * 0.85, { dur: 0.6, by: 'groundhog' }); emit('dirt', { who: p.id, x: q.x, y: 0.3, z: q.z, q: 0.6 });
     }
   }
@@ -142,7 +142,7 @@ export function makeTroubles(M, yard = null) {
     } else { sp.wet -= H / 45; if (sp.wet <= 0) { sp.wet = 0; sp.active = false; return; } }
     if (sp.wet < 0.2) return;
     for (const p of F.list) {
-      if (!F.canFall(p) || p.working || p.mode !== 'free' || p.tripIn > 0 || p.y > 0.1 || far(p, sp.x, sp.z) > sp.mudR * 0.96) continue; const v = hypot(p.vx, p.vz); if (v < 10.5) continue;
+      if (!F.canFall(p) || p.working || p.mode !== 'free' || p.tripIn > 0 || p.y + (p.st.fly || 0) > 0.1 || far(p, sp.x, sp.z) > sp.mudR * 0.96) continue; const v = hypot(p.vx, p.vz); if (v < 10.5) continue;
       const dx = p.vx / v, dz = p.vz / v; p.tripIn = 1.6; p.mud.front = min(1, p.mud.front + 0.35); p.mud.back = min(1, p.mud.back + 0.35); p.mud.n++;
       if (full() && R.chance(0.45)) F.knock(p, { v: [dx * v * 1.25, 5.2, dz * v * 1.25], spin: [-dz * 5.4, p.rng.range(-2, 2), dx * 5.4], by: 'mud', how: 'mud', speed: v });                                          // feet go first
       else F.stumble(p, dx * v * 1.35, dz * v * 1.35, { dur: 1.05, by: 'mud' });                                                                                                               // arms going, still travelling

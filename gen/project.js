@@ -11,7 +11,7 @@
 // Gates: side = the line from point k to point k + 1, at = feet along it.
 import { stream } from './rand.js';
 import { lotToWorld } from './lot.js';
-import { solidsAt, gapTo, sortSolids } from './solids.js';
+import { fenceTall, solidsAt, gapTo, sortSolids } from './solids.js';
 import { specFor, makeFence } from '../fence/model.js';
 import { poolLayout, clearForPool } from './pool.js';
 import { woodWords } from '../fence/wood.js';
@@ -19,6 +19,7 @@ import { withOld } from '../fence/old.js';
 import { tempLayout } from './temp.js';
 import { tempWords } from '../fence/temp.js';
 import { farmProject } from './farm.js';
+import { placeProject } from './places.js';
 
 const { abs, min, max, hypot } = Math;
 export const SHAPES = ['temp', 'pool', 'compound', 'back', 'neighbour', 'both', 'jog', 'drive', 'front', 'dogrun'];
@@ -149,7 +150,7 @@ function within(pts, x, z, off) {
 }
 
 export function makeProject(S, seed, want = {}, k = 0) {
-  if (S.customer.field) return farmProject(S, seed, want, k); if (want.kind === 'farm' || want.shape === 'farm') return null;      // farm fence goes on the field and nowhere else (gen/farm.js)
+  if (S.customer.place) return placeProject(S, seed, want, k); if (S.customer.field) return farmProject(S, seed, want, k); if (want.kind === 'farm' || want.shape === 'farm') return null;      // farm fence goes on the field and nowhere else (gen/farm.js)
   const R = stream(seed, k ? `project/${k}` : 'project'), C = S.customer, at = (x, z) => lotToWorld(C, x, z);
   // what the link asks for narrows the dice: kind=temp is the temp shape, kind=wood or kind=chain never rolls a pool or temp panels, an old fence to tear out (old=chain) rolls a back yard
   const oldAsked = want.old === 'chain' || want.old === 'wood' || want.old === '1', odds = ODDS.filter(([s]) => (!want.kind || (s !== 'pool' && s !== 'temp')) && (!oldAsked || WOOD.includes(s)));
@@ -196,7 +197,7 @@ export function dressProject(S, J) {
   for (const t of J.things) if (t.t === 'pool') clearForPool(S, t);
   for (const t of J.things) { const T = THINGS[t.t], it = { t: t.t, x: t.x, z: t.z, rot: t.rot, r: 0.5, col: t.col, solid: T.solid, ...(t.hw ? { hw: t.hw, hd: t.hd } : {}), ...(t.wx ? { wx: t.wx, wz: t.wz } : {}) }; C.items.push(it);
     if (T.solid) { const [x, z] = lotToWorld(C, t.x, t.z); S.solids.push(T.solid.length === 1 ? { x, z, r: T.solid[0], top: 8, tag: t.t } : { x, z, hx: T.solid[0], hz: T.solid[1], rot: C.rot + t.rot, top: 9, tag: t.t }); Object.assign(S.solids.at(-1), { of: it, lot: C }); } }
-  for (const f of J.fences) { C.fences.push(f); const [ax, az] = lotToWorld(C, ...f.a), [bx, bz] = lotToWorld(C, ...f.b), L = hypot(bx - ax, bz - az); S.solids.push({ x: (ax + bx) / 2, z: (az + bz) / 2, hx: L / 2, hz: 0.25, rot: -Math.atan2(bz - az, bx - ax), top: 7, tag: 'fence' }); }
+  for (const f of J.fences) { C.fences.push(f); const [ax, az] = lotToWorld(C, ...f.a), [bx, bz] = lotToWorld(C, ...f.b), L = hypot(bx - ax, bz - az); S.solids.push({ x: (ax + bx) / 2, z: (az + bz) / 2, hx: L / 2, hz: 0.25, rot: -Math.atan2(bz - az, bx - ax), top: 7, tag: 'fence', tall: fenceTall(f) }); }
   sortSolids(S);
 }
 

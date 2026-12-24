@@ -196,6 +196,8 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
   }
   /** What rides on the trailer, not in the truck's box or on its rack: there it lies once it is on (play/cargo.js). */
   const rides = (k) => !!TH || k === 'panel' || k === 'mesh' || k === 'gate';
+  /** A closed box: bags go in over the tailgate, so only from behind it, as long as somebody can stand there. */
+  const overGate = (k) => k === 'concrete' && !!truck.spec.shut && bedPads().some((p) => p.key.endsWith(':back')), behind = () => { const o = truck.state; return (st.x - o.x) * sin(o.heading) + (st.z - o.z) * cos(o.heading) > truck.spec.hz - 3; };
   /** Things go onto the truck now: at the shop, or the fence is up and he clears the yard (play/shopload.js). */
   const onto = () => L.shop || L.tidy;
   const stockAt = (p, k) => (p.sp ? p.sp.have[k] : onTruck[k]);
@@ -253,9 +255,9 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
     fell(k, x, z, h) { return lay(k, 1, ...middle({ k, n: 1 }, x, z, h), h); },
     takeOne(q) { less(q); tell({ g1: q.id, k1: q.k }); gain(q.k); return true; },
     /** The storage places: each orange box as big as it is painted, and the pad beside the trailer. */
-    places() { if (!L.ready || !(foot() || PT?.())) return []; const T0 = pad(); return [...spots.map((sp, i) => ({ key: `store:${i}`, sp, x: sp.x, z: sp.z, h: sp.h, w: BOX.w, d: BOX.d, any: KINDS.some((k) => sp.have[k] > 0) })), ...(!onto() || (arm && rides(arm.k)) ? [{ ...T0, trailer: onto(), any: !TH && !L.tidy && KINDS.some((k) => onTruck[k] > 0) }] : []), ...(onto() ? bedPads().map((p) => ({ ...p, any: false })) : [])]; },
+    places() { if (!L.ready || !(foot() || PT?.())) return []; const T0 = pad(); return [...spots.map((sp, i) => ({ key: `store:${i}`, sp, x: sp.x, z: sp.z, h: sp.h, w: BOX.w, d: BOX.d, any: KINDS.some((k) => sp.have[k] > 0) })), ...(!onto() || (arm && rides(arm.k)) ? [{ ...T0, trailer: onto(), any: !TH && !L.tidy && KINDS.some((k) => onTruck[k] > 0) }] : []), ...(onto() ? bedPads().filter((p) => !overGate(arm?.k) || p.key.endsWith(':back')).map((p) => ({ ...p, any: false })) : [])]; },
     /** At the shop: where to go with this, the nearest spot for it. */
-    spotFor(k = null, x = st.x, z = st.z) { const R = !!k && rides(k), P = R && PT?.() ? [pad()] : bedPads(), b = [...P].sort((p, q) => hypot(p.x - x, p.z - z) - hypot(q.x - x, q.z - z))[0] || trailer.state; return [b.x, 5, b.z, R ? 'Trailer' : 'Truck']; },      // temp fence: everything is taken off the trailer itself, the pad is only for putting it back
+    spotFor(k = null, x = st.x, z = st.z) { const R = !!k && rides(k), P = R && PT?.() ? [pad()] : bedPads().filter((p) => !overGate(k) || p.key.endsWith(':back')), b = [...P].sort((p, q) => hypot(p.x - x, p.z - z) - hypot(q.x - x, q.z - z))[0] || trailer.state; return [b.x, 5, b.z, R ? 'Trailer' : 'Truck']; },      // temp fence: everything is taken off the trailer itself, the pad is only for putting it back
     canStore: (c) => !!BACK[c], /** Swinging a post or a pipe round: let go now and one of them flies. */ get flying() { return !!arm && (arm.k === 'posts' || arm.k === 'pipe') && !!L.swing && abs(you()?.pipe?.om || 0) > 2.4; }, /** Is Space held down? (play/aim.js) */ swing: false,
     /** Temp fence: the stacks on the trailer. deckObj: what is drawn of each (play/temp.js). */
     decks() { if (!TH || !L.ready || L.shop) return []; const s = trailer.state; return Object.entries(DECK).filter(([k]) => onTruck[k] > 0).map(([k, [x, z, a, b]]) => { const p = trailer.at(x, z); return { k, n: onTruck[k], obj: onDeck(k), zone: { ...zoneAt(p.x, p.z, AIM.round), h: s.heading, c: cos(s.heading), s: sin(s.heading), a, b, top: 3, spot: false } }; }); }, fromDeck(k) { const why = L.room(k); if (why !== true) return why; if (onTruck[k] <= 0) return 'none'; takeOff(k, 1); gain(k); return true; },
@@ -285,7 +287,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
     word: (k) => WORD[k],
     // ── At the shop (play/shopload.js) ── shop: is there loading going on. shopAt(x, z): is that at the shop. space(k, n): how many of them the truck still takes. The host puts the piles there
     /** The fence is up: what is left lying goes on the truck. cart(true): the wheelbarrow he is pushing as well, cart(): could it from here. */ tidy: false, cart: null,
-    shop: false, shopAt: null, shopMid: null, space: null, close: (pad = 1.5) => byTruck(st.x, st.z, pad), /** What is in his arms goes on the truck from here. */ get onIt() { return onto() && !!arm && !me.on && L.close() && (!L.space || L.space(arm.k, 1) > 0); }, stock: (k, n, x, z, h) => lay(k, n, x, z, h), more(q, n) { loose = loose.filter((o) => o !== q); q.g.removeFromParent(); lay(q.k, q.n + n, q.x, q.z, q.h, q.id); }, fewer: (q, n) => less(q, n),
+    shop: false, shopAt: null, shopMid: null, space: null, close: (pad = 1.5) => byTruck(st.x, st.z, pad) && (!overGate(arm?.k) || !onto() || behind()), /** What is in his arms goes on the truck from here. */ get onIt() { return onto() && !!arm && !me.on && L.close() && (!L.space || L.space(arm.k, 1) > 0); }, stock: (k, n, x, z, h) => lay(k, n, x, z, h), more(q, n) { loose = loose.filter((o) => o !== q); q.g.removeFromParent(); lay(q.k, q.n + n, q.x, q.z, q.h, q.id); }, fewer: (q, n) => less(q, n),
     /** Temp fence: what is in his arms, for duo/tempwork.js. use: one of them is on the fence now. next: what to fetch, and the nearest place that has it. */
     hold: !TH ? null : {
       get k() { return arm?.k || null; }, get n() { return arm?.n || 0; }, get word() { return arm ? WORD[arm.k].replace('the ', '') : ''; }, get say() { return arm ? T.count(arm.k, arm.n) : ''; },

@@ -10,7 +10,7 @@ import { pathRect } from '../gen/paved.js';
 import { FIELD_WORK, FIELD_PEN } from './field.js';
 import { drawCountry, drawLines, cropOf } from './country.js';
 
-const CONC = '#b9b4aa', ROADC = '#706f70', DRIVE = { gravel: ['#a09a8e', SKIN.dirt], asphalt: ['#5f5e61', SKIN.asphalt], concrete: ['#b3ada2', SKIN.concrete], paver: ['#a28c78', SKIN.paver] };
+const CONC = '#b9b4aa', ROADC = '#706f70', DRIVE = { gravel: ['#a09a8e', SKIN.dirt], asphalt: ['#5f5e61', SKIN.asphalt], concrete: ['#b3ada2', SKIN.concrete], paver: ['#a28c78', SKIN.paver], sand: ['#d8c596', SKIN.dirt], clay: ['#b0714a', SKIN.dirt] };
 const RD = -0.45;
 
 export function lawnTint(S, lot) {
@@ -103,7 +103,7 @@ function lotGround(b, S, l) {
     if (l.field) { const g = S.field.gap, dirt = C('#8a7452'); for (const [x, z, rx, rz, t] of [[g.x, g.z, 9, 4.4, 0], [g.x, g.z, 5.5, 5.4, 0.006], [...S.field.trough, 6, 4.2, 0]]) b.poly(Array.from({ length: 14 }, (_, i) => { const a = -i / 14 * 6.2832, k = 0.86 + 0.14 * Math.sin(i * 2.4 + x); return [x + Math.cos(a) * rx * k, 0.022 + t, z + Math.sin(a) * rz * k]; }), dirt, SKIN.dirt); }
     const s = l.side > 0 ? -1 : 1, d = l.house.drive, [dc, dk] = DRIVE[d.mat], ua = l.u + s * d.x0, ub = l.u + s * d.x1, vz = (z) => l.v - l.side * z;
     strip(b, Math.min(ua, ub), Math.max(ua, ub), Math.min(vz(0), vz(d.z0)), Math.max(vz(0), vz(d.z0)), 0.06, C(dc), dk, undefined, 0.08);
-    for (const p of l.house.pads || []) { const [pc, pk] = DRIVE[p.mat], a = l.u + s * p.x0, e = l.u + s * p.x1; strip(b, Math.min(a, e), Math.max(a, e), Math.min(vz(p.z0), vz(p.z1)), Math.max(vz(p.z0), vz(p.z1)), p.mat === 'gravel' ? 0.035 : 0.055, C(pc), pk, undefined, 0.08); }
+    for (const p of l.house.pads || []) { const [pc, pk] = DRIVE[p.mat], a = l.u + s * p.x0, e = l.u + s * p.x1; strip(b, Math.min(a, e), Math.max(a, e), Math.min(vz(p.z0), vz(p.z1)), Math.max(vz(p.z0), vz(p.z1)), /gravel|sand|clay/.test(p.mat) ? 0.035 : 0.055, C(pc), pk, undefined, 0.08); }
 }
 
 /** Front path from the porch steps to the sidewalk or the driveway. In lot feet. */

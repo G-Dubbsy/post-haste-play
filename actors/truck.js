@@ -98,10 +98,11 @@ function buildDoor() {                                                      // h
   const S = new Shape(); S.slab([[0.04, 1.98], [2.58, 1.98], [2.58, 4.68], [0.04, 4.68]], 0.24, 0, CREAM, { bevel: 0.05 }); S.box(0.03, 0.46, 2.5, -0.13, 3.2, 1.3, ORANGE, { r: 0 }); S.box(0.05, 0.1, 0.5, -0.14, 4.2, 2.2, BLACK); S.box(0.1, 2.2, 2.2, 0.13, 3.4, 1.3, '#4b4a46'); S.box(0.2, 0.12, 1.2, 0.2, 3.9, 1.3, '#2a2a2a');
   return S;
 }
-function logo() {
+/** The company's name for the doors, in the two inks that show on this truck. */
+function logo([ORANGE, NAVY] = ['#e2581c', '#25313a']) {
   const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d'); g.fillStyle = ORANGE; g.textAlign = 'center';
-  g.font = 'italic 900 92px "Arial Black", Impact, sans-serif'; g.fillText('POST HASTE', 256, 108, 490); g.fillStyle = '#25313a'; g.font = '700 44px Arial, sans-serif'; g.fillText('FENCE CO.', 256, 168);
-  g.strokeStyle = '#25313a'; g.lineWidth = 8; g.beginPath(); for (let i = 0; i < 9; i++) { g.moveTo(96 + i * 40, 226); g.lineTo(96 + i * 40, 190); } g.moveTo(84, 200); g.lineTo(428, 200); g.stroke();
+  g.font = 'italic 900 92px "Arial Black", Impact, sans-serif'; g.fillText('POST HASTE', 256, 108, 490); g.fillStyle = NAVY; g.font = '700 44px Arial, sans-serif'; g.fillText('FENCE CO.', 256, 168);
+  g.strokeStyle = NAVY; g.lineWidth = 8; g.beginPath(); for (let i = 0; i < 9; i++) { g.moveTo(96 + i * 40, 226); g.lineTo(96 + i * 40, 190); } g.moveTo(84, 200); g.lineTo(428, 200); g.stroke();
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return new THREE.MeshLambertMaterial({ map: t, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 });
 }
 function pane(...pts) { const g = new THREE.BufferGeometry(), v = []; for (let i = 1; i < pts.length - 1; i++) v.push(...pts[0], ...pts[i], ...pts[i + 1]); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals(); return g; }
@@ -134,12 +135,12 @@ function flip(g) { for (const k of ['position', 'normal', 'color']) { const a = 
 const GRIP = { road: 1, concrete: 1, gravel: 0.72, grass: 0.74, dirt: 0.7 };
 const words2 = () => { const t = new THREE.CanvasTexture(words()); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return new THREE.MeshLambertMaterial({ map: t, transparent: true, depthWrite: false }); };
 /** id: which truck it is (actors/trucks.js). truck.id says which one is in use, on both players' screens; truck.become(id) makes it another one where it stands. */
-export function makeTruck({ x = 0, z = 0, heading = 0, world = null, surface = () => 'road', id = 'old' } = {}) {
+export function makeTruck({ x = 0, z = 0, heading = 0, world = null, surface = () => 'road', id = 'crew' } = {}) {
   // the shell stays the same whatever truck it is, so what others hung on it (the load, the seat) stays put; the model goes in and out of it
   const obj = new THREE.Group(), body = new THREE.Group(), seat = new THREE.Object3D(); obj.add(body); body.add(seat); obj.rotation.order = body.rotation.order = 'YXZ'; const built = new Map(), kept = {}; let P = truckOf(id), D = P.drive, BASE = P.rear - P.front, G = null;
   function dressAs(to) {
     if (G) for (const o of G.all) o.removeFromParent(); P = truckOf(to); D = P.drive; BASE = P.rear - P.front; const own = has(P.model) ? P.model : 'code';
-    if (!built.has(own)) { const g = truckModel(P.decal === 'words' ? (words2.m ||= words2()) : (logo.m ||= logo()), P) || buildTruck(); g.obj.remove(g.body); g.all = [...g.obj.children, g.body]; built.set(own, g); }
+    if (!built.has(own)) { const g = truckModel(P.decal === 'words' ? (words2.m ||= words2()) : ((logo.by ||= {})[P.id] ||= logo(P.decal)), P) || buildTruck(); g.obj.remove(g.body); g.all = [...g.obj.children, g.body]; built.set(own, g); }
     G = built.get(own); for (const o of G.all) (o === G.body ? body : obj).add(o); seat.position.set(...P.seat);
   }
   dressAs(id); const wear = makeWear('truck'), st = { x, z, heading, speed: 0, steer: 0, side: 0, yawRate: 0, brake: false, reverse: false, rate: 0, surface: 'road', slip: 0, hit: 0, odo: 0, door: 0, on: false };
@@ -159,7 +160,7 @@ export function makeTruck({ x = 0, z = 0, heading = 0, world = null, surface = (
     if (soft && abs(v) > 45 && abs(v) > top) v = near(v, max(45, top) * sign(v), 10 * dt);
     st.brake = brake || (drive && abs(v) < 0.4 && gas === 0); st.reverse = v < -0.3 || (gas < 0 && v <= 0.8);
     // steering: full lock at a crawl, gentle at speed so it never snaps round
-    const lim = min(D.lock, 27 * grip * BASE / max(1, v * v)), want = turn * lim, rate = abs(want) < abs(st.steer) || want * st.steer < 0 ? 4.6 : 2.5; st.steer = near(st.steer, want, rate * dt * (0.35 + 0.65 * min(1, lim / 0.3)));
+    const lim = min(D.lock, 27 * (D.hold || 1) * grip * BASE / max(1, v * v)), want = turn * lim, rate = abs(want) < abs(st.steer) || want * st.steer < 0 ? 4.6 : 2.5 * (D.quick || 1); st.steer = near(st.steer, want, rate * dt * (0.35 + 0.65 * min(1, lim / 0.3)));
     const yaw = v * Math.tan(st.steer) / BASE * (hand && abs(v) > 12 ? 1.55 : 1); st.yawRate += (yaw - st.yawRate) * (1 - exp(-dt * 12)); st.heading -= st.yawRate * dt;
     // the back steps out a little when you push it
     const push = v * st.yawRate, hold = (hand ? 1.9 : 7.5) * grip; st.side += (push * 0.14 * (hand ? 3.2 : 1) - st.side * hold) * dt; st.side = clamp(st.side, -14, 14); st.slip = clamp((abs(st.side) - 1.6) / 4 + (brake && abs(v) > 22 ? 0.5 : 0) + (gas > 0.8 && v > 0 && v < 9 && grip < 0.9 ? 0.5 : 0), 0, 1);
@@ -172,12 +173,12 @@ export function makeTruck({ x = 0, z = 0, heading = 0, world = null, surface = (
   }
   const past = (s) => s === solid || s.light || s.tow, touch = new Map(); let now = 0;      // mailboxes and signs don't stop a truck
   function bump(dt) {
-    now += dt; if (touch.size > 12) touch.clear();
-    for (const o of [-7.1, -2.4, 2.4, 7]) {
-      const s = sin(st.heading), c = cos(st.heading), cx = st.x + s * o, cz = st.z + c * o, r = world.slide(cx, cz, 3.2, past); if (!r.hit) continue;
+    now += dt; if (touch.size > 12) touch.clear(); const e = P.hz - 3, n = e > 7.8 ? 4 : 3, wide = P.hx - 0.15;      // round spots from the nose to the tail, as wide as this truck
+    for (let i = 0; i <= n; i++) { const o = e * (2 * i / n - 1);
+      const s = sin(st.heading), c = cos(st.heading), cx = st.x + s * o, cz = st.z + c * o, r = world.slide(cx, cz, wide, past); if (!r.hit) continue;
       const px = r.x - cx, pz = r.z - cz; st.x += px; st.z += pz; const q = r.hit, f = -(s * r.nx + c * r.nz), into = -((-s * st.speed - (q.vx || 0)) * r.nx + (-c * st.speed - (q.vz || 0)) * r.nz), fresh = !(now - (touch.get(q) ?? -9) < 0.6); touch.set(q, now);   // leaning on it is one bump, not sixty
       st.heading += clamp((c * r.nx - s * r.nz) * o * 0.012 * min(1, abs(st.speed) / 10), -0.05, 0.05);           // a glancing hit swings the nose round
-      if (into > 0) { const along = abs(f); st.speed += into * f * (q.give ?? (into > 6 ? 1 : 0.6)); if (into > 4 && fresh) { st.hit = max(st.hit, into / 40); rollV += (c * r.nx - s * r.nz) * into * 0.012; pitchV += into * along * 0.02; emit('bump', { who: 'truck', x: cx - r.nx * 3.2, y: 2, z: cz - r.nz * 3.2, q: min(1, into / 40), tag: q.tag, v: into, nx: r.nx, nz: r.nz, lx: 3.2 * (r.nz * s - r.nx * c), lz: o - 3.2 * (r.nx * s + r.nz * c) }); } if (along < 0.5) st.speed *= 1 - 0.9 * dt; }
+      if (into > 0) { const along = abs(f); st.speed += into * f * (q.give ?? (into > 6 ? 1 : 0.6)); if (into > 4 && fresh) { st.hit = max(st.hit, into / 40); rollV += (c * r.nx - s * r.nz) * into * 0.012; pitchV += into * along * 0.02; emit('bump', { who: 'truck', x: cx - r.nx * wide, y: 2, z: cz - r.nz * wide, q: min(1, into / 40), tag: q.tag, v: into, nx: r.nx, nz: r.nz, lx: 3.2 * (r.nz * s - r.nx * c), lz: (o - wide * (r.nx * s + r.nz * c)) * 10.1 / P.hz }); } if (along < 0.5) st.speed *= 1 - 0.9 * dt; }
     }
   }
   const wrap = (a) => Math.atan2(sin(a), cos(a));
@@ -185,7 +186,7 @@ export function makeTruck({ x = 0, z = 0, heading = 0, world = null, surface = (
   const muddy = (feet, slip = 0) => { for (const w of G.wheels) { const p = world2(w.x * P.wx, w.z); wear.roll(feet / 4, surface(p.x, p.z), slip); } };
   // ── What it all does to the truck ── its own hits, the light things it sweeps away (mayhem/crash.js), and whatever runs into it. In its own feet, so a friend's hit lands on the same corner here.
   const deaf = on('bump', (d) => {
-    const mine = d.who === 'truck'; if (!mine && (d.tag !== 'truck' || d.who === 'trailer')) return; let { lx, lz } = d; if (!mine || lx === undefined) { const dx = d.x - st.x, dz = d.z - st.z, s = sin(st.heading), c = cos(st.heading); lx = clamp(dx * c - dz * s, -3.3, 3.3); lz = clamp(dx * s + dz * c, -10, 10.2); }
+    const mine = d.who === 'truck'; if (!mine && (d.tag !== 'truck' || d.who === 'trailer')) return; let { lx, lz } = d; if (!mine || lx === undefined) { const dx = d.x - st.x, dz = d.z - st.z, s = sin(st.heading), c = cos(st.heading); lx = clamp(dx * c - dz * s, -3.3, 3.3); lz = clamp((dx * s + dz * c) * 10.1 / P.hz, -10, 10.2); }      // dents are kept on the first truck's measures (actors/wear.js)
     if (mine && d.nx === undefined && (d.far || abs(lz) > 7)) lz = st.speed < 0 ? 10.2 : -10; wear.hit(lx, lz, mine ? d.v : d.v * 1.7, d.tag);
   });
   /** Somebody else's computer drives it: go where they say. */
@@ -202,7 +203,7 @@ export function makeTruck({ x = 0, z = 0, heading = 0, world = null, surface = (
     const rT = clamp(lat * 0.0042, -0.1, 0.1) * D.lean + j(0.43, 1) * 0.02 * rough * min(1, v / 14), pT = clamp(long * 0.0021, -0.062, 0.05) + j(0.31, 4) * 0.014 * rough * min(1, v / 14), hT = j(0.7, 2) * 0.09 * rough * min(1, v / 14);
     for (let i = 0; i < n; i++) { rollV += ((rT - roll) * 88 - rollV * 6.6) * k; roll += rollV * k; pitchV += ((pT - pitch) * 104 - pitchV * 7.6) * k; pitch += pitchV * k; heaveV += ((hT - heave) * 120 - heaveV * 8) * k; heave += heaveV * k; }
     body.rotation.set(pitch, 0, roll); body.position.set(sin(t * 71) * shake, heave + sin(t * 93) * shake, 0);
-    for (const w of G.wheels) { w.m.rotation.x = (w.x < 0 ? 1 : -1) * odo / R; w.p.rotation.y = w.z === FRONT ? -st.steer : 0; w.p.position.y = R + j(0.9, w.x + w.z) * 0.05 * rough * min(1, v / 10); }
+    for (const w of G.wheels) { w.m.rotation.x = (w.x < 0 ? 1 : -1) * odo / R; if (w.m2) w.m2.rotation.x = -w.m.rotation.x; w.p.rotation.y = w.z === FRONT ? -st.steer : 0; w.p.position.y = R + j(0.9, w.x + w.z) * 0.05 * rough * min(1, v / 10); }
     G.rim.rotation.z = -st.steer * 3.2;
     for (let i = 0; i < 2; i++) { doorOpen[i] += (doorWant[i] - doorOpen[i]) * (1 - exp(-dt * 13)); G.doors[i].rotation.y = (i ? 1 : -1) * doorOpen[i] * 1.12; }
     if (G.hatch) { back += (backWant - back) * (1 - exp(-dt * 6)); G.hatch.rotation.x = -1.5 * min(1, back * 1.5); G.gate.rotation.x = PI / 2 * clamp(back * 1.6 - 0.6, 0, 1); }

@@ -15,7 +15,7 @@ import { makeKeepOff } from './keepoff.js';
 import { PAST } from './fallen.js';
 import { dress } from './keys.js';
 
-const { sin, cos, hypot, min, max, PI } = Math, H = 1 / 60, NO = [], HOLD = 0.35, EACH = 0.13, WHY = { full: 'Hands full', none: 'None left', other: 'Put that down first' };
+const { sin, cos, hypot, min, max, PI } = Math, H = 1 / 60, NO = [], HOLD = 0.35, EACH = 0.13, WHY = { full: 'Hands full', none: 'None left', other: 'Put that down first', jump: 'Put that down to jump or climb' };
 
 export function makeAim({ scene, cam, me, y = () => 0, world, free, grabs, load, kit, work, parent = document.body }) {
   const st = me.state; let L = NO, now = null, near = NO, t = 0, eT = -9, sT = -9, hold = null, note = null, on = false, reach = AIM.ahead, at = [0, 0], shown = null, put = '', putAt = null, putT = 0, fullT = 0, fullSay = '', stayT = 0, putK = '', putW = -9, walk = null;
@@ -42,7 +42,7 @@ export function makeAim({ scene, cam, me, y = () => 0, world, free, grabs, load,
   }
 
   const aim = {
-    point: true, get now() { return now; }, get others() { return NO; }, get list() { return near; }, get job() { return now?.s === 'job' ? now : (on && also) || null; }, get why() { return null; }, get put() { return put; }, get menu() { return !!load()?.menu; }, /** Stepping round to the grips. */ get going() { return !!walk; }, get full() { return fullT > 0 ? fullSay : ''; }, get at() { return at; }, /** For the camera: keep this in sight. */ get tip() { return on ? [at[0], y(at[0], at[1]) || 0, at[1]] : null; }, get all() { return L; },
+    point: true, get now() { return now; }, get others() { return NO; }, get list() { return near; }, get job() { return now?.s === 'job' ? now : (on && also) || null; }, get why() { return null; }, get put() { return put; }, get menu() { return !!load()?.menu; }, /** Stepping round to the grips. */ get going() { return !!walk; }, get full() { return fullT > 0 ? fullSay : ''; }, /** The low buzz and the faint words over his head. */ no, get at() { return at; }, /** For the camera: keep this in sight. */ get tip() { return on ? [at[0], y(at[0], at[1]) || 0, at[1]] : null; }, get all() { return L; },
     set note(v) { note = v; },
     step(input) {
       t += H; fullT -= H; const go = free(); if (!go || go === 'hush') return off(go === 'hush'); const push = st.carry === 'barrow', ld = load(); if (ld) ld.swing = input.act.down; const fly = !!ld?.flying; on = true; E.on = true; E.key = 'none'; E.at = E.job = null;

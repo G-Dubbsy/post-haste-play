@@ -79,7 +79,7 @@ export function makeTrailer({ truck, world = null, surface = () => 'road' } = {}
   const st = { x: 0, z: 0, heading: 0, speed: 0, angle: 0, ramps: 0, on: false }, prev = { x: 0, z: 0, heading: 0 };
   const parts = [{ hx: HALF + 0.95, hz: (BACK - FRONT) / 2 + 0.1, lz: (FRONT + BACK) / 2, top: 4, tag: 'trailer', tow: true }, { hx: 0.9, hz: 1.6, lz: -TONGUE + 1.7, top: 2.5, tag: 'trailer', tow: true }];
   const solid = parts[0]; let hitchP = null, clunk = 0, rampWant = 0, rampV = 0, rampA = -PI / 2, sway = 0, swayV = 0, t = 0, bang = 0;
-  const hitch = () => truck.at(0, HITCH);
+  const hitch = () => truck.at(0, truck.spec?.ball ?? HITCH);
   const world2 = (lx, lz) => { const s = sin(st.heading), c = cos(st.heading); return { x: st.x + lx * c + lz * s, z: st.z - lx * s + lz * c }; };
   const local = (x, z) => { const dx = x - st.x, dz = z - st.z, s = sin(st.heading), c = cos(st.heading); return { lx: dx * c - dz * s, lz: dx * s + dz * c }; };
   function sit() { if (parts[0].at === st.x + st.z * 7 + st.heading * 13) return; parts[0].at = st.x + st.z * 7 + st.heading * 13; for (const p of parts) { const w = world2(0, p.lz); if (world) world.remove(p); p.x = w.x; p.z = w.z; p.rot = st.heading; if (world) world.add(p); } }

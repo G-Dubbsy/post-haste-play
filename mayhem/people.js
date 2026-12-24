@@ -37,7 +37,7 @@ export function makeFolk(M) {
     if (!canFall(p) || M.spare?.(p, by)) return false;
     if (p.rescueOf?.hole?.helper === p) p.rescueOf.hole.helper = null; p.rescueOf = null;
     M.onFall?.(p, how);
-    const s = p.st, y = W.gy(s.x, s.z) + p.y, run = hypot(p.vx, p.vz);
+    const s = p.st, y = W.gy(s.x, s.z) + p.y + (s.fly || 0), run = hypot(p.vx, p.vz);
     p.doll = makeDoll(W, { x: s.x, y, z: s.z, heading: s.heading, tall: p.tall, stride: run > 2 ? (p.rng.chance(0.5) ? 1 : -1) * min(1, run / 9) : 0.15, rng: p.rng }); p.doll.launch({ v, spin });
     p.from = [s.x, s.z]; p.by = by; p.how = how; p.downs++; p.post.off(); go(p, 'floppy'); p.speed = speed; dropLoad(p, v);
     if (p.hat && (speed > 9 || how !== 'machine')) loseHat(p, v);

@@ -21,11 +21,18 @@ const rngOf = (s) => () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s 
 const off = (pts, x, z) => { let d = 1e9; for (let i = 0; i < pts.length - 1; i++) { const [ax, az] = pts[i], ex = pts[i + 1][0] - ax, ez = pts[i + 1][1] - az, k = min(1, max(0, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1))); d = min(d, hypot(ax + ex * k - x, az + ez * k - z)); } return d; };
 const curve = (ctl, n) => new THREE.CatmullRomCurve3(ctl.map(([x, z]) => new THREE.Vector3(x, 0, z))).getPoints(n).map((p) => [p.x, p.z]);
 
-export function makeWrap({ scene, fence, mh, world = null, tap, load = () => null, me, you = () => null, fine = () => {}, seed = 1, full = false, duo = null }) {
+export function makeWrap({ scene, fence, mh, world = null, tap, load = () => null, me, you = () => null, fine = () => {}, seed = 1, full = false, duo = null, wet = () => false }) {
   const R = rngOf((seed * 2654435761) >>> 0), hoses = [], wound = {}, offs = [], host = !mh.M?.remote, st = me.state, gy = (x, z) => mh.ground(x, z);
   const clear = (ax, az, bx, bz) => !world || world.ray(ax, 1, az, bx, 1, bz, 0.3) >= 1;
-  const own = E.point && tap ? makeHoses({ scene, world, y: gy, tap, me, you, duo }) : null, lift = (h) => (own ? own.gone(h) : mh.unhose(h.pts));
-  const lay = (h, pts) => { if (own) { const w = own.wall(tap); return own.add(h, hypot(w[0] - pts[0][0], w[1] - pts[0][1]) > 0.5 ? [w, ...pts] : pts); } if (h.pts) mh.unhose(h.pts); h.pts = mh.hose(pts, 0.11, '#c9482e') || pts; };
+  const own = E.point && tap ? makeHoses({ scene, world, y: gy, tap, me, you, duo, wet, posts: () => { const L = []; for (const f of [fence, fence.old]) for (const p of f?.posts || []) if (p.state === 'post' || p.state === 'set' || p.state === 'loose') L.push([p.x, p.z]); return L; } }) : null, lift = (h) => (own ? own.gone(h) : mh.unhose(h.pts));
+  /** A garden hose is LONG ft, whatever it lies across: what is left over lies in rings by the tap, clear of the marks. In a big yard it is a longer one. */
+  const LONG = fence.posts.some((p) => hypot(p.mx - tap?.[0], p.mz - tap?.[1]) > 70) ? 100 : 75, ringed = (pts, i) => {
+    let n = 0; for (let k = 1; k < pts.length; k++) n += hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); const more = LONG - n; if (more < 6) return pts; const turns = Math.round(more / 9.4), r = more / (PI * 2 * max(1, turns));
+    for (const [dx, dz] of [[0, 0], [3.4, 0], [-3.4, 0], [0, 3.4], [0, -3.4], [5, 0], [-5, 0], [3.4, 3.4], [-3.4, 3.4], [3.4, -3.4], [-3.4, -3.4]].slice(i * 2)) {
+      const cx = tap[0] + dx, cz = tap[1] + dz; if ((world && (!world.free(cx, cz, r + 0.3) || !clear(...tap, cx, cz))) || fence.posts.some((p) => hypot(p.mx - cx, p.mz - cz) < r + 2)) continue; const a0 = Math.atan2(pts[0][1] - cz, pts[0][0] - cx), out = [], m = max(1, turns) * 12; for (let k = 0; k <= m; k++) { const a = a0 + k / m * PI * 2 * max(1, turns), q = r * (1 - 0.12 * sin(k / m * PI)); out.push([cx + cos(a) * q, cz + sin(a) * q]); } return [pts[0], ...out, ...pts.slice(1)];
+    } return pts;
+  };
+  const lay = (h, pts) => { if (own) { const w = own.wall(tap); pts = ringed(pts, h.i); return own.add(h, hypot(w[0] - pts[0][0], w[1] - pts[0][1]) > 0.5 ? [w, ...pts] : pts); } if (h.pts) mh.unhose(h.pts); h.pts = mh.hose(pts, 0.11, '#c9482e') || pts; };
   const coil = ([x, z]) => { const out = []; for (let i = 0; i <= 14; i++) { const a = i / 14 * PI * 3.4, r = 1.5 - i * 0.045; out.push([x + cos(a) * r, z + sin(a) * r]); } return out; };
 
   // ── Lay them: tap, a lazy S across the grass, over a mark, and a few feet past it ──
@@ -77,7 +84,7 @@ export function makeWrap({ scene, fence, mh, world = null, tap, load = () => nul
   // ── On foot: drag it clear. On the machine: one warning, the first time the bit comes up to it ──
   const inWay = (h) => h.live && !h.moved, over = (h, p) => p.state === 'mark' && off(h.pts, p.mx, p.mz) < 0.9, reach = () => (own || me.on || st.carry || st.busy || st.path || (you() && you().mode !== 'free') ? null : hoses.find((h) => inWay(h) && off(h.pts, st.x, st.z) < 2.6)) || null;
   return {
-    hoses, own, /** The marks one lies across now. */ across: (h) => fence.posts.filter((p) => over(h, p)),
+    hoses, own, /** Is there water for the mix there? Without a hose in the yard nobody asks. */ water: (x, z) => !own || !hoses.length || own.water(x, z), /** The marks one lies across now. */ across: (h) => fence.posts.filter((p) => over(h, p)),
     /** For play/pick.js. */
     choices() { const h = reach(); if (!h) return []; let b = null, bd = 99; for (const p of h.pts) { const d = hypot(p[0] - st.x, p[1] - st.z); if (d < bd) { bd = d; b = p; } } return [{ key: 'hose', x: b[0], z: b[1], y: 2, r: 1, w: -1, say: 'Drag the hose off the fence line' }]; },
     hint(K) { return reach() ? K('E', 'Drag the hose off the fence line') : ''; },

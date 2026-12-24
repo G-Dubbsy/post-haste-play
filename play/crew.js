@@ -103,7 +103,7 @@ export function wireNoise(sound) {
   on('holePop', (d) => { p('hole', d, { gain: 0.85, rate: 1.25 }); p('postSet', d, { gain: 0.65, rate: 1.15 }); });
   on('barrowTip', (d) => { p('binTip', d, { gain: 0.75, rate: 0.95 }); p('pour', d, { gain: 0.95, rate: 0.85 }); });
   on('concreteSet', (d) => p('rock', d, { gain: 0.75, rate: 0.9 }));
-  on('carryGrab', (d) => p('railStep', d, { gain: 0.55, rate: 0.95 })); on('handsFull', (d) => p('fullHands', d, { gain: 0.8, rate: 1 }));
+  on('carryGrab', (d) => p('railStep', d, { gain: 0.55, rate: 0.95 })); on('boing', (d) => p('boing', d, { gain: 0.5 + 0.5 * d.q, rate: 1.25 - 0.4 * d.q })); on('handsFull', (d) => p('fullHands', d, { gain: 0.8, rate: 1 }));
   // round H: a tidy stack in the orange box, the drive done, a piece off the load
   on('stack', (d) => { p('postSet', d, { gain: 0.8, rate: 1.25 }); p('railStep', d, { gain: 0.5, rate: 1.3 }); });
   on('arrive', (d) => { p('chime', d, { gain: 1, rate: 1 }); if (d.tip) p('money', d, { gain: 0.9 }); });

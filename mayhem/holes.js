@@ -215,7 +215,7 @@ export function makeHoles(M, getHoles = null) {
       if (p.mode === 'inHole') { stepStuck(p, openSet, you, inp); continue; }
       if (p.mode === 'rescue') { stepRescue(p); continue; }
       if (p.mode === 'yank') { stepYank(p); continue; }
-      if (!holes.length || M.level <= 0 || !F.canFall(p) || p.working || p.holeCool > 0 || p.y > 0.15) continue;
+      if (!holes.length || M.level <= 0 || !F.canFall(p) || p.working || p.holeCool > 0 || p.y + (p.st.fly || 0) > 0.15) continue;
       if (p.mode !== 'free' && p.mode !== 'stumble' && p.mode !== 'fetch') continue;
       const sp = hypot(p.vx, p.vz);
       if (sp < 1.1 && p.mode !== 'stumble') continue;

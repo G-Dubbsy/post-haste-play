@@ -9,7 +9,7 @@ import { makeHouse, makeShop } from './house.js';
 import { makeYard, FENCES } from './yard.js';
 import { lotToWorld } from './lot.js';
 import { makeRoads, turn, choices, hidden } from './roads.js';
-import { sortSolids, solidsAt, gapTo } from './solids.js';
+import { fenceTall, sortSolids, solidsAt, gapTo } from './solids.js';
 import { fieldLot } from './field.js';
 import { planAreas, growRoads, layAreas } from './areas.js';
 export { lotToWorld, turn, choices, hidden, solidsAt, gapTo };
@@ -25,7 +25,7 @@ const SEASONS = {
 
 /** What a lot's fence line would be, in lot feet: both sides and the back, held in from the hedge so there is room to roll mesh outside it.
  *  `open` is the side of the house with the most room to walk round, and where the fence starts. */
-export function lineOf(lot) { if (lot.field) return { cw: lot.w / 2 - 2, front: lot.plan.line, back: lot.plan.back, open: 1, room: 99 }; const cw = lot.w / 2 - 0.4, H = lot.house, roomL = H.x0 + cw, roomR = cw - H.x1; return { cw, front: H.back - 4, back: -104.4, open: roomR >= roomL ? 1 : -1, room: Math.min(roomL, roomR) }; }
+export function lineOf(lot) { if (lot.field) return { cw: lot.w / 2 - 2, front: lot.plan.line, back: lot.plan.back, open: 1, room: 99 }; if (lot.place) return { ...lot.plan.line, open: 1, room: 99 }; const cw = lot.w / 2 - 0.4, H = lot.house, roomL = H.x0 + cw, roomR = cw - H.x1; return { cw, front: H.back - 4, back: -104.4, open: roomR >= roomL ? 1 : -1, room: Math.min(roomL, roomR) }; }
 /** The same town with another of its addresses (S.sites) as the customer: for pricing the next Project, not for driving in. */
 export const siteOf = (S, lot) => ({ ...S, customer: lot, line: lineOf(lot) });
 const SHOP = 118, roomy = (lot) => { const H = lot.house, L = lineOf(lot); return !H.detGarage && L.room >= 8.5 && !(H.deck && Math.max(-H.deck.x0, H.deck.x1) > L.cw - 7) && L.front - L.back >= 34; };
@@ -252,14 +252,14 @@ export function makeStreet(seed, at = null, { field = true } = {}) {
   S.signs.push({ u: 60, v: -poleSide * 16.6, kind: 'speed', rot: Math.PI / 2 });
 
   layAreas(S, areas, farm, DIM);      // all of the town is made: now the industry, the country, and the field out in it
-  if (at && S.at !== at) { S.customer = S.sites.find((l) => l.key === at) || S.first; S.at = S.customer.key; }      // the yard in the industrial blocks is only there now
+  if (at && S.at !== at) { S.customer = S.sites.find((l) => l.key === at) || S.first; S.at = S.customer.key; }      // the yard in the industrial blocks and the places (gen/places.js) are only there now
 
   const C = S.customer, H = C.house; S.line = lineOf(C); const { cw } = S.line; S.num = C.num;
   // Nothing bushy to the ground hangs over the line: you couldn't see the work through it.
   for (const C of S.sites) { const L = lineOf(C), cw = L.cw, c = Math.cos(C.rot), s = Math.sin(C.rot), low = (t) => { const dx = t.x - C.x, dz = t.z - C.z, x = dx * c - dz * s, z = dx * s + dz * c; return Math.abs(x) < cw + 17 && z < L.front + 22 && z > L.back - 17; }; const beside = (t) => { const dx = t.x - C.x, dz = t.z - C.z, x = dx * c - dz * s, z = dx * s + dz * c; return Math.min(Math.abs(Math.abs(x) - cw), Math.abs(z - L.back)) < 14; };
     S.trees = S.trees.filter((t) => !(low(t) && (t.kind === 'spruce' || t.kind === 'cedar' || (t.kind === 'small' && beside(t))))); }
   // Where your truck is parked: at the curb in front of the house, clear of the driveway. Nobody else parks there.
-  { const s = C.side > 0 ? -1 : 1, dm = (H.drive.x0 + H.drive.x1) / 2, tx = C.field ? C.curb : dm > 0 ? -cw + 13 : cw - 13, u = C.u + s * tx; S.truck = { x: u, z: C.side * 10.9, heading: C.side > 0 ? -Math.PI / 2 : Math.PI / 2 };
+  { const s = C.side > 0 ? -1 : 1, dm = (H.drive.x0 + H.drive.x1) / 2, tx = C.curb !== undefined ? C.curb : dm > 0 ? -cw + 13 : cw - 13, u = C.u + s * tx; S.truck = { x: u, z: C.side * 10.9, heading: C.side > 0 ? -Math.PI / 2 : Math.PI / 2 };
     S.cars = S.cars.filter((c) => Math.sign(c.v) !== C.side || Math.abs(c.v) > 15 || Math.abs(c.u - C.u) > C.w / 2 + 26); }
 
   // Nothing of the neighbours' leaning on a line that wants a fence: no composter or woodpile to roll mesh past
@@ -270,7 +270,7 @@ export function makeStreet(seed, at = null, { field = true } = {}) {
   // Start on the sidewalk across from the customer, looking along the street.
   const back = -C.side;
   const inTheWay = (o, x, z) => (o.tag === 'car' && Math.abs(o.z) < 15 && Math.abs(o.z - z) < 10 ? o.x < x + 12 && o.x > x - 26 : gapTo(o, x, z) < 2);   // and no parked car filling the view
-  let sx = C.field ? S.truck.x + 70 : Math.min(C.u + 96, 170); for (let k = 0; k < 60 && S.solids.some((o) => inTheWay(o, sx, back * 3)); k++) sx -= 3;
+  let sx = C.curb !== undefined ? S.truck.x + 70 : Math.min(C.u + 96, 170); for (let k = 0; k < 60 && S.solids.some((o) => inTheWay(o, sx, back * 3)); k++) sx -= 3;
   S.spawn = { x: sx, z: back * 3, yaw: Math.PI / 2 - back * 0.13, pitch: 0.0 };
   return S;
 }
@@ -304,7 +304,7 @@ function finishSolids(S) {
     }
     for (const f of lot.fences || []) {
       const [ax, az] = lotToWorld(lot, ...f.a), [bx, bz] = lotToWorld(lot, ...f.b);
-      wall(S, ax, az, bx, bz, f.kind === 'hedge' ? 1.5 : 0.25, lot.field ? 4 : 7, 'fence');
+      wall(S, ax, az, bx, bz, f.kind === 'hedge' ? 1.5 : 0.25, lot.field ? 4 : 7, 'fence'); S.solids.at(-1).tall = fenceTall(f);
     }
   }
   for (const q of S.plots) {                                   // what stands in the fields: old fences, bales, troughs

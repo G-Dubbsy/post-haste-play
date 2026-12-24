@@ -13,6 +13,7 @@ export function offLine(f, x, z) { let d = 1e9; for (const s of f.sides) { const
 const skip = (s) => /traffic|auger|truck|trailer/.test(s.tag || '') || s.light || s.tow;
 export function makeRoom({ S, fence, world, shape = '', inside }) {
   if (S.customer.field && S.field) fence.points = closeOff(S.field, fence);      // farm fence closes nothing by itself: the old fences round the field do the rest
+  if (S.customer.place && S.customer.plan.ring && !fence.ring) { fence.ring = true; fence.points = S.customer.plan.ring.map(([x, z]) => lotToWorld(S.customer, x, z)); }      // the park, the school, the ball diamond: the same (gen/places.js)
   const C = S.customer, L = S.line, area = areaOf(fence.points), tight = area < 1700, front = shape === 'front', hw = L.cw - 3, H = C.house.main || C.house;
   const z0 = front ? (H.z0 ?? L.front) : L.back + 4, z1 = front ? -3 : L.front, c = cos(C.rot), s = sin(C.rot), toLot = (x, z) => { const dx = x - C.x, dz = z - C.z; return [dx * c - dz * s, dx * s + dz * c]; };
   const mine = (x, z) => { const [u, v] = toLot(x, z); return abs(u) < hw && v > z0 && v < z1; }, drive = (x, z, r) => { if (!C.field) return true; const [u, v] = toLot(x, z), d = C.house.drive; return u < d.x0 - r || u > d.x1 + r || v < d.z0 - r; }, dock = C.house.dock, lane = (x, z, r) => { if (!dock) return true; const [u, v] = toLot(x, z); return abs(u - dock.x) > dock.hw + 4.5 + r || v < dock.back - r; }, free = (x, z, r) => world.free(x, z, r, skip) && lane(x, z, r) && drive(x, z, r);      // nothing gets put where the trucks drive

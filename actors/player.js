@@ -14,6 +14,7 @@ import { E as EP, mine as myE } from '../shared/press.js';
 import { stool } from './poses.js';
 import { boarding, boxUp, go } from './aboard.js';
 import { wheeled, push, lean, barOf } from './handles.js';
+import { makeLeap } from './leap.js';
 
 const { sin, cos, abs, min, max, hypot, PI, exp } = Math;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, near = (v, to, s) => v < to ? min(to, v + s) : max(to, v - s), lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => Math.atan2(sin(a), cos(a)), smooth = (t) => t * t * (3 - 2 * t);
@@ -24,7 +25,7 @@ const AUTO = new Set(['idle', 'walk', 'run', 'carry', null, undefined]);
 
 export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = () => 'grass', person, machines = [] } = {}) {
   const st = { x, z, heading, speed: 0, mode: 'walk', pose: 'idle', carry: null, path: null, facing: 0, near: null, busy: false, slow: 1, along: 0, vx: 0, vz: 0, up: 0, back: 0, rung: 0 };      // up, back: on a ladder, feet over the grass and feet behind where he works. rung: the work says so every step (fence/passes/drive.js)
-  const prev = { x, z, heading, up: 0, back: 0 }, find = (k) => machines.find((m) => m.kind === k) || null;
+  const prev = { x, z, heading, up: 0, back: 0, fly: 0 }, leap = makeLeap({ st, world, emit, surface }), find = (k) => machines.find((m) => m.kind === k) || null;
   let on = null, hop = null, spinV = 0, drop = 0;                                         // on: the machine he is in. hop: getting in or out
   person.obj.rotation.order = 'YXZ';
   person.onStep = (side, sx, sz, v) => { if (!on) emit('step', { surface: surface(sx, sz), x: sx, y: 0, z: sz, q: clamp(v / 16, 0.1, 1), side }); };
@@ -43,13 +44,13 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
     const ex = tx - st.vx, ez = tz - st.vz, e = hypot(ex, ez), a = (mag > 0.05 ? (st.vx * tx + st.vz * tz < 0 ? 78 : 46) : 52) * dt, k = e > a ? a / e : 1; st.vx += ex * k; st.vz += ez * k;
     let nx = st.x + st.vx * dt, nz = st.z + st.vz * dt;
     if (world) {
-      const r = world.slide(nx, nz, BODY), { hit, nx: hx, nz: hz } = r;
+      const past = leap.skip, r = world.slide(nx, nz, BODY, past), { hit, nx: hx, nz: hz } = r;
       if (hit) {
         nx = r.x; nz = r.z; const into = st.vx * hx + st.vz * hz; if (into < 0) { st.vx -= into * hx; st.vz -= into * hz; }
         // the end of a fence, a post, a tree: he goes round it at a walk, he does not catch on it
-        const tl = hypot(tx, tz), v = hypot(st.vx, st.vz), side = -hz * tx + hx * tz >= 0 ? 1 : -1, gx = -hz * side, gz = hx * side; if (into < 0 && tl > 1 && v < tl * 0.7 && tip(hit, st.x, st.z)) { const w = tl * 0.7, q = world.slide(st.x + gx * w * dt, st.z + gz * w * dt, BODY); if (hypot(q.x - st.x, q.z - st.z) > w * dt * 0.5) { nx = q.x; nz = q.z; st.vx = gx * w; st.vz = gz * w; } }
+        const tl = hypot(tx, tz), v = hypot(st.vx, st.vz), side = -hz * tx + hx * tz >= 0 ? 1 : -1, gx = -hz * side, gz = hx * side; if (into < 0 && tl > 1 && v < tl * 0.7 && tip(hit, st.x, st.z)) { const w = tl * 0.7, q = world.slide(st.x + gx * w * dt, st.z + gz * w * dt, BODY, past); if (hypot(q.x - st.x, q.z - st.z) > w * dt * 0.5) { nx = q.x; nz = q.z; st.vx = gx * w; st.vz = gz * w; } }
       }
-      if (world.crosses(st.x, st.z, nx, nz)) { nx = st.x; nz = st.z; }      // wedged between two things: never out the other side of a fence
+      if (world.crosses(st.x, st.z, nx, nz, leap.skip)) { nx = st.x; nz = st.z; }      // wedged between two things: never out the other side of a fence
     }
     st.x = nx; st.z = nz; st.speed = hypot(st.x - prev.x, st.z - prev.z) / dt;
   }
@@ -94,20 +95,20 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
   }
   /** The whole fixed step: him, whatever he is driving, and the parked ones. */
   function step(dt, input, yaw = 0) {
-    prev.x = st.x; prev.z = st.z; prev.heading = st.heading; let drive = null; ladder(dt);
+    prev.x = st.x; prev.z = st.z; prev.heading = st.heading; prev.fly = st.fly || 0; let drive = null; ladder(dt); if (on || hop || st.mode !== 'walk') leap.stop();
     const should = st.mode === 'walk' ? null : find(st.mode); if (should !== on && !(hop && hop.dir < 0)) { if (on) { if (!should && st.path) on.clear?.(st.path); getOut(!!should); } if (should) { on = should; hop = null; person.going = null; st.busy = false; } st.mode = should ? should.kind : 'walk'; } // a pass changed the mode
     if (hop) {
       hop.t += dt; const T = hop.walk + hop.climb; hop.m.door(hop.d.side, hop.t > hop.walk - 0.15 && hop.t < T - 0.06);
       if (hop.t >= T) { if (hop.dir < 0) { on = null; } else emit(hop.m.kind === 'truck' ? 'door' : 'step', { surface: 'concrete', x: hop.d.x, y: 3, z: hop.d.z, open: false, q: 0.7 }); hop.m.door(hop.d.side, false); hop = null; person.going = null; st.busy = false; }
     } else if (on) { if (input.use.pressed && !st.path && abs(on.state.speed) < 14) { if (on.bit?.depth > 0) later = 1.5; else if (abs(on.state.speed) < 2) getOut(); else leaving = true; } else if (later > 0) { later -= dt; if (!st.path && !(on.bit?.depth > 0)) { later = 0; getOut(); } } if (on) drive = input; }
     else {
-      const cart = st.path ? null : wheeled(st); if (!cart && st.bar) st.bar.on = null; if (st.path) follow(dt, input); else if (cart) wheel(dt, input, cart); else walk(dt, input, yaw);      // a piece of work that moves him comes first
-      const n = st.path ? null : nearest(); st.near = n ? n.m.kind : null; if (n && input.use.pressed) { const c = EP.on ? doors().find((q) => myE('in:' + q.m.kind)) : n; if (c) getIn(c.m, c.d); }
+      const cart = st.path ? null : wheeled(st); if (!cart && st.bar) st.bar.on = null; if (st.path) follow(dt, input); else if (cart) wheel(dt, input, cart); else if (!leap.pre(dt, input)) walk(dt, input, yaw); if (st.path) leap.stop(); else leap.post(dt);      // a piece of work that moves him comes first
+      const n = st.path ? null : nearest(); st.near = n ? n.m.kind : null; if (n && input.use.pressed && !leap.up) { const c = EP.on ? doors().find((q) => myE('in:' + q.m.kind)) : n; if (c) getIn(c.m, c.d); }
       if (st.pose === 'drive' || st.pose === 'operate') st.pose = 'idle';           // off the machine any way at all (E, hopped, knocked, walked out): never seated on foot
       if (AUTO.has(st.pose) || (st.pose === 'barrow' && !st.carry)) st.pose = st.carry ? 'carry' : st.prop && CARRIED[st.prop] ? CARRIED[st.prop] : st.speed > 11 ? 'run' : st.speed > 0.6 ? 'walk' : 'idle';
     }
     if (leaving && on && !hop) { drive = { ...input, mx: input.mx, my: -Math.sign(on.state.speed) }; if (abs(on.state.speed) < 1.5) { leaving = false, later = 0; on.state.speed = 0; getOut(); drive = null; } } if (!on) leaving = false;   // pressing E while rolling brakes first
-    for (const m of machines) if (m.puppet && m !== on) m.puppet(dt); else m.update(dt, m === on && !hop ? drive : null, st);       // puppet: the other player has it
+    for (const m of machines) if (m.puppet && m !== on) m.puppet(dt); else m.update(dt, m === on && !hop ? drive : null, st); leap.ride();       // puppet: the other player has it
     if (on && !(hop && hop.dir < 0)) { const m = on.state; st.x = m.x; st.z = m.z; st.heading = m.heading; st.speed = m.speed; st.along = m.along || 0; st.near = null; }
   }
   let leaving = false, later = 0;
@@ -125,9 +126,9 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
     if (wasIn) { wasIn = false; person.jump(st.x, st.z, st.heading); prev.x = st.x; prev.z = st.z; prev.heading = st.heading; }
     const px = lerp(prev.x, st.x, a), pz = lerp(prev.z, st.z, a), gy = world?.y ? world.y(px, pz) : 0; lift += (gy - lift) * min(1, dt * 14); const hh = prev.heading + wrap(st.heading - prev.heading) * a, bk = lerp(prev.back, st.back, a), want = stool(st.pose), act = { pose: st.pose || 'idle', carry: st.carry || st.prop, speed: st.speed, steer: st.steer || 0, gas: st.gas || 0 };
     if (want && !box && !person.going) { person.going = boxUp({ x: P.x, z: P.z, h: hh }, want, ground); box = want; } if (person.going) { lift = gy; if (go(person, dt, { x: px, z: pz, h: hh, act })) return; if (st.mode === 'ride') O.visible = false; }
-    box = near(box, want, dt * 4.5); person.over = (st.fly || 0) + lerp(prev.up, st.up, a) + box; P.set(px + sin(hh) * bk, lift + person.over, pz + cos(hh) * bk); O.rotation.set(st.tip || 0, hh, 0);
+    box = near(box, want, dt * 4.5); person.over = lerp(prev.fly || 0, st.fly || 0, a) + lerp(prev.up, st.up, a) + box; P.set(px + sin(hh) * bk, lift + person.over, pz + cos(hh) * bk); O.rotation.set(st.tip || 0, hh, 0);
     person.update(dt, act);
   }
-  return { state: st, step, draw, person, machines, doors, /** Up onto this machine by this door, now (play/grabs.js). */ getOn(m, d) { if (on || hop || st.busy || st.path || m.taken) return false; getIn(m, d); return true; }, /** Out of the seat, now. */ eject() { person.going = null; if (on) getOut(true); later = 0; leaving = false; }, get on() { return on; }, get hopping() { return !!hop; },
-    jump(nx, nz, h = st.heading) { if (person.going && !person.going.seat) person.going = null; st.x = prev.x = nx; st.z = prev.z = nz; st.heading = prev.heading = h; st.vx = st.vz = st.speed = 0; person.jump(nx, nz, h); } };
+  return { state: st, step, draw, leap, person, machines, doors, /** Up onto this machine by this door, now (play/grabs.js). */ getOn(m, d) { if (on || hop || st.busy || st.path || m.taken) return false; getIn(m, d); return true; }, /** Out of the seat, now. */ eject() { person.going = null; if (on) getOut(true); later = 0; leaving = false; }, get on() { return on; }, get hopping() { return !!hop; },
+    jump(nx, nz, h = st.heading) { leap.stop(); if (person.going && !person.going.seat) person.going = null; st.x = prev.x = nx; st.z = prev.z = nz; st.heading = prev.heading = h; st.vx = st.vz = st.speed = 0; person.jump(nx, nz, h); } };
 }

@@ -15,6 +15,7 @@ export const jobSeed = (S, seed, lot = S.customer) => (lot === S.first ? seed : 
 /** The Project at this address, or null when nothing can be built there. The same on both computers when memory is null. */
 export function projectAt(S, seed, lot = S.customer, want = {}, memory = null) {
   const T = lot === S.customer ? S : siteOf(S, lot), js = jobSeed(S, seed, lot);
+  if (lot.place) { const J = makeProject(T, js, want); return J && memory?.length ? pickProject(T, js, want, memory) : J; }      // the park and the like: one line each (gen/places.js)
   if (lot.field) { const J = makeProject(T, js, want); return J && memory?.length ? pickProject(T, js, want, memory) : J; } if (want.kind === 'farm' || want.shape === 'farm') return null;      // the field takes farm fence and nothing else, nobody else takes farm fence
   if (lot.shop && (want.shape === 'temp' || (!want.shape && js % 6 === 3))) { const J = makeProject(T, js, { ...want, shape: 'temp' }); if (J.shape === 'temp') return J; if (want.shape) return null; }      // temp panels round the shop's own yard, now and then
   if (lot.shop) { if (want.shape && want.shape !== 'compound') return null; const J = makeProject(T, js, { shape: 'compound' }); return J.shape === 'compound' ? J : null; } if (lot.works) { if (want.shape && want.shape !== 'compound') return null; const J = makeProject(T, js, { ...want, shape: 'compound' }); return J.shape === 'compound' && J.spec.barb ? J : null; }      // the yard out in the industrial blocks takes a storage yard with barbed wire and nothing else

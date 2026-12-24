@@ -29,7 +29,7 @@ const SHOT = {
 
 export function makeCamera(cam, { world = null, yaw = 0, crowns = [], poles = [], trees = [], see = null } = {}) {
   const mv = makeMachineView(), ms = { x: 0, y: 3, z: 0, dist: 14, pitch: -0.4, low: 0 }, focus = new THREE.Vector3(); let mOn = null, mW = 0, mSolid = null;      // the machine he drives, and how far the camera has gone over to its view
-  let duck = 0;                                                                  // how far the camera drops to stay under the leaves
+  let duck = 0, lift = 0;                                                                  // how far the camera drops to stay under the leaves
   const now = { ...SHOT.walk }, look = new THREE.Vector3(), eye = new THREE.Vector3(), lead = { x: 0, z: 0 }, at = { x: 0, y: 0, z: 0 }; let pitch = SHOT.walk.pitch, idle = 9, reach = 1, trauma = 0, t = 0, first = true, hintW = 0, haulW = 0, offYaw = 0, offPitch = 0, tall = cam.aspect < 1;
   const api = { yaw, hint: null, update, shake(k) { trauma = min(1, trauma + k); }, get pitch() { return pitch; }, get dist() { return reach; }, snap() { first = true; }, zoom: 1, /** Career: () => true while something tall rides the trailer. */ tall: null, /** Pointing (play/aim.js): () => [x, y, z] of the circle, or null. Squeezed up against a hedge the camera looks down enough to keep it in sight. */ tip: null, rig: null, task: null, get held() { return !!mOn && mv.held; } };
   let nod = 0; let lean = 1, leanT = 0, tight = 1;                                             // which side of the work line a framed shot looks from (the other one when a wall is in the way), and how squeezed it is
@@ -77,8 +77,9 @@ export function makeCamera(cam, { world = null, yaw = 0, crowns = [], poles = []
     const kl = ease(dt, 3.2), lx = vx * now.lead, lz = vz * now.lead; lead.x += (lx - lead.x) * kl; lead.z += (lz - lead.z) * kl;
     hintW += ((H ? 1 : 0) - hintW) * ease(dt, H?.k || 2.4); if (first) { lead.x = lead.z = 0; hintW = 0; pitch = S.pitch; }
     haulW = first ? +(mode === 'haul') : haulW + (+(mode === 'haul') - haulW) * ease(dt, 3);
+    { const up = on ? 0 : st.fly || 0; lift = first ? up : lerp(lift, up, ease(dt, 9)); }      // up on something, or in the air: it goes up with him (actors/leap.js)
     const p = P2(O, seated, dt), sy = sin(api.yaw), cy = cos(api.yaw), narrow = tall ? 0.35 : 1, side = now.side * narrow * (1 - hintW);
-    let px = p.x + lead.x + cy * side, py = now.up + p.y, pz = p.z + lead.z - sy * side, dist = now.dist * api.zoom * (tall ? on ? 1.12 : 1.3 : 1) + (on ? min(5, abs(v) * 0.09) : 0), pit = pitch - HAUL_TILT * haulW;
+    let px = p.x + lead.x + cy * side, py = now.up + p.y + lift, pz = p.z + lead.z - sy * side, dist = now.dist * api.zoom * (tall ? on ? 1.12 : 1.3 : 1) + (on ? min(5, abs(v) * 0.09) : 0), pit = pitch - HAUL_TILT * haulW;
     if (last.H || H) { const h = H || last.H; if (H) last.H = { ...H }; const L = h.look, kh = hs.on && !first ? ease(dt, h.k || 2.4) : 1, T = { x: L ? (L.x - p.x) * 0.62 * tight : lead.x, y: L ? L.y ?? 3 : 3.4, z: L ? (L.z - p.z) * 0.62 * tight : lead.z, d: h.dist, h: h.height || 7 }; for (const k in T) hs[k] += (T[k] - hs[k]) * kh; hs.on = true;
       const hd = hs.d, hp = -Math.atan2(hs.h - 3.2, hd) + offPitch; dist = lerp(dist, hd * (tall ? 1.15 : 1), hintW); pit = lerp(pit, hp, hintW); px = lerp(px, p.x + hs.x, hintW); pz = lerp(pz, p.z + hs.z, hintW); py = lerp(py, hs.y, hintW); if (!H && hintW < 0.01) { last.H = null; hs.on = false; } }
     if (!M) mOn = null; mW = first ? +!!M : mW + (+!!M - mW) * ease(dt, 2.8);

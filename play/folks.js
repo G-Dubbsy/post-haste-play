@@ -22,6 +22,7 @@ import { on, emit } from '../shared/bus.js';
 import { E } from '../shared/press.js';
 import { makeBring } from './bring.js';
 import { makeRoast, ROAST } from './roast.js';
+import { makeCrowd } from './crowd.js';
 
 const { hypot, min, max, round, sin, PI } = Math, clamp = (v, a, b) => max(a, min(b, v));
 /** Guesses, all of them. tip: of what the fence paid, at the very best. walk: extra for walking the line along. ball: for throwing it back, and for burying it. */
@@ -42,15 +43,15 @@ export const tipOf = (money, looks, walked, seen) => { const a = looks.length ? 
 
 export function makeFolks(X) {
   const { S, life, me, haul, hud, cam, scene, duo } = X, boss = !duo?.guest, A = life.state.people, T = life.state.T, st = me.state, R = stream(X.seed, 'folks');
-  let fence = null, t = 0, tour = 0, looks = [], look = 0, walked = false, seen = 0, react = 0, paid = null, ends = false, given = false, luck = [1, 1], talk = null, talks = 0, next = 0, ball = null, balls = 0, ballAt = 0, line = null, showT = 0, shown = 0, tryT = 0, n = 0, text = '', heard = null, bubT = 0;
+  let fence = null, t = 0, tour = 0, looks = [], look = 0, walked = false, came = false, seen = 0, react = 0, paid = null, ends = false, given = false, luck = [1, 1], talk = null, talks = 0, next = 0, ball = null, balls = 0, ballAt = 0, line = null, showT = 0, shown = 0, tryT = 0, n = 0, text = '', heard = null, bubT = 0;
   const tab = { ball: 0 }, B = () => X.build, full = () => X.level >= 1, rate = () => (full() ? 'full' : 'some');
   const players = () => [st, ...(duo?.mates || []).map((m) => m.state)].filter((s) => s && s.x !== undefined), nearest = (x, z) => players().reduce((b, s) => { const d = hypot(s.x - x, s.z - z); return d < b.d ? { s, d } : b; }, { s: st, d: 1e9 });
-  const say = (p, k, secs = 3.6) => { line = { id: p === 'T' ? 'T' : p === A.customer ? 'C' : p === A.kid ? 'K' : p.id, t: R.pick(SAY[k] || [k]), n: ++n, secs }; }, who = (id) => (id === 'T' ? helper() : id === 'C' ? A.customer : id === 'K' ? A.kid : A.people.find((p) => p.id === id));
+  const say = (p, k, secs = 3.6) => { line = { id: p === 'T' ? 'T' : p === A.customer ? 'C' : p === A.kid ? 'K' : p.id, t: R.pick((p.role === 'customer' && mood?.say[k]) || SAY[k] || [k]), n: ++n, secs }; }, who = (id) => (id === 'T' ? helper() : id === 'C' ? A.customer : id === 'K' ? A.kid : A.people.find((p) => p.id === id));
   const helper = () => { const o = X.help?.tidy?.person.obj; return o ? { x: o.position.x, z: o.position.z, y: o.position.y } : null; };
   const bring = makeBring(X, { say, ask: (v) => duo.ask('folk', v) });      // the helper brings the tool you need
   const roast = makeRoast(X.seed), jest = { arrive: false, more: false, luck: [1, 1, 1], later: 1e9, up: false, driver: null, at: null, atT: 0, shop: 0, shopT: 0 };
-  const home = () => { const h = T.homeOf(S.customer); return h?.ok ? h : null; }, street = () => !S.customer.field && !S.customer.works, tips = {}; let boss2 = null;      // Career: the next Project's customer is somebody else
-  const customer = () => { const h = home(); if (!h) return null; if (h === T.customer) return A.customer; if (!boss2 || boss2.home0 !== h) { boss2 = A.hire('customer'); boss2.home0 = h; boss2.mode = 'inside'; boss2.hidden = true; } if (!A.people.includes(boss2)) A.people.push(boss2); return boss2; };
+  const home = () => { const h = T.homeOf(S.customer); return h?.ok ? h : null; }, street = () => !S.customer.field && !S.customer.works && !S.customer.place, crowd = makeCrowd({ S, life: life.state, seed: X.seed }), tips = {}; let boss2 = null, mood = null;      // mood: Career's (play/moods.js), null in Quick Build      // Career: the next Project's customer is somebody else
+  const customer = () => { const h = home(); if (!h || mood?.home === false) return null; if (h === T.customer) return A.customer; if (!boss2 || boss2.home0 !== h) { boss2 = A.hire('customer'); boss2.home0 = h; boss2.mode = 'inside'; boss2.hidden = true; } if (!A.people.includes(boss2)) A.people.push(boss2); return boss2; };
 
   /** Somebody goes through a list: { go: [x, z] } walk there, { do(p, dt, secs) } until it says true, { say }. Then home again. */
   function send(p, h, list, asked = false) {
@@ -166,13 +167,13 @@ export function makeFolks(X) {
   };
   const dist = (x, z) => hypot(x - st.x, z - st.z);
 
-  function reset() { fence = X.fence; t = 0; tour = 0; looks = []; look = 0; walked = false; seen = 0; react = 0; showT = 0; shown = 0; paid = null; ends = false; given = false; { const D = stream(X.seed, `folks/${S.customer.key}`); luck = [D.next(), D.next()]; Object.assign(jest, { arrive: false, more: false, luck: [D.next(), D.next()], later: D.range(...ROAST.later), at: null, atT: 0 }); } ball = null; balls = 0; tab.ball = 0; next = ballAt = 0; if (talk) talk.asked = true; talks = 0; line = null; }
+  function reset() { fence = X.fence; mood = X.mood || null; A.customer.away = mood?.home === false && home() === T.customer; t = 0; tour = 0; looks = []; look = 0; walked = false; came = false; seen = 0; react = 0; showT = 0; shown = 0; paid = null; ends = false; given = false; { const D = stream(X.seed, `folks/${S.customer.key}`); luck = [D.next(), D.next()]; Object.assign(jest, { arrive: false, more: false, luck: [D.next(), D.next()], later: D.range(...ROAST.later), at: null, atT: 0 }); } ball = null; balls = 0; tab.ball = 0; next = ballAt = 0; if (talk) talk.asked = true; talks = 0; line = null; }
   function host(dt) {
     const b = B(), P = b.progress || 0, h = home(), p = customer(); react = max(0, react - dt); if (haul.drive?.on || (me.on && me.on.kind === 'truck' && !t)) return; if (!t && nearest(S.customer.x, S.customer.z).d > (S.customer.field ? 420 : 170)) return; t += dt;
     if (b.done) { if (!ends) { ends = true; F.settle(B().money + (duo?.earned || 0)); if (paid && !given && !duo) /* with two it is shared out on the finished card (duo/game.js), in Career too */ pay(paid, `The customer adds a $${paid} tip`); given = true; if (p && !p.hidden && p.mode !== 'exit' && p.mode !== 'enter') say(p, paid > 0 ? 'tip' : 'none', 6); else look = 9; } else if (look === 9 && p && !p.hidden && p.mode === 'watch') { look = 10; say(p, paid > 0 ? 'tip' : 'none', 6); } return; }
     if (p && h && (tryT -= dt) <= 0) { tryT = 0.5;
-      if (!tour && t > 1.5) { if (P > 0.1) tour = 1; else if (showLine(p, h)) tour = 1; }
-      else if (look < FOLK.looks.length && P >= FOLK.looks[look] && takeALook(p, h)) look++;
+      if (!tour && t > 1.5) { if (P > 0.1) tour = 1; else if (showLine(p, h)) { tour = 1; came = true; } }
+      else { const at1 = mood?.looks || FOLK.looks; if (look < at1.length && P >= at1[look] && takeALook(p, h)) look++; }
     }
     if (t > jest.later && P < 0.95) { jest.later = t + 2; if (due('more')) passerBy('more'); }
     if (!X.level || !street()) return;
@@ -181,10 +182,10 @@ export function makeFolks(X) {
     if (ballAt && t > ballAt && !ball && P < 0.9) { if (balls >= FOLK.balls[rate()] || luck[1] >= FOLK.thrown[rate()]) ballAt = 1e9; else ballAt = t + (throwIn() ? R.range(110, 220) : 5); }
   }
   const F = {
-    tab, bring, tips, get luck() { return luck; }, get tip() { return paid || 0; }, get walked() { return walked; }, get looks() { return looks; }, get ball() { return ball; }, get talk() { return talk; }, jest, inWay, standing,
+    tab, bring, tips, get luck() { return luck; }, get tip() { return paid || 0; }, get walked() { return walked; }, /** They came out to walk the line, and nobody came along or showed them anything. */ get ignored() { return came && !walked && !shown; }, get looks() { return looks; }, get ball() { return ball; }, get talk() { return talk; }, crowd, jest, inWay, standing,
     /** For a check: bring one of them on now. */ now: (k) => (k === 'talk' ? visitor() : k === 'ball' ? throwIn() : 0),
     step(dt, input) {
-      if (X.fence !== fence) reset(); B().folk = inWay; if (boss) { jest.atT -= dt; behindWheel(); shopTalk(dt); host(dt); } else listen(dt); bring.wish(input); bring.step(dt);
+      if (X.fence !== fence) reset(); B().folk = inWay; if (boss) { crowd.step(life.state.opt.time); jest.atT -= dt; behindWheel(); shopTalk(dt); host(dt); } else listen(dt); bring.wish(input); bring.step(dt);
       if (ball) { ball.t += dt; if (ball.t > ball.f) { if (ball.s === 'in') { ball.s = 'lie'; emit('postDrop', { x: ball.bx, y: 0, z: ball.bz, q: 0.3, far: 1 }); if (dist(ball.bx, ball.bz) < 120) hud.say("The kid's ball is in one of your holes. Get it out before the concrete goes in", 5); } else if (ball.s === 'back') ball = null; } if (boss && ball?.s === 'lie' && !still(holeOf(ball))) { ball = null; say(A.kid, 'buried', 5); pay(-FOLK.buried, `The ball is in there for good. $${FOLK.buried} for a new one`); } }
       if (input?.use?.pressed && E.on && !E.point && String(E.key).startsWith('folk:')) { input.use.pressed = false; F.choices().find((c) => c.key === E.key)?.do(); }
     },
@@ -198,7 +199,7 @@ export function makeFolks(X) {
     },
     /** The fence is done: what the customer adds. Shared out evenly among the players (duo/game.js); alone it is all his. Asked twice, paid once. */
     settle(all = B().money) {
-      if (paid !== null) return paid; looks.push(liked(quality())); paid = customer() || S.customer.shop || S.customer.works ? tipOf(all, looks, walked, seen) : 0; tips[S.customer.key] = paid; return paid;
+      if (paid !== null) return paid; looks.push(liked(quality())); paid = customer() || S.customer.shop || S.customer.works ? round(tipOf(all, looks, walked, seen) * (mood?.tip ?? 1) / 5) * 5 : 0; tips[S.customer.key] = paid; return paid;
     },
     rows: () => [['Tip from the customer', paid && !duo && !X.career ? `$${paid}` : 0], ['Ball thrown back', tab.ball ? `$${tab.ball}` : 0]],
     act(v, i = 1) { if (!boss) return; if (v?.ask && talk?.on) talk.asked = true; if (v?.call) bring.call(v.call, 'g'); if (v?.show) show((duo?.mates || [])[i - 1]?.state || st); if (v?.cow !== undefined) { const H = life.state.herd, c = H?.cows[v.cow]; if (c) H.shoo(c, 'pal'); } if (v?.ball) throwBack((duo?.mates || [])[i - 1]?.state || st); if (v?.g !== undefined) graded(v.g, v.x, v.z); },

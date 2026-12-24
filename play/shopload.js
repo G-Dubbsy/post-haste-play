@@ -21,7 +21,7 @@ const { hypot, sin, cos, abs, ceil, max, min, atan2 } = Math, up = (s) => s[0].t
 /** How much room a pile takes, from its middle, along and across. */
 const SIZE = { posts: [5.5, 1.5], pipe: [11, 1.5], concrete: [3.5, 3.5], mesh: [3, 4], gate: [3, 3], panel: [5, 3] }, FLAT = [6.8, 3.8];      // FLAT: the panels and the gate of a temp fence, 12 ft long, lying down
 
-export function makeShopLoad({ X, co, shop, homes, curb, inShopBox, site, room, weights, pay, cash }) {
+export function makeShopLoad({ X, co, shop, homes, curb, inShopBox, site, room, weights, pay, cash, lefts = () => '' }) {
   const { me, truck, haul, hud, world } = X, trailer = haul.trailer, st = me.state, duo = X.duo || null, guest = !!duo?.guest, name = (k) => haul.load.word(k).replace('the ', '');
   let on = false, sayT = 0, outOf = false, place = false, cost = 0, costT = 0;
   const local = (x, z) => { const c = cos(shop.rot), s = sin(shop.rot), dx = x - shop.x, dz = z - shop.z; return [dx * c - dz * s, dx * s + dz * c]; };
@@ -66,9 +66,9 @@ export function makeShopLoad({ X, co, shop, homes, curb, inShopBox, site, room, 
     get on() { return on; }, here, rest, atTruck, get left() { return lying().reduce((a, q) => a + q.n, 0) + tools().length; },
     /** What the yard crew asks for what is still lying here and fits: by the armful, one for each tool. */
     get fee() { const L = haul.load; if (!L || !on) return 0; const f = more(rest()); return COST.armful * (KINDS.reduce((a, k) => a + ceil((f[k] || 0) / ARM[k][0]), 0) + tools().length); },
-    get tidy() { return tidy(); }, about, fetchFee,
+    get tidy() { return tidy(); }, about, fetchFee, /** How many things still lie at the finished Project. */ get lying() { if (!tidy()) return 0; const A = about(); return A.tools.length + A.carts.length + A.piles.length; },
     /** Off to somewhere else: what still lies at the finished Project is fetched. Answers what to say, '' when nothing was left. */
-    leave() { if (!tidy()) return ''; const A = about(), fee = fetchFee(A); for (const t of A.tools) X.kit.aboard(t); for (const t of A.carts) X.mh.takeOut(X.you, t); for (const q of A.piles) haul.load.fewer(q, q.n); if (!fee) return ''; pay(fee, 'The yard crew, picking up'); return `The yard crew picks up what you left there: ${cash(fee)}`; },
+    leave() { if (!tidy()) return ''; const A = about(), fee = fetchFee(A); for (const t of A.tools) X.kit.aboard(t); for (const t of A.carts) X.mh.takeOut(X.you, t); for (const q of A.piles) haul.load.fewer(q, q.n); if (!fee) return ''; pay(fee, 'The yard crew, picking up'); return `The yard crew picks up what you left there: ${cash(fee)}${lefts(A.tools.length + A.carts.length + A.piles.length)}`; },
     first(L) {
       const all = { ...L.onTruck }; for (const k of KINDS) L.onTruck[k] = 0; if (inShopBox()) { L.refresh(); on = true; putOut(all, [...(X.kit?.list.values() || [])].filter((t) => t.s === 'a' && !BIG[t.id].always)); sayT = 0.4; return; }
       // straight on from another Project: the crew brings a load out, and the rest waits at the shop

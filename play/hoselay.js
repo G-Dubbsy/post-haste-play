@@ -4,6 +4,7 @@
 //   const lay = makeHoses({ scene, world, y, tap, me, you, duo });
 //   lay.add(h, pts)     h: one of wrap's hoses. h.pts from now on is where it lies      lay.wall([x, z]) -> the place on the house it runs from
 //   lay.lines()         for play/grabs.js        lay.holding   { say, drop() } or null
+//   lay.water(x, z)     does water come out near there: is the free end of one of them within WATER ft?        posts(): what it catches on. wet(): for the words while he drags it
 //   lay.step()          before he walks           lay.after()   once he has      lay.draw()   every picture        lay.gone(h)   it is round the bit
 //
 // Players: each has a number, the host is 0. The host says who has which hose and where the ones on the grass lie (pack). Somebody else asks for one,
@@ -13,11 +14,13 @@ import { makeHose, drag } from './hose.js';
 import { AIM } from '../fence/look.js';
 import { emit } from '../shared/bus.js';
 
-const { sin, cos, hypot, min, max, abs, PI } = Math, R = 0.11, SIDES = 6, FINE = 2, SPAN = 3.2, HAND = [0.95, 0.35, 2.55], GRACE = 1.5, H = 1 / 60;      // HAND: right, ahead and up of him, feet. SPAN: how far either side of his hand it hangs off the grass
+const { sin, cos, hypot, min, max, abs, PI } = Math, R = 0.11, SIDES = 6, FINE = 2, SPAN = 3.2, HAND = [0.95, 0.35, 2.55], GRACE = 1.5, H = 1 / 60;
+/** How near the free end has to lie to the wheelbarrow for the mix, ft. */
+export const WATER = 25;      // HAND: right, ahead and up of him, feet. SPAN: how far either side of his hand it hangs off the grass
 
-export function makeHoses({ scene, world = null, y = () => 0, tap, me, you = () => null, duo = null }) {
+export function makeHoses({ scene, world = null, y = () => 0, tap, me, you = () => null, duo = null, posts = null, wet = () => false }) {
   const st = me.state, host = !duo || duo.boss, ME = host ? 0 : duo.no ?? 1, root = new THREE.Group(), list = [], thin = (s) => (s.r != null ? s.r < 1 : min(s.hx, s.hz) < 0.6); root.name = 'hoses'; scene.add(root);
-  const slide = world ? (x, z) => { const o = world.slide(x, z, 0.2, thin); return [o.x, o.z]; } : undefined, red = new THREE.MeshLambertMaterial({ color: '#c9482e' }), brass = new THREE.MeshLambertMaterial({ color: '#b08d3c' }); let was = [st.x, st.z], mine = null, reach = [0, 0], tight = 0, v3 = new THREE.Vector3(), spot = null;
+  const slide = world ? (x, z) => { const o = world.slide(x, z, 0.2, thin); return [o.x, o.z]; } : undefined, red = new THREE.MeshLambertMaterial({ color: '#c9482e' }), brass = new THREE.MeshLambertMaterial({ color: '#b08d3c' }), tipG = new THREE.CylinderGeometry(0.1, 0.17, 0.7, 8).rotateX(PI / 2).translate(0, 0.05, 0.25); let was = [st.x, st.z], mine = null, reach = [0, 0], tight = 0, v3 = new THREE.Vector3(), spot = null;
   const mates = () => (duo ? duo.mates : []), handAt = (s) => { const c = cos(s.heading), n = sin(s.heading); return [HAND[0] * c - HAND[1] * n, -HAND[0] * n - HAND[1] * c]; };
 
   // ── The tap: on the wall of the house nearest to where the hose starts ──
@@ -33,7 +36,7 @@ export function makeHoses({ scene, world = null, y = () => 0, tap, me, you = () 
     const n = (q.rope.pts.length - 1) * FINE + 1, pos = new Float32Array(n * SIDES * 3), nor = new Float32Array(n * SIDES * 3), top = new Float32Array(n * 2 * 3), ix = [], tx = [];
     for (let i = 0; i < n - 1; i++) { for (let j = 0; j < SIDES; j++) { const a = i * SIDES + j, b = i * SIDES + (j + 1) % SIDES; ix.push(a, a + SIDES, b, b, a + SIDES, b + SIDES); } tx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); }
     const g = new THREE.BufferGeometry(), l = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setIndex(ix); l.setAttribute('position', new THREE.BufferAttribute(top, 3)); l.setIndex(tx);
-    q.mesh = new THREE.Mesh(g, red); q.line = new THREE.Mesh(l, new THREE.MeshBasicMaterial({ color: AIM.color.other, transparent: true, opacity: 0, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4 })); q.line.renderOrder = 5; q.line.visible = false; q.mesh.frustumCulled = q.line.frustumCulled = false; q.mesh.castShadow = q.mesh.receiveShadow = true; root.add(q.mesh, q.line); q.n = n; q.C = new Float32Array(n * 3); q.stale = true;
+    q.mesh = new THREE.Mesh(g, red); q.line = new THREE.Mesh(l, new THREE.MeshBasicMaterial({ color: AIM.color.other, transparent: true, opacity: 0, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4 })); q.line.renderOrder = 5; q.line.visible = false; q.mesh.frustumCulled = q.line.frustumCulled = false; q.mesh.castShadow = q.mesh.receiveShadow = true; q.nose = new THREE.Mesh(tipG, brass); q.nose.castShadow = true; root.add(q.mesh, q.line, q.nose); q.n = n; q.C = new Float32Array(n * 3); q.stale = true;
   }
   /** hand: [x, y, z] of the hand it is in, or null. */
   function shape(q, hand) {
@@ -45,7 +48,7 @@ export function makeHoses({ scene, world = null, y = () => 0, tap, me, you = () 
       for (let j = 0; j < SIDES; j++) { const w = j / SIDES * PI * 2, c = cos(w), n = sin(w) * f, x = sx * c + ux * n, v = uy * n, z = sz * c + uz * n; pos.setXYZ(i * SIDES + j, C[o] + x * R, C[o + 1] + v * R, C[o + 2] + z * R); nor.setXYZ(i * SIDES + j, x, v, z); }
       for (const k of [0, 1]) top.setXYZ(i * 2 + k, C[o] + sx * W * (k ? 1 : -1), C[o + 1] + R + 0.015, C[o + 2] + sz * W * (k ? 1 : -1));
     }
-    pos.needsUpdate = nor.needsUpdate = top.needsUpdate = true;
+    pos.needsUpdate = nor.needsUpdate = top.needsUpdate = true; { const e = (q.n - 1) * 3, b = e - 3; q.nose.position.set(C[e], C[e + 1], C[e + 2]); q.nose.rotation.y = Math.atan2(C[e] - C[b], C[e + 2] - C[b + 2]); }
   }
 
   const free = () => !me.on && !me.hopping && !st.carry && !st.busy && !st.path && st.mode === 'walk' && st.tool !== 'mixbarrow' && (you()?.mode ?? 'free') === 'free', round = (p) => p.map(([x, z]) => [Math.round(x * 100) / 100, Math.round(z * 100) / 100]);
@@ -58,9 +61,10 @@ export function makeHoses({ scene, world = null, y = () => 0, tap, me, you = () 
 
   return {
     list, wall, take, drop, tapped: () => spot,
-    add(h, pts) { const q = { h, rope: makeHose(pts, { slide }), by: null, k: 0, ver: 0, t: 0 }; h.pts = q.rope.pts; view(q); list.push(q); },
-    gone(h) { const q = list[h.i]; if (!q) return; if (mine === q) mine = null; q.by = null; q.mesh.visible = q.line.visible = false; },
-    get holding() { return mine && { say: tight > 0.25 ? 'Let go of the hose. That is as far as it goes' : 'Let go of the hose', drop, i: mine.h.i }; },
+    add(h, pts) { const q = { h, rope: makeHose(pts, { slide, posts }), by: null, k: 0, ver: 0, t: 0 }; h.pts = q.rope.pts; view(q); list.push(q); },
+    gone(h) { const q = list[h.i]; if (!q) return; if (mine === q) mine = null; q.by = null; q.mesh.visible = q.line.visible = q.nose.visible = false; },
+    water: (x, z) => list.some((q) => { const e = q.rope.pts.at(-1); return q.h.live && hypot(e[0] - x, e[1] - z) < WATER; }),
+    get holding() { return mine && { say: tight > 0.25 ? `Let go of the hose. ${mine.rope.caught ? 'It is caught on a post: walk it back round' : 'That is as far as it goes'}` : wet() ? 'Let go of the hose. The wheelbarrow has water from here' : 'Let go of the hose', drop, i: mine.h.i }; },
     lines() { return mine ? [] : list.filter((q) => q.h.live && q.by === null).map((q) => { const a = q.rope.near(st.x, st.z); return { i: q.h.i, obj: q.mesh, x: a.x, z: a.z, near: q.rope.near, show: (k) => { q.line.visible = k > 0.01; q.line.material.opacity = min(1, k * 2.4); } }; }); },
     dim() { for (const q of list) q.line.visible = false; },
     step() {
@@ -80,6 +84,6 @@ export function makeHoses({ scene, world = null, y = () => 0, tap, me, you = () 
     pack() { const o = { hs: list.map((q) => [q.by ?? -1, q.k, q.ver]) }; list.forEach((q, i) => { if (q.by === null) { if (q.said !== q.ver) { q.said = q.ver; q.out = [q.ver, ...round(q.rope.pts).flat()]; } } if (q.out) o[`h${i}`] = q.out; }); return o; },
     /** Host: number `who` takes hold of one, or lets go of it and says how it lies. */
     apply(v, who = 1) { const q = list[v?.i]; if (!host || !q || !q.h.live) return; if (v.p) { if (q.by !== who) return; if (Array.isArray(v.p) && v.p.length === q.rope.pts.length) { const [a, b] = q.rope.pts[0]; put(q, v.p); q.rope.pts[0][0] = a; q.rope.pts[0][1] = b; } lie(q); } else if (q.by === null) { q.by = who; q.k = max(2, min(q.rope.pts.length - 1, v.k | 0)); q.stale = true; } },
-    dispose() { root.traverse((m) => { m.geometry?.dispose(); }); for (const q of list) q.line.material.dispose(); red.dispose(); brass.dispose(); root.removeFromParent(); },
+    dispose() { root.traverse((m) => { m.geometry?.dispose(); }); for (const q of list) q.line.material.dispose(); red.dispose(); brass.dispose(); tipG.dispose(); root.removeFromParent(); },
   };
 }

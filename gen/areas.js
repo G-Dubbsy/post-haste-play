@@ -15,6 +15,7 @@ import { makeHouse, makeShop } from './house.js';
 import { makeYard } from './yard.js';
 import { sowField } from './field.js';
 import { link } from './roads.js';
+import { layPlaces } from './places.js';
 
 const { min, max, abs, round, floor, PI } = Math;
 
@@ -65,7 +66,7 @@ export function layAreas(S, A, farm, dim) {
   const I = S.inner; S.wide = []; S.crops = []; S.pastures = []; S.plots = [];
   S.town = { ...I }; S.areas = { ...A, mixed: [I.xs[3], I.xs[4]], works: [I.xs[4], I.xs[5]] };
   if (farm) moveField(S, A, farm, dim);
-  industry(S, dim); country(S, A, farm, dim);
+  industry(S, dim); country(S, A, farm, dim); layPlaces(S, dim);
   S.inner = { ...I, u0: A.u0, xs: [A.u0, A.mid, ...I.xs] }; S.crosses = [A.u0, A.mid, ...S.crosses.slice(2)];
 }
 

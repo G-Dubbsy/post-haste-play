@@ -29,7 +29,7 @@ export function makeTear({ scene, gl, fence, dress, env = null, seed = 1, me, tr
   const lumpAt = (c, axis, r) => { Q.setFromUnitVectors(UP, axis); balls.setMatrixAt(balls.count++, M4.compose(c, Q, Sc.set(r, r * 1.35, r))); };
   // ── the old mesh stands in the way until it is rolled up ──
   const walls = new Map();
-  function solid() { for (const r of O.runs) { if (r.gate) continue; const up = r.mesh.state !== 'none', w = walls.get(r); if (up && !w) { const sd = O.sides[r.side], m = r.s0 + r.len / 2, o = { x: sd.ax + sd.ux * m, z: sd.az + sd.uz * m, hx: r.len / 2, hz: 0.12, rot: -atan2(sd.uz, sd.ux), top: 5, tag: 'yardold' }; world.add(o); walls.set(r, o); } else if (!up && w) { world.remove(w); walls.delete(r); } } }
+  function solid() { for (const r of O.runs) { if (r.gate) continue; const up = r.mesh.state !== 'none', w = walls.get(r); if (up && !w) { const sd = O.sides[r.side], m = r.s0 + r.len / 2, o = { x: sd.ax + sd.ux * m, z: sd.az + sd.uz * m, hx: r.len / 2, hz: 0.12, rot: -atan2(sd.uz, sd.ux), top: 5, tall: O.spec?.height || 5, tag: 'yardold' }; world.add(o); walls.set(r, o); } else if (!up && w) { world.remove(w); walls.delete(r); } } }
   // ── the trailer, for fence/passes/scrap.js ──
   O.bed = () => ({ at: (lx, lz) => { const w = trailer.at(lx, lz); return [w.x, w.z]; }, h: trailer.state.heading, y: trailer.obj.position.y + DECK_Y });
   const mine = duo ? (duo.guest ? 1 : 0) : 0;

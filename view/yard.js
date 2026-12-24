@@ -5,6 +5,7 @@ import { into } from '../shared/kit.js';
 import { WORKS } from './works.js';
 import { FARM } from './country.js';
 import { FIELD } from './field.js';
+import { PLACES } from './places.js';
 
 const WHITE = '#f3f0e8', TAU = Math.PI * 2;
 const GUV = { uv: [[0, 0], [1, 0], [1, 1], [0, 1]] };
@@ -82,10 +83,10 @@ const DRAW = {
     const g = C('#8f979b'), n = it.lite ? 10 : 16, pad = C(it.r > 0.5 ? '#2f7d4f' : '#2a5fa8');
     spin(n, (a, c, i) => {
       b.out([[0, 2.9, 0], P(a, 5.7, 2.9), P(c, 5.7, 2.9)], [0, 1, 0], C('#17191c')); b.out([P(a, 5.6, 2.98), P(c, 5.6, 2.98), P(c, 6.6, 2.95), P(a, 6.6, 2.95)], [0, 1, 0], pad); b.out([P(a, 6.6, 2.6), P(c, 6.6, 2.6), P(c, 6.6, 2.95), P(a, 6.6, 2.95)], [Math.cos(a), 0, Math.sin(a)], C('#1f2a44'));
-      if (it.lite) return;
+      return;      // no net round it since he can bounce on it and off it (actors/leap.js)
       ctx.net.f = b.f; ctx.net.poly([P(a, 6.5, 3), P(c, 6.5, 3), P(c, 6.5, 8.8), P(a, 6.5, 8.8)], C('#30363b'), 0, { uv: [[i * 2.5, 0], [i * 2.5 + 2.5, 0], [i * 2.5 + 2.5, 5.8], [i * 2.5, 5.8]] }); b.bar(P(a, 6.6, 8.9), P(c, 6.6, 8.9), 0.09, g);
     });
-    spin(6, (a) => b.cyl(Math.cos(a) * 6.7, 0, Math.sin(a) * 6.7, 0.12, 0.12, it.lite ? 2.8 : 9, 5, g));
+    spin(6, (a) => b.cyl(Math.cos(a) * 6.7, 0, Math.sin(a) * 6.7, 0.12, 0.12, 2.8, 5, g));
   },
   garden(b, it, ctx) { b.flat(-10, -7, 10, 7, 0.06, C('#7a6248'), SKIN.dirt); for (const x of [-6, 0.6, 7]) for (const z of [-3.4, 3]) { bed(b, x, z, 2.6, 2.1); plants(ctx, b, x, z, 2.6, 2.1, it.r + x); } },
   beds(b, it, ctx) { bed(b, 0, 0, 4.6, 2); plants(ctx, b, 0, 0, 4.6, 2, it.r); },
@@ -217,7 +218,7 @@ const KIT = {
   pallets: (b, it) => into(b, ['concrete-pallet', 'fence-boards', 'temp-panels', 'concrete-pallet'][Math.floor(it.r * 4) % 4], { s: it.r > 0.5 && it.r < 0.75 ? 0.6 : 1 }),
 };
 export function drawItem(ctx, it) {
-  const f = DRAW[it.t] || WORKS[it.t] || FARM[it.t] || FIELD[it.t]; if (!f) return;
+  const f = DRAW[it.t] || WORKS[it.t] || FARM[it.t] || FIELD[it.t] || PLACES[it.t]; if (!f) return;
   if (ctx.lod === 2 && !it.lite && KIT[it.t]) { ctx.b.push(it.x, it.y || 0, it.z, it.rot || 0); const ok = KIT[it.t](ctx.b, it); ctx.b.pop(); if (ok) return; }
   ctx.b.push(it.x, it.y || 0, it.z, it.rot || 0); f(ctx.b, it, ctx); ctx.b.pop();
 }

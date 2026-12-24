@@ -19,7 +19,7 @@ export function makeMachines(M, machines) {
           if (quick > 0.1 && abs(lx) < q.hx + 2 && gap > -long && gap < quick * quick / 110 + 4.5) { const most = sqrt(max(0, 2 * 55 * (gap - 2.8))); if (quick > most) { if (q.beep <= 0) { q.beep = 1; emit('screech', { who: q.kind, x: s.x, y: 1, z: s.z, q: clamp(quick / 35, 0.2, 1) }); } s.speed = go * most; } }
           continue;
         }
-        if (!F.standing(p) || abs(lx) > half || f < -q.hz - 0.8) continue;
+        if (!F.standing(p) || (p.st.fly || 0) > 1.5 || abs(lx) > half || f < -q.hz - 0.8) continue;
         const tier = tierOf(quick, M.level); if (tier === 'aside' && p.kind !== 'you') continue;                 // slow: they step out of the way by themselves (mayhem/street.js)
         if (gap / quick < 0.6 && !(p.saw > M.time)) { p.saw = M.time + 2.5; p.nimble = p.rng.chance(0.5); }      // half of them see it coming
         if (tier !== 'launch' && p.nimble && quick > 8 && gap > 0.8 && gap / quick < 0.5 && p.kind !== 'you') {  // out of the way!

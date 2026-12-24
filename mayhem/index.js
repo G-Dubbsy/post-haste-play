@@ -250,7 +250,7 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
         }
       }
       if (LONG[s.carry] || p.pipe) { if (!M.busy) pipes.step(p, want, swing, dir); else p.pipe = null; } if (p.mode !== 'free') { remote.tell('dizzy', p.drift || 0); p.mode = 'free'; }
-      if (!F.driving(p) && !M.busy) for (const q of F.list) { if (q === p || !F.standing(q) || q.mode === 'inHole' || q.st.squeeze > 0) continue; const dx = s.x - q.st.x, dz = s.z - q.st.z, d = hypot(dx, dz); if (d < 1.6 && d > 0.01) { const r = world ? world.slide(q.st.x + dx / d * 1.6, q.st.z + dz / d * 1.6, 0.8) : s; s.x = r.x; s.z = r.z; } }
+      if (!F.driving(p) && !M.busy) for (const q of F.list) { if (q === p || !F.standing(q) || abs((q.st.fly || 0) - (s.fly || 0)) > 3 || q.mode === 'inHole' || q.st.squeeze > 0) continue; const dx = s.x - q.st.x, dz = s.z - q.st.z, d = hypot(dx, dz); if (d < 1.6 && d > 0.01) { const r = world ? world.slide(q.st.x + dx / d * 1.6, q.st.z + dz / d * 1.6, 0.8) : s; s.x = r.x; s.z = r.z; } }
     }
     for (const q of mach.list) if (q.owner && F.driving(q.owner) && s.mode === q.kind) mach.step(q);
   }
@@ -258,7 +258,7 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
   function bumps() {
     const L = F.list;
     for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
-      const a = L[i], b = L[j], dx = b.st.x - a.st.x, dz = b.st.z - a.st.z, d = hypot(dx, dz); if (d > 5.5) continue;
+      const a = L[i], b = L[j], dx = b.st.x - a.st.x, dz = b.st.z - a.st.z, d = hypot(dx, dz); if (d > 5.5 || abs((a.st.fly || 0) - (b.st.fly || 0)) > 3) continue;
       if (a.mode === 'floppy' || b.mode === 'floppy') { if (a.mode === 'floppy') tumble(a, b); else tumble(b, a); continue; }
       if (d > 2.05 || !F.canFall(a) || !F.canFall(b) || a.hits.get(b.id) > 0) continue; const nx = dx / (d || 1), nz = dz / (d || 1), c = (a.vx - b.vx) * nx + (a.vz - b.vz) * nz;
       if (c < 4) { if (d < 1.6) { const k = (1.6 - d) / 2; F.shove(a, -nx * k, -nz * k); F.shove(b, nx * k, nz * k); } continue; }
@@ -281,7 +281,7 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
   function overHose(p) { for (const L of M.hoses) for (let i = 0; i < L.length - 1; i++) { const [ax, az] = L[i], ex = L[i + 1][0] - ax, ez = L[i + 1][1] - az, k = clamp(((p.st.x - ax) * ex + (p.st.z - az) * ez) / (ex * ex + ez * ez || 1), 0, 1); if (hypot(ax + ex * k - p.st.x, az + ez * k - p.st.z) < 0.3) return true; } return false; }
   function trips() {
     for (const p of F.list) {
-      if (!F.canFall(p) || p.mode === 'fetch' || p.tripIn > 0 || p.y > 0.1) continue; const v = hypot(p.vx, p.vz); if (v < 4.5) continue; let on = null;
+      if (!F.canFall(p) || p.mode === 'fetch' || p.tripIn > 0 || p.y + (p.st.fly || 0) > 0.1) continue; const v = hypot(p.vx, p.vz); if (v < 4.5) continue; let on = null;
       if (!(p.flung && M.time - p.flung < 1)) for (const t of W.things.values()) {
         if (!t.K.trip || t.data.owner === p.id || hypot(t.cur[0] - p.st.x, t.cur[2] - p.st.z) > (t.K.long || 2) / 2 + 2) continue; const d = distTo(t, p.st.x, p.st.z);
         if (d > (t.K.long ? 0.45 : 0.75) || (t.K.long && near.y - W.gy(p.st.x, p.st.z) > 1.1) || hypot(...t.vel) > 14) continue; if (distTo(t, p.prev.x, p.prev.z) < d - 1e-4) continue; on = t; break;
@@ -365,7 +365,7 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
   /** The wheelbarrow he has by the handles, or null. */
   const pushed = (p) => p.barrow || p.holds || (p.st.carry === 'barrow' && [...W.things.values()].find((t) => t.kind === 'barrow' && t.data.pusher === p.id)) || null;
   /** Every wheelbarrow in the yard: where, how many posts the bags near it are good for (n), and use(k) when so many are taken out of it. For play/load.js, by way of play/main.js. */
-  function carts() { const L = []; for (const t of W.things.values()) if (t.kind === 'barrow' && !t.gone && (t.data.pusher || t.data.fill > 0.1)) L.push({ x: t.cur[0], z: t.cur[2], n: barrows.bagsAt(t), use: (k) => yard?.mix?.use(t.cur[0], t.cur[2], k) }); return L; }
+  function carts() { const L = []; for (const t of W.things.values()) if (t.kind === 'barrow' && !t.gone && (t.data.pusher || t.data.fill > 0.1)) L.push({ x: t.cur[0], z: t.cur[2], n: barrows.bagsAt(t), wet: (yard?.mix?.wet?.(t.id) || 0) > 0, use: (k) => yard?.mix?.use(t.cur[0], t.cur[2], k, t.id) }); return L; }
   /** Work starts with the handles in his hands: it stands beside him, upright, off the line he works on. */
   function park(p, side = null, clear = []) {
     const t = pushed(p), to = t && barrows.parkAt(p, t, side, clear); if (remote) { if (p.st.carry !== 'barrow') return; remote.tell('barrowDrop', barrows.leave(p, to)); p.st.carry = null; if (p.st.pose === 'barrow') p.st.pose = 'idle'; } else if (p.barrow) barrows.release(p, null, 0, to);

@@ -11,11 +11,11 @@
 const PS = ['Cross', 'Circle', 'Square', 'Triangle', 'L1', 'R1', 'L2', 'R2', 'Share', 'Options', 'L3', 'R3', 'D-pad up', 'D-pad down', 'D-pad left', 'D-pad right'];
 const XB = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'LS', 'RS', ...PS.slice(12)];
 /** The number of the button, or a stick (l, r) and the ways it is pushed. */
-const KEYS = { Space: 0, E: 3, Q: 2, R: 4, Shift: 1, Enter: 9, H: 12, C: 11, B: 8, N: 8, M: 9, G: 9, wheel: 15, WASD: 'l:udlr', mouse: 'r:udlr', 'A D': 'l:lr', 'A/D': 'l:lr', 'W S': 'l:ud', A: 'l:l', D: 'l:r', W: 'l:u', S: 'l:d' };
+const KEYS = { Space: 0, E: 3, Q: 2, R: 4, V: 7, Shift: 1, Enter: 9, H: 12, C: 11, B: 8, N: 8, M: 9, G: 9, wheel: 15, WASD: 'l:udlr', mouse: 'r:udlr', 'A D': 'l:lr', 'A/D': 'l:lr', 'W S': 'l:ud', A: 'l:l', D: 'l:r', W: 'l:u', S: 'l:d' };
 /** No button does these: they stay a key, and say so. Esc lets go of the mouse, and nobody with a controller holds one. M and G are on the small menu of Options (play/padcard.js). */
 const ONLY = { Esc: 'Esc key' };
 /** Keys that stand in the middle of a sentence. $: the words round them stay. In a list you go through, Q and R are the two buttons on top. */
-const SAID = [[/\bQ and R choose\b/, [4, ' and ', 5, ' choose']], [/\bE takes one\b/, [3, ' takes one']], [/\bClick the picture to look around with the mouse\b/, ['Look around with ', 'r:udlr']], [/\b(Press|press|Hold|hold|Tap|tap) (Space|Enter|Shift|E|Q|R|H|C|B|N|M|G)\b/, null], [/\bG sets it back\b/, [9, ' sets it back']]];
+const SAID = [[/\bQ and R choose\b/, [4, ' and ', 5, ' choose']], [/\bE takes one\b/, [3, ' takes one']], [/\bClick the picture to look around with the mouse\b/, ['Look around with ', 'r:udlr']], [/\b(Press|press|Hold|hold|Tap|tap) (Space|Enter|Shift|E|Q|R|V|H|C|B|N|M|G)\b/, null], [/\bG sets it back\b/, [9, ' sets it back']]];
 const MAY = /\b(Space|Enter|Shift|the picture|(?:[Pp]ress|[Hh]old|[Tt]ap) [A-Z]|Q and R|E takes|G sets)\b/;
 
 const CSS = `.pb{display:inline-block!important;min-width:0!important;padding:0!important;background:none!important;color:inherit!important;text-shadow:none;white-space:nowrap;vertical-align:baseline} .pb svg{display:inline-block;height:1.3em;width:auto;vertical-align:-.3em;overflow:visible}

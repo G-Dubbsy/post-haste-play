@@ -16,19 +16,20 @@
 //   input.device: keys, pad or touch, whichever he touched last. input.padId: what the browser calls the controller. input.onDevice: called when either changes (play/keys.js).
 //   input.card(pad, dt): set by play/main.js. True while a card is up: then the controller works the card (play/padcard.js) and none of it gets here, and a button that
 //           is still down when the card goes does nothing until it was let go.  input.tap(button): Share went down, or Options was pressed and let go (held is "skip the drive").
+//   leap: jump or climb (V, on a pad RT while he is on foot: input.foot, set by play/main.js, says so. Driving, RT is the gas).
 // Pad: left stick, right stick, A act, X alt, Y use, B or L3 or RB run, RT gas, LT brake, d-pad up honk.
 
-const BTN = ['act', 'alt', 'use', 'honk', 'swap'];
+const BTN = ['act', 'alt', 'use', 'honk', 'swap', 'leap'];
 const MOVE = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
 const typing = (e) => { const t = e.target; return !!t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || '') || t.isContentEditable); };
 
 export function createInput(el, opts = {}) {
   const button = () => ({ down: false, pressed: false, released: false, held: 0 });
-  const state = { mx: 0, my: 0, lookX: 0, lookY: 0, run: false, act: button(), alt: button(), use: button(), honk: button(), swap: button() };
+  const state = { mx: 0, my: 0, lookX: 0, lookY: 0, run: false, act: button(), alt: button(), use: button(), honk: button(), swap: button(), leap: button() };
   const raw = Object.fromEntries(BTN.map((b) => [b, { src: new Set(), taps: 0 }]));
   const keys = new Set(), tapped = new Set(), look = { x: 0, y: 0 }, stepLook = { x: 0, y: 0 };
-  let chose = 0, padWas = 0; const stick = { x: 0, y: 0, run: false }; let device = 'keys', clean = [], padEye = false, padId = '', padDown = '', mute = false, optT = 0, told = 'keys', moved = 0, movedAt = 0;
-  const api = { state, step, takeLook, turn, dispose, press, release, sens: 1, onDevice: null, card: null, tap: null, get device() { return device; }, get padId() { return padId; }, get eye() { return keys.has('KeyC') || padEye; }, get locked() { return document.pointerLockElement === el; } };
+  let chose = 0, padWas = 0; const stick = { x: 0, y: 0, run: false }; let device = 'keys', clean = [], padEye = false, padId = '', padDown = '', mute = false, optT = 0, told = 'keys', moved = 0, movedAt = 0, rtWas = false;
+  const api = { state, step, takeLook, turn, dispose, press, release, sens: 1, onDevice: null, foot: null, card: null, tap: null, get device() { return device; }, get padId() { return padId; }, get eye() { return keys.has('KeyC') || padEye; }, get locked() { return document.pointerLockElement === el; } };
 
   function press(b, src = 'code') { const r = raw[b]; if (!r.src.has(src)) { r.src.add(src); if (r.src.size === 1) r.taps++; } }
   function release(b, src = 'code') { raw[b].src.delete(src); }
@@ -43,12 +44,12 @@ export function createInput(el, opts = {}) {
     if (e.repeat) return;
     device = 'keys'; keys.add(e.code); tapped.add(e.code);
     if (e.code === 'Space') press(e.shiftKey ? 'alt' : 'act', 'space');
-    if (e.code === 'KeyQ') chose--; if (e.code === 'KeyR') chose++; if (e.code === 'KeyQ') press('alt', 'q'); if (e.code === 'KeyE') press('use', 'key'); if (e.code === 'KeyH') press('honk', 'key'); if (e.code === 'KeyR') press('swap', 'key');
+    if (e.code === 'KeyQ') chose--; if (e.code === 'KeyR') chose++; if (e.code === 'KeyQ') press('alt', 'q'); if (e.code === 'KeyE') press('use', 'key'); if (e.code === 'KeyH') press('honk', 'key'); if (e.code === 'KeyR') press('swap', 'key'); if (e.code === 'KeyV') press('leap', 'key');
   });
   listen(window, 'keyup', (e) => {
     keys.delete(e.code);
     if (e.code === 'Space') { release('act', 'space'); release('alt', 'space'); }
-    if (e.code === 'KeyQ') release('alt', 'q'); if (e.code === 'KeyE') release('use', 'key'); if (e.code === 'KeyH') release('honk', 'key'); if (e.code === 'KeyR') release('swap', 'key');
+    if (e.code === 'KeyQ') release('alt', 'q'); if (e.code === 'KeyE') release('use', 'key'); if (e.code === 'KeyH') release('honk', 'key'); if (e.code === 'KeyR') release('swap', 'key'); if (e.code === 'KeyV') release('leap', 'key');
   });
   const letGo = () => { keys.clear(); tapped.clear(); for (const b of BTN) raw[b].src.clear(); stick.x = stick.y = 0; stick.run = false; };
   listen(window, 'blur', letGo); listen(document, 'visibilitychange', () => { if (document.hidden) letGo(); });
@@ -85,7 +86,8 @@ export function createInput(el, opts = {}) {
       .ph-touch .act{width:84px;height:84px;right:calc(22px + env(safe-area-inset-right));bottom:calc(30px + env(safe-area-inset-bottom));font-size:15px}
       .ph-touch .alt{width:58px;height:58px;right:calc(116px + env(safe-area-inset-right));bottom:calc(24px + env(safe-area-inset-bottom))}
       .ph-touch .use{width:58px;height:58px;right:calc(34px + env(safe-area-inset-right));bottom:calc(126px + env(safe-area-inset-bottom))}
-    </style><div class="base"><div class="nub"></div></div><button class="act" data-b="act">Work</button><button class="alt" data-b="alt">Alt</button><button class="use" data-b="use">In/Out</button>`;
+      .ph-touch .leap{width:58px;height:58px;right:calc(104px + env(safe-area-inset-right));bottom:calc(98px + env(safe-area-inset-bottom))}
+    </style><div class="base"><div class="nub"></div></div><button class="act" data-b="act">Work</button><button class="alt" data-b="alt">Alt</button><button class="use" data-b="use">In/Out</button><button class="leap" data-b="leap">Jump</button>`;
     host.appendChild(root); clean.push(() => root.remove());
     const base = root.querySelector('.base'), nub = root.querySelector('.nub');
     base.style.left = '84px'; base.style.bottom = '84px';
@@ -123,11 +125,12 @@ export function createInput(el, opts = {}) {
     const g = [...(navigator.getGamepads?.() || [])].find((p) => p && p.connected); if (!g) { padEye = false; return null; }
     const isDown = (i) => !!g.buttons[i]?.pressed, some = () => g.buttons.some((b, i) => b.pressed && i !== 6 && i !== 7);
     const x = curve(g.axes[0] || 0), y = -curve(g.axes[1] || 0), rx = curve(g.axes[2] || 0), ry = -curve(g.axes[3] || 0);
-    const gas = (g.buttons[7]?.value || 0) - (g.buttons[6]?.value || 0);
+    const foot = !!api.foot?.(), rt = Math.max(g.buttons[7]?.value || 0, isDown(7) ? 1 : 0), gas = (foot ? 0 : g.buttons[7]?.value || 0) - (g.buttons[6]?.value || 0), leapt = rt > 0.45 && !rtWas; rtWas = rt > (rtWas ? 0.25 : 0.45);
     // a button that goes down, or a stick or trigger well off its rest: one that is a little worn never takes the screen away from the keyboard
     const down = g.buttons.map((b) => (b.pressed ? 1 : 0)).join(''), was = padDown, fresh = [...down].some((d, i) => d === '1' && was[i] !== '1'); padDown = down; if (fresh || Math.max(...[0, 1, 2, 3].map((i) => Math.abs(g.axes[i] || 0))) > 0.35 || Math.abs(gas) > 0.15) { device = 'pad'; padId = g.id || ''; }
-    const card = !!api.card?.(g, dt), old = mute; mute = card || (mute && some()); if (mute || old) { for (const b of Object.values(PADB)) release(b, 'pad'); padEye = false; optT = 0; padWas = 0; if (rx || ry) { if (!card) turn(rx * 3.1 * dt, ry * 2 * dt); } return card ? { x: 0, y: 0, gas: 0, run: false, rb: false } : { x, y, gas, run: false, rb: false }; }
+    const card = !!api.card?.(g, dt), old = mute; mute = card || (mute && some()); if (mute || old) { for (const b of Object.values(PADB)) release(b, 'pad'); release('leap', 'pad'); padEye = false; optT = 0; padWas = 0; if (rx || ry) { if (!card) turn(rx * 3.1 * dt, ry * 2 * dt); } return card ? { x: 0, y: 0, gas: 0, run: false, rb: false } : { x, y, gas, run: false, rb: false }; }
     for (const [i, b] of Object.entries(PADB)) isDown(i) ? press(b, 'pad') : release(b, 'pad');
+    if (foot && leapt) press('leap', 'pad'); else if (!rtWas || !foot) release('leap', 'pad');
     if (fresh && isDown(8) && was[8] !== '1') api.tap?.(8); if (isDown(9)) optT += dt; else { if (optT > 0 && optT < 0.45) api.tap?.(9); optT = 0; }
     const c = (g.buttons[5]?.pressed || g.buttons[15]?.pressed ? 1 : 0) - (g.buttons[4]?.pressed || g.buttons[14]?.pressed ? 1 : 0); if (c && c !== padWas) chose += c; padWas = c;
     padEye = !!g.buttons[11]?.pressed; if (rx || ry) turn(rx * 3.1 * dt, ry * 2 * dt);

@@ -87,7 +87,7 @@ function attach() { const g = frame.contentWindow.PHDUO; if (g) { g.joined(); li
 /** Career: the company and its board as they were this morning, and the fences that went up since. */
 function tell() { const now = frame?.contentWindow.PHDUO?.day?.() || {}; link.send({ t: 'Yard', ...yard, ...now, name }); }
 /** at: the next address in the same town, from: where the truck stands (play/nextyard.js). Without at: a new town. */
-function next(at, seed, from) { const same = /^[abfw]\d$/.test(at || '') && Number.isInteger(seed); if (role !== 'host') return link.send(same ? { t: 'Next', at, seed, from } : { t: 'Next' }); yard = { seed: same ? seed : Math.floor(Math.random() * 1e6), at: same ? at : undefined, from: same ? from : undefined, level: yard.level, n: yard.n + 1 }; link.send({ t: 'Yard', ...yard, name }); open(); }
+function next(at, seed, from) { const same = /^[a-z]\d$/.test(at || '') && Number.isInteger(seed); if (role !== 'host') return link.send(same ? { t: 'Next', at, seed, from } : { t: 'Next' }); yard = { seed: same ? seed : Math.floor(Math.random() * 1e6), at: same ? at : undefined, from: same ? from : undefined, level: yard.level, n: yard.n + 1 }; link.send({ t: 'Yard', ...yard, name }); open(); }
 const api = window.PHLINK = {
   link, get role() { return role; }, get yard() { return yard; }, get pal() { return pal; }, get name() { return name; }, town: null, attach, next,
   /** Career, host: today's company is known. A friend who is linked gets it now. */ day(co) { yard.co = co; if (link.open) tell(); }, /** The next Project, in the same page: its number. */ turn: () => ++yard.n, /** A new morning. */ morning() { if (role !== 'host') return; yard = { ...yard, n: yard.n + 1, co: null }; open(); },

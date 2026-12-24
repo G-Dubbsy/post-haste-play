@@ -11,6 +11,8 @@ export function sortSolids(S) {
   });
   S.squares = g;
 }
+/** How high a yard's fence really stands (view/fences.js): what he can jump (actors/leap.js). */
+export const fenceTall = (f) => ({ wood: 6, chain: f.rear ? 5 : 4, picket: 3.5, iron: 4.6, rail: 3.6, hedge: f.rear ? 6.5 : 5 })[f.kind] ?? 7;
 const NONE = [];
 /** Numbers into S.solids for everything within 5 ft or so of (x, z). */
 export const solidsAt = (S, x, z) => S.squares.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || NONE;

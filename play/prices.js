@@ -3,6 +3,7 @@
 //
 // does   one plain line for the shop: what it changes in the game today        later   what it will do once the game has it: said on the card as "Later"
 // load   feet of fence the crew gets on it for one trip                          seats   for the crew that is hired in a later round
+// needs  of no use without that one: greyed out until he owns it or has rented it today
 // lock   not for sale until the company owns that one, or has finished that many Projects, whichever comes first
 
 /** Trucks. load: in the truck's own box and on its rack. */
@@ -22,7 +23,7 @@ export const TRAILERS = [
 export const RIGS = [
   { id: 'auger', name: 'Auger', price: 0, rent: 0, does: 'Digs the post holes.' },
   { id: 'loader', name: 'Skid steer with forks', price: 36000, rent: 380, does: 'Carries whole bundles on its forks. Digs once you have the auger for it.' },
-  { id: 'drill', name: 'Auger for the skid steer', price: 3200, rent: 70, does: 'Goes on the skid steer in place of the forks: digs the post holes from the seat, faster than the walk-behind. Rides on the trailer with it.' },
+  { id: 'drill', name: 'Auger for the skid steer', price: 6500, rent: 110, needs: 'loader', does: 'Goes on the skid steer in place of the forks: digs the post holes from the seat, faster than the walk-behind. Rides on the trailer with it.' },
   { id: 'ex', name: 'Mini excavator', price: 28000, rent: 340, does: 'Digs the post holes with its boom, from further away.' },
   { id: 'pounder', name: 'Post pounder machine', price: 9000, rent: 90, does: 'Drives every post: no holes, no concrete, and nothing to dig with on the trailer.' },
 ];
@@ -39,13 +40,29 @@ export const PERK = { ruts: 0.35, ties: 1.5, pull: 0.5 };
 export const TOOL = { mixbarrow: 2600, winch: 2900, bandsaw: 3000, nailer: 3200, saw: 2800, pounder: 4200 };
 export const STEPS = [0, 1, 1.5, 2.2, 3.2, 4.8];
 
-/** What a new company gets of the going price, and after how many finished Projects it gets all of it (play/career.js). */
-export const FAME = { start: 0.6, built: 20 };
+/** The company's name in town, 0 to 100 (play/stars.js). points: what 1, 2, 3, 4 and 5 stars add to it. start: what a company nobody knows gets of the going price; at 100 it gets all of it (play/career.js). */
+export const FAME = { start: 0.72, full: 100, points: [-2, 1, 3, 5, 7] };
+/** The price he asks (play/career.js bid): x: times what they offer. star: what it does to the stars; a high one only costs them when the work is less than nearly perfect (play/stars.js). */
+export const ASK = { low: { name: 'Low', x: 0.85, star: 0.4 }, fair: { name: 'Fair', x: 1, star: 0 }, high: { name: 'High', x: 1.2, star: -0.5 } };
+/** Word of mouth (play/career.js spread). odds: how likely a customer with this many stars sends a neighbour, the next morning. again: how likely one from the last part of town rings on any morning. next, back: what they pay on top, as a share of the going price. */
+export const WORD = { odds: { 5: 0.8, 4: 0.4 }, most: 2, again: 0.35, next: 0.1, back: 0.15, near: 420 };
+/** The levels: from this much of a name on. opens: the kinds of Projects that start to ring (play/career.js needs). A level once reached stays. */
+export const RANKS = [
+  { name: 'One-man band', at: 0, opens: 'chain link' },
+  { name: 'Small crew', at: 12, opens: 'wood, tear-outs and temp fence' },
+  { name: 'Contractor', at: 30, opens: 'pools, ornamental and the farm' },
+  { name: 'Commercial', at: 55, opens: 'storage yards with barbed wire and drive gates' },
+  { name: 'Industrial', at: 85, opens: 'nothing new yet: the big ones over several days come later' },
+];
 /** What the drive to a Project can bring in Career: quick, and nothing lost off the load. It is on top, not a living (play/drive.js; Quick Build has its own). */
 export const DRIVE = { quick: 40, clean: 20 };
 
 /** Money that goes out whatever you buy. wage: a day for each helper who works beside you. shop: a day. rut: a foot of rutted lawn. rutMost: the most for one Project. armful: what the yard crew asks for every armful you leave them to load (play/shopload.js). fetch: for coming out to a finished Project for what was left there, and the armfuls on top. */
 export const COST = { wage: 140, shop: 60, rut: 0.5, rutMost: 250, armful: 5, fetch: 40 };
+
+/** The concrete truck (play/ready.js). Place holders, all of them. holes: it comes to a Project with that many. order: what it costs, with so many seconds of waiting (free) in it. soon: seconds till it
+ *  shows up the road. late: dollars for every so many (every) seconds after that, and for no more than so many (most). load: posts out of one wheelbarrow. pace: how much faster a hole fills. */
+export const READY = { holes: 20, order: 180, soon: 25, free: 300, late: 20, every: 30, most: 300, load: 8, pace: 1.5 };
 
 /** How much room a foot of fence takes, against a foot of chain link. Temp fence is not in here: its panels stand on any trailer, all of them. */
 export const BULK = { farm: 0.5, over: 0.1 };      // over: how much too much the crew still squeezes on, so nobody drives back for three pieces

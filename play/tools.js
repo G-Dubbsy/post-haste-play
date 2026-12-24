@@ -31,14 +31,14 @@ import { BARROW } from '../fence/passes/set.js';
 import { makeGlint } from './glint.js';
 import { barOf, wheelOf, GRIP } from '../actors/handles.js';
 import { layRow } from './grabs.js';
-import { KEEP } from './mix.js';
+import { KEEP } from './mix.js'; import { READY } from './prices.js';
 import { PILE } from './onhand.js';
 
 const { sin, cos, hypot, round, abs, max, PI } = Math, clamp = (v, a, b) => (v < a ? a : v > b ? b : v), AHEAD = 5, FLAT = new Set(['winch', 'clamshell']), WIDE = { mixbarrow: 3.6, winch: 3.4, clamshell: 2.6, pounder: 2.4 };
 /** Where each one rides on the truck, in the truck's own feet: x, y, z, then how it is turned (x, y, z). Only a company's own are shown there. The wheelbarrow lies upside down on the pallet of concrete, or in the empty box (low). */
 const RIDE = { mixbarrow: [0, 5.4, 7.3, 0, 0, PI], bandsaw: [-1.3, 5.42, 4.05], nailer: [-0.6, 5.42, 4.05], saw: [0.15, 5.42, 4.05], pounder: [0.85, 5.42, 4.05, 0, PI / 2], winch: [-3.12, 5.02, 7.4, PI / 2] }, rideOf = (T, id) => T?.spec?.ride?.[id] || RIDE[id];      // a truck with a closed box has its own places (actors/trucks.js)
 
-export function makeTools({ scene, me, yard, haul, truck, place, duo = null, mix = null, loaded = null, levels = null, byHand = () => false, say = () => {}, down: felled = () => null }) {
+export function makeTools({ scene, me, yard, haul, truck, place, duo = null, mix = null, loaded = null, levels = null, byHand = () => false, water = () => true, say = () => {}, down: felled = () => null }) {
   const st = me.state, { fence, build } = yard, kinds = kindsOf(fence), T = new Map(), root = new THREE.Group(), host = !duo?.guest, mine = host ? 'h' : 'g', told = new Set(), foot = { x: st.x, z: st.z, h: st.heading }; root.name = 'big tools'; scene.add(root);
   st.tool = null; st.prop = null; st.driver = false; let wrong = '', LV = null, wanted = null, asked = null, need = null, needT = 0, missed = 0, mixed = false, clock = 0, lateAt = -1, push = { id: null, n: 0, t: 0 }, home = null, out = false, dirty = true, bagT = 0, bagN = 1;
   const lay = yard.lay, gy = (x, z) => place?.y?.(x, z) ?? 0, r1 = (v) => round(v * 10) / 10;
@@ -77,9 +77,9 @@ export function makeTools({ scene, me, yard, haul, truck, place, duo = null, mix
   // ── The wheelbarrow has concrete in it whenever there are bags near it (play/mix.js): nothing to fill ──
   /** Where it is: where it stands, or in front of whoever has it. null: on the truck. */
   const cartAt = () => { const t = T.get('mixbarrow'); if (!t || t.s === 'a') return null; if (t.s === 'd' || t.s === 'c') return [t.x, t.z]; const s = t.s === mine ? st : duo?.body?.state; if (!s) return null; const w = wheelOf(s, 'mixbarrow'); return [w.x, w.z]; };
-  const bags = (c = cartAt()) => (!mix || !c ? 99 : mix.at(c[0], c[1], BARROW.fill > 0.5 ? KEEP : 0));
+  const bags = (c = cartAt()) => (!mix || !c ? 99 : mix.at(c[0], c[1], BARROW.fill > 0.5 ? KEEP : 0, 'tool'));
   /** For play/load.js, the same as the yard's own ones (mayhem/index.js carts). whose: in the other one's hands, so it is not there for him. */
-  const carts = () => { const c = cartAt(), t = T.get('mixbarrow'); return c && mix ? [{ x: c[0], z: c[1], n: bags(c), use: (k) => mix.use(c[0], c[1], k), whose: t.s === 'd' || t.s === mine ? null : t.s }] : []; };
+  const carts = () => { const c = cartAt(), t = T.get('mixbarrow'); return c && mix ? [{ x: c[0], z: c[1], n: bags(c), wet: mix.wet('tool') > 0, use: (k) => mix.use(c[0], c[1], k, 'tool'), whose: t.s === 'd' || t.s === mine ? null : t.s }] : []; };
   /** The wheelbarrows near enough to him to set a post from. */
   const beside = () => (build.foot ? (haul.carts?.() || []).filter((q) => !q.whose && hypot(q.x - st.x, q.z - st.z) < PILE) : []);
   /** One of them has concrete near it. arms: or he brings it himself. */
@@ -128,7 +128,9 @@ export function makeTools({ scene, me, yard, haul, truck, place, duo = null, mix
     list: T, root, kinds, refresh, take, drop, near, midOf, carts, /** Pointing: where it is taken hold of, { x, z }, and where he stands with it (the wheelbarrow only) and the middle of it. */
     gripOf(t) { if (t.id !== 'mixbarrow') return { x: t.x, z: t.z }; const s = sin(t.h), c = cos(t.h), at = (k) => [t.x + s * k, t.z + c * k], [x, z] = at(GRIP.mixbarrow); return { x, z, stand: at(AHEAD), body: at(1) }; }, nameOf: (id) => BIG[id]?.the || '', /** Where the row is, once it is out: the crew fetch theirs there too. */ get at() { return out && home ? [home.saw.x, home.saw.z] : null; }, get out() { return out; }, get wanted() { return wanted; }, /** The one that glows (play/toolglow.js), and how many times he tried the work without it. */ get need() { return need; }, get missed() { return missed; }, byHand,
     byName: (id) => BIG[id]?.the || '', has: (id) => !!build.auto || st.tool === id || (id === 'mixbarrow' && mixed), /** Setting posts out of a wheelbarrow that stands near him. */ get mixed() { return mixed; }, /** Asked every step the work is going, so what a bad tool costs is counted here: seconds, by piece of work. */ late: {},
-    pace: (kind) => { const id = bigFor(kind), p = paceOf(kind, kit.has(id), lvOf(id), theirs(id)); if (p < 1 && lateAt !== clock) { lateAt = clock; kit.late[id] = (kit.late[id] || 0) + (1 - p) / 60; } return p; },
+    /** Is there water for the mix: the free end of a garden hose near the wheelbarrow he works from (play/hoselay.js)? Without one it is by the pail. mixes: is there a wheelbarrow here at all? */
+    water() { if (beside().some((q) => q.wet)) return true; const c = st.tool === 'mixbarrow' ? cartAt() : null, L = c ? [c] : beside().map((q) => [q.x, q.z]); return L.length ? L.some((q) => water(...q)) : water(st.x, st.z); }, get mixes() { return st.tool === 'mixbarrow' || beside().length > 0; },
+    pace: (kind) => { const id = bigFor(kind), p = paceOf(kind, kit.has(id), lvOf(id), theirs(id)) * (kind === 'set' && beside().some((q) => q.wet) ? READY.pace : 1); if (p < 1 && lateAt !== clock) { lateAt = clock; kit.late[id] = (kit.late[id] || 0) + (1 - p) / 60; } return p; },
     /** How wide PERFECT is with it and how much the marker jumps: { spot, jump } (toolrules.js LEVELS). */
     hand: (kind) => { const id = bigFor(kind); return handOf(kind, kit.has(id), lvOf(id), theirs(id)); },
     /** How much the tool in his hands squeals and drags: 1 a rusty one, 0 a good one. */

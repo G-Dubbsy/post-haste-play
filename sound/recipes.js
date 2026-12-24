@@ -170,6 +170,9 @@ export const HITS = {
     return finish(drive(o, 1.5), { out: 0.1 }); } },
   fullHands: { v: 3, db: -31, near: 30, make(R) {     // his arms are full: a short low buzz, twice, easy to miss
     const o = buf(0.3), n = Math.round(0.09 * SR), hz = R.range(100, 124); for (const t of [0, R.range(0.12, 0.15)]) { const b = new Float32Array(n); for (let i = 0; i < n; i++) { const u = i / SR; b[i] = (Math.sin(TAU * hz * u) > 0 ? 0.6 : -0.6) + 0.25 * Math.sin(TAU * 2 * hz * u); } filter(b, 'lp', 620); env(b, (u) => Math.min(1, u / 0.012) * Math.min(1, (0.09 - u) / 0.03)); add(o, b, t, 1); } return finish(o, { in: 0.004, out: 0.05 }); } },
+  boing: { v: 4, db: -21, near: 34, make(R) {         // the trampoline: the springs, and the mat coming back up
+    const o = buf(0.55), n = Math.round(0.5 * SR), b = new Float32Array(n), f0 = R.range(92, 108); let ph = 0; for (let i = 0; i < n; i++) { const u = i / SR; ph += TAU * f0 * (1 + 0.55 * u / 0.5 + 0.07 * Math.sin(TAU * 13 * u)) / SR; b[i] = Math.sin(ph) + 0.35 * Math.sin(2 * ph) + 0.12 * Math.sin(5.1 * ph); } env(b, (u) => Math.min(1, u / 0.008) * Math.exp(-u * 8)); add(o, b, 0, 1);
+    modal(R, o, 0, [[R.range(820, 980), 0.12, 0.3], [R.range(1700, 2100), 0.07, 0.18]], { hit: 0.002, g: 0.5 }); return finish(o, { in: 0.003, out: 0.08 }); } },
   hotTick: { v: 3, db: -33, near: 16, make(R) {       // the box on the post: tick ... tick ...
     const o = buf(0.09); modal(R, o, 0, [[R.range(2300, 2500), 0.02, 1], [R.range(4700, 5200), 0.012, 0.6], [R.range(640, 700), 0.03, 0.5]], { hit: 0.0008 }); return finish(o, { out: 0.03 }); } },
   hotOn: { v: 2, db: -20, near: 30, make(R) {         // the switch, and the first few ticks of it
