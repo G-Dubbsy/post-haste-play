@@ -18,7 +18,7 @@ export function makeOuts({ X, co, calls, S, his, guest, calm, sundown, card, cas
   const sims = new Map(), told = new Set(); let picked = null;
   const callAt = (at) => calls.find((c) => c.at === at), secsLeft = () => (calm() ? Infinity : max(0, DAY.end - co.today.hour) / (DAY.end - DAY.start) * DAY.mins * 60);
   const show = (at, W, live) => { try { X.standing?.drop(at); X.standing?.half(W.fence, at, live); } catch (e) { console.warn('The crew\'s fence could not be shown:', e); } };
-  function open(o) { const c = callAt(o.at); if (!c || !menOf(co, o).length) return null; const W = outingFor(co, o, S, c); sims.set(o.at, W); show(o.at, W, true); return W; }
+  function open(o) { const c = callAt(o.at); if (!c || !menOf(co, o).length) return null; const W = outingFor(co, o, S, c); W.o = o; sims.set(o.at, W); show(o.at, W, true); return W; }
   const done1 = (o, r) => {
     const w = o.fix ? `${r.names} put it right at ${r.t}` : `${r.names} finished ${r.t}: ${'★'.repeat(r.s)}`; tell(`gets word: ${w}`); say(`${w}${r.broke ? `. ${r.broke}` : ''}${r.back ? `. ${r.back}: they have to go back tomorrow` : ''}`, 7); save();
   };
@@ -28,8 +28,8 @@ export function makeOuts({ X, co, calls, S, his, guest, calm, sundown, card, cas
       const W = sims.get(o.at) || open(o); if (!W) continue; W.to(o.s, 5); if (W.there && !told.has(o.at)) { told.add(o.at); }
       if (W.done && !guest) { show(o.at, W, false); done1(o, closeOut(co, o, callAt(o.at), W, { late: sundown(), calm: calm() })); }
     }
-    for (const [at, W] of sims) if (!W.shut && !outAt(co, at)) {
-      const off = guest && co.done[at] === undefined && co.today.offs?.findLast((q) => q.at === at); if (off) { W.to(off.s); sims.delete(at); W.freeze(); if (off.j || at === S.at) { if (at !== S.at) X.standing?.drop(at); } else if (W.there && W.k > 0) show(at, W, false); else X.standing?.drop(at); continue; }      // called off, or the host went to help them
+    for (let [at, W] of sims) if (!W.shut && !outAt(co, at)) {
+      const off = guest && co.done[at] === undefined && co.today.offs?.findLast((q) => q.at === at); if (off) { if (W.t - 1 / 120 >= off.s) W = outingFor(co, W.o, S, callAt(at)); W.to(off.s); sims.delete(at); W.freeze(); if (off.j || at === S.at) { if (at !== S.at) X.standing?.drop(at); } else if (W.there && W.k > 0) show(at, W, false); else X.standing?.drop(at); continue; }      // called off, or the host went to help them. This page's own seconds may be ahead of the host's (hear): then their work is gone through again, to his second
       if (!W.done) W.to(OUT.most, 6); if (W.done) { W.shut = true; if (guest) show(at, W, false); } }      // the host says they are done: this page catches up
   }
   /** They stop. join: he goes there himself, and they go on beside him. False: too late, they are done. */

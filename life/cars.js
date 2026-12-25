@@ -114,7 +114,7 @@ export function makeCars(T, seed, { emit = () => {}, hidden = null } = {}) {
   function share(c, s) {                              // how far left of my line to be at this point
     if (c.mode === 'back') return 0; const q = roadAt(c, s, o2); if (!q) return 0; const { Q, p, dir } = q, M = c.hold === 'work' || c.kind === 'garbage' ? Q.base : Q.full, sgn = Q.main ? dir : -dir, w = c.W / 2; let lo = -99, hi = 99;
     for (let d = -Math.max(0, c.L - c.K.fo - 18); d <= 0; d += ST) { const i = clamp(Math.round((p + dir * d - Q.p0) / ST), 0, Q.n - 1); lo = Math.max(lo, sgn > 0 ? M.a[i] : -M.b[i]); hi = Math.min(hi, sgn > 0 ? M.b[i] : -M.a[i]); }       // the tail swings later than the nose       // turned so my right is plus
-    const m = clamp((hi - lo - c.W) / 2, 0, 0.9), r = hi - lo < 15.8 ? clamp(l4, lo + w + m, hi - w - m) : clamp(l4, clamp(0, lo + 7.9, hi - 7.9) + w + 0.2, hi - w); return l4 - (hi - lo < c.W ? (lo + hi) / 2 : r);
+    const m = clamp((hi - lo - c.W) / 2, 0, M === Q.base ? 0.9 : 1.5), r = hi - lo < 15.8 ? clamp(l4, lo + w + m, hi - w - m) : clamp(l4, clamp(0, lo + 7.9, hi - 7.9) + w + 0.2, hi - w); return l4 - (hi - lo < c.W ? (lo + hi) / 2 : r);
   }
   const slopeOf = (c) => 0.3 + 0.35 * clamp(1 - c.v / 14, 0, 1);
   const latAt = (c, d) => { const k = slopeOf(c) * Math.max(0, d); return c.dodge != null ? c.lat + clamp(c.dodge - c.lat, -k, k) : c.lat + clamp(share(c, c.s + d) - c.lat, -k, k); };

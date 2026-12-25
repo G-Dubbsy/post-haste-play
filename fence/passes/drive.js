@@ -112,7 +112,7 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
   const door = () => { const R = rig(), k = K(), c = cos(R.h), n = sin(R.h), a = [[-4.3, -3], [4.3, -3], [-4.7, 0], [4.7, 0]].map(([x, z]) => [R.x + x * c + z * n, R.z - x * n + z * c]); return a.find(([x, z]) => !f.freeAt || f.freeAt(x, z)) || a[0]; void k; };
   const put = (st) => { const R = rig(); R.v = hypot(st.x - R.x, st.z - R.z); R.x = st.x; R.z = st.z; R.h = h; st.heading = h; st.pose = 'ride'; st.carry = null; };
   /** On the machine while he is led round the fence to the next post (duo/work.js, fence/build.js walk him there). */
-  P.carry = (dt, st) => { if (!P.on || hypot(st.x - rig().x, st.z - rig().z) > 4) return; h += clamp(wrap(st.heading - h), -MACH.turn * dt, MACH.turn * dt); put(st); };
+  P.carry = (dt, st) => { if (P.lad) st.carry = 'stepladder'; if (!P.on || hypot(st.x - rig().x, st.z - rig().z) > 4) return; h += clamp(wrap(st.heading - h), -MACH.turn * dt, MACH.turn * dt); put(st); };
   const getOff = () => { if (!P.on) return; P.on = rig().on = false; const lost = me && hypot(me.x - rig().x, me.z - rig().z) > 4; parkRig(f); if (me && !lost) { const [x, z] = door(); me.x = x; me.z = z; me.pose = 'idle'; me.path = null; } };
   // ── the ladder ──
   /** He is on it: how high, and how far back from where he works. Up to the steps while he climbs, in over them once he is up. actors/player.js brings him to the grass when nobody says this any more. */
@@ -190,10 +190,10 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
     const [to, way] = stand(p), s = L.along(player), d = to - s, out = abs((player.x - L.ox) * L.rx + (player.z - L.oz) * L.rz - lat); P.near = max(abs(d), out > (mach ? 0.3 : 0.5) ? out : 0);      // along the line and on it
     if (P.phase === 'walk') {
       player.pose = 'carry'; player.gas = 0; player.facing = 1; const v = brake(abs(d) + 0.05, mach ? MACH.roll : (P.lad ? 6.5 : 7.5) + 2 * ctx.flow());
-      const lad = needs(p) && !laid(p); if (lad && !P.lad && foot && !mach) { P.lad = true; if (f.lad) f.lad.at = null; } if (lad && !P.lad) { if (!f.lad) { const [x, z] = L.at(clamp(s, 2, max(2, L.len - 2)), L.inR * 5); lay(x, z); } if (!goTo(player, f.lad.x, f.lad.z)) return; P.lad = true; f.lad.at = null; ctx.emit('carryGrab', { x: player.x, y: 3, z: player.z, q: 0.5 }); }
+      const lad = needs(p) && !laid(p); if (lad && !P.lad && foot && !mach) { P.lad = true; if (f.lad) f.lad.at = null; } if (lad && !P.lad) { if (!f.lad) { const [x, z] = L.at(clamp(s, 2, max(2, L.len - 2)), L.inR * 5); lay(x, z); } if (!goTo(player, f.lad.x, f.lad.z)) return; P.lad = true; f.lad.at = null; ctx.emit('carryGrab', { x: player.x, y: 3, z: player.z, q: 0.5 }); if (out > 3 && ctx.walk) { player.carry = 'stepladder'; ctx.walk.go(player, L.at(to, 0)); return; } }      // it stood off the line: he walks back to the post with it
       player.carry = P.lad ? 'stepladder' : p.state === 'stake' && !mach ? Y.carry : null;
       const beside = mach ? lat : abs(d) > 1.8 ? L.inR * 1.6 : 0; player.path = d >= 0 ? { ...L.path(-6, L.len + 6, beside, v), auto: true } : { ...L.path(L.len + 6, -6, -beside, v), auto: true };      // round the posts that stand, not through them
-      stall = abs(d) < 0.3 ? stall + dt : 0;      // something is in the way: near enough
+      stall = abs(d) < 0.3 && (mach || out < 3) ? stall + dt : 0;      // something is in the way: near enough
       if (mach) { const at = P.near < 0.25 || stall > 2.5; if (at) square(player, p, to); turnTo(dt, at ? atan2(-(p.mx + L.ux * (to - along(p)) - player.x), -(p.mz + L.uz * (to - along(p)) - player.z)) : player.heading, player); if (at && P.sq) { P.near = 0; if (act && (first === null || input.act.pressed || P.ask) || foot) start(p); P.ask = !act; } else P.near = max(P.near, 0.3); return; }
       if (P.near < 0.25 || stall > 2) { P.near = 0; player.facing = way; if (P.lad) { P.phase = 'lset'; beat = 0; return; } if (act && (first === null || input.act.pressed || P.ask) || foot) start(p); P.ask = !act; } return;
     }

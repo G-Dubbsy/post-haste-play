@@ -39,8 +39,9 @@ export function unpack(text, now = null) { try { const f = JSON.parse(text); f.u
   return now === null ? f : agedBy(f, f.up === undefined ? 3 : now - f.up); } catch { return null; } }
 
 export function fenceUp(S, key, f) {
-  const lot = S.sites.find((l) => l.key === key), dx = lot?.from?.[0];
-  if (dx && Math.abs(f.points[0][0] - lot.u) > Math.abs(dx) / 2) { for (const p of f.posts) { p.x += dx; if (p.mx !== undefined) p.mx += dx; } for (const s of f.sides) { s.ax += dx; s.bx += dx; } for (const p of f.points) p[0] += dx; }      // saved before the farms moved out of town (gen/areas.js): the fence goes along
+  const lot = S.sites.find((l) => l.key === key), far = lot?.from?.[0]; let dx = far && Math.abs(f.points[0][0] - lot.u) > Math.abs(far) / 2 ? far : 0;      // saved before the farms moved out of town (gen/areas.js): the fence goes along
+  if (lot?.works && lot.house) { const d = lot.u + Math.cos(lot.rot) * (lot.house.x1 + 0.45) - f.points[0][0]; if (Math.abs(d) > 1) dx = d; }      // and saved before some works lots got wider: there the building stands further over. A yard there starts and ends at its wall
+  if (dx) { for (const p of f.posts) { p.x += dx; if (p.mx !== undefined) p.mx += dx; if (p.hole) p.hole.x += dx; } for (const h of f.strays || []) h.x += dx; for (const s of f.sides) { s.ax += dx; s.bx += dx; } for (const p of f.points) p[0] += dx; }
   if (lot && f.dress) dressProject(siteOf(S, lot), { things: f.dress.things || [], fences: f.dress.fences || [] });
   for (const r of f.runs) { if (r.gate || r.up) continue; const s = f.sides[r.side], k = r.s0 + r.len / 2; S.solids.push({ x: s.ax + s.ux * k, z: s.az + s.uz * k, hx: r.len / 2, hz: 0.2, rot: -Math.atan2(s.uz, s.ux), top: f.spec.height * (r.tiers || 1), tag: 'fence' }); }
   sortSolids(S);

@@ -146,10 +146,12 @@ export function makePeople(T, seed, { emit = () => {} } = {}) {
       for (const d of doors.values()) d.open += clamp(d.want - d.open, -dt * 2, dt * 2.6);
     },
   };
+  /** Something stands in the way of that dog: behind whoever holds the lead, or along the side of it. */
+  function roundIt(d, p, st) { const w = headTo(p.x - d.x, p.z - d.z), can = (a) => { const x = d.x - Math.sin(w + a) * st, z = d.z - Math.cos(w + a) * st; if (!T.nav.open(x, z)) return false; d.x = x; d.z = z; return true; }; for (const a of [0, 0.6, -0.6, 1.2, -1.2, 1.6, -1.6]) if (can(a)) { d.h = toward(d.h, w + a, 0.13); return; } }
   /** The other dog, on its lead. */
   function leash(p, dt) {
     const d = p.dog; d.sniffAt = (d.sniffAt ?? R.range(8, 20)) - dt; if (d.sniff > 0) { d.sniff -= dt; d.v = 0; return; } if (d.sniffAt < 0 && p.mode === 'stroll' && T.onRoad(p.x, p.z) > 20) { d.sniffAt = R.range(14, 34); d.sniff = R.range(2, 4); return; }
-    const out = p.mode === 'exit' || p.mode === 'enter', k = out ? -2.4 : 3.6, sx = out ? 0.2 : 1.6, tx = p.x - Math.sin(p.h) * k + Math.cos(p.h) * sx, tz = p.z - Math.cos(p.h) * k - Math.sin(p.h) * sx, dx = tx - d.x, dz = tz - d.z, L = Math.hypot(dx, dz), v = Math.min(9, L * 3.2); if (L > 0.15) { d.h = toward(d.h, headTo(dx, dz), dt * 8); const st = Math.min(L, v * dt); d.x += dx / L * st; d.z += dz / L * st; d.v = v; } else d.v = 0; d.gait += d.v * dt; d.y = out ? p.y : T.ground(d.x, d.z);
+    const out = p.mode === 'exit' || p.mode === 'enter', k = out ? -2.4 : 3.6, sx = out ? 0.2 : 1.6, tx = p.x - Math.sin(p.h) * k + Math.cos(p.h) * sx, tz = p.z - Math.cos(p.h) * k - Math.sin(p.h) * sx, dx = tx - d.x, dz = tz - d.z, L = Math.hypot(dx, dz), v = Math.min(9, L * 3.2); if (L > 0.15) { d.h = toward(d.h, headTo(dx, dz), dt * 8); const st = Math.min(L, v * dt), nx = d.x + dx / L * st, nz = d.z + dz / L * st, free = out || T.nav.open(nx, nz) || !T.nav.open(d.x, d.z); if (free) { d.x = nx; d.z = nz; } else roundIt(d, p, st); d.v = v; } else d.v = 0; d.gait += d.v * dt; d.y = out ? p.y : T.ground(d.x, d.z);
   }
   return A;
 }

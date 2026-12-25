@@ -75,6 +75,7 @@ export function makeOutMen(X) {
     get list() { return [...all.values()]; }, /** The men that stand somewhere now, for their tools (play/toolview.js). */ get out() { return [...all.values()].flatMap((r) => (r.on ? r.men.filter((m) => !m.in) : [])); },
     at: (tag) => { for (const r of all.values()) { const m = r.men.find((q) => q.tag === tag && !q.in); if (m) return { x: m.st.x, z: m.st.z, y: 0 }; } return null; },
     movers: () => [...all.values()].filter((r) => r.on && !r.stands && r.spot).map((r) => ({ x: r.x, z: r.z, h: r.h, v: r.v, W: wide(r.id), L: TRUCK.L })),
+    /** Their trucks that stand at the curb: people and dogs go round them. */ stood: () => [...all.values()].filter((r) => r.on && r.solid).map((r) => r.solid),
     step(dt) { t += dt; const L = X.outs?.lots || [], now = new Set(); for (const l of L) if (l.lot) { now.add(l.at); at(l, dt); } for (const r of [...all.values()]) if (!now.has(r.at)) leave(r, dt); if (all.size) talk(); },
   };
 }

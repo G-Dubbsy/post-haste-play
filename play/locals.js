@@ -53,7 +53,7 @@ export function makeLocals(X) {
     if (here) {
       go(on(C.u + (h.u > C.u ? 14 : -14), C.side)); L.push({ do: (q, dt, s) => {
         const F = X.fence, n = nearest(q.x, q.z), up = F?.posts.filter((o) => o.state === 'set') || [], o = up.reduce((b, k) => { const d = hypot(k.x - q.x, k.z - q.z); return d < b.d ? { k, d } : b; }, { d: 1e9 }).k || F?.posts[0]; if (o) { A.kit.face(q, o.x, o.z, dt, 3); q.lookAt = o; } q.hips = q.dog ? 0 : 1;
-        if (s > 1.5 && !q.judged) { q.judged = true; if (n.d < 110) { const v = up.length ? quality() : -1; speak(q, v < 0 ? 'look_bare' : v >= 0.82 ? 'look_good' : v >= 0.6 ? 'look_fair' : 'look_poor', 5); } } return s > LOCALS.look;
+        if (s > 1.5 && !q.judged) { q.judged = true; if (n.d < 110 && !X.failing?.()) { const v = up.length ? quality() : -1; speak(q, v < 0 ? 'look_bare' : v >= 0.82 ? 'look_good' : v >= 0.6 ? 'look_fair' : 'look_poor', 5); } } return s > LOCALS.look;
       } }); go(on(C.u + (h.u > C.u ? -70 : 70), R.chance(0.5) ? C.side : -C.side));
     } else { const n = nearest(...h.foot).s; go(on(n.x + R.range(-30, 30), h.side)); go(on(h.u + R.range(90, 170) * R.pick([1, -1]), R.pick([1, -1]))); }
     return start(p, h, L);

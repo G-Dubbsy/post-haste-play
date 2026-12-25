@@ -43,7 +43,7 @@ const { hypot, min, max, round, sin, PI } = Math, clamp = (v, a, b) => max(a, mi
 export const FOLK = { tip: 0.1, walk: 0.02, most: 0.14, ball: 10, buried: 15, room: 5.5, looks: [0.33, 0.66], first: [70, 130], gap: { some: [200, 320], full: [90, 160] }, odds: { some: 0.5, full: 0.9 }, times: { some: 1, full: 3 }, thrown: { some: 0.6, full: 1 }, balls: { some: 1, full: 2 }, cow: 7, stay: 80, linger: 45, again: 20, long: 220 };
 const SAY = {
   hello: ['Hello! Come along, I will show you where it goes', 'There you are. Walk the line with me?'], way: ['This way', 'Along here', 'It goes down here'], gate: ['And the gate goes here, please'], end: ['That is all of it. Thanks for walking it with me'], alone: ['I will leave you to it, then'],
-  good: ['That looks great. Keep going like that', 'Now that is a straight fence'], fair: ['Coming along nicely', 'Not bad at all'], poor: ['Hmm. Is that one meant to look like that?', 'I hope the rest goes better'],
+  good: ['That looks great. Keep going like that', 'Now that is a straight fence'], fair: ['Coming along nicely', 'Not bad at all'], ray: ['The inspector is not done with it yet', 'What does the inspector say?'], poor: ['Hmm. Is that one meant to look like that?', 'I hope the rest goes better'],
   nice: ['Oh, very nice', 'Look at that!'], ouch: ['Ooh. That did not look right', 'Was that supposed to happen?'], tip: ['Lovely. Here is a little extra', 'I am very happy with it. This is for you'], none: ['Well. It is a fence', 'It is up. That is something'],
   bare: ['There is nothing to see yet. Show me when a post is up'],
   chat: ['What does a fence like that cost?', 'I built one myself once. It fell over', 'Is this going to be loud?', 'You missed a spot. Only kidding', 'How deep are those holes?', 'My cousin does fences too', 'I give it ten years', 'Nice truck'], sorry: ['Oh! Sorry, I am in your way', 'Right, right. I will let you work'], bored: ['Well, I should get back'],
@@ -86,13 +86,16 @@ export function makeFolks(X) {
   /** A place k feet along side s, off feet inside the line. */
   const at = (s, k, off) => [s.ax + s.ux * k + s.nx * off, s.az + s.uz * k + s.nz * off], openAt = (p) => { const q = T.nav.nearest(p[0], p[1], 7); return q && [q[0], q[1]]; };
 
-  const locals = makeLocals({ S, life: life.state, seed: X.seed, send, openAt, nearest, say: (...a) => say(...a), quality: () => quality(), quiet: () => quiet(), get co() { return X.co; }, get fence() { return fence; }, get done() { return B().done; } });
+  /** Inspector Ray holds up the red board, or is still looking: nobody has a word of praise for the fence until he has passed it. */
+  const failing = () => /^(look|fail)$/.test(X.yard?.ray?.st || '');
+  const locals = makeLocals({ S, life: life.state, seed: X.seed, send, openAt, nearest, say: (...a) => say(...a), quality: () => quality(), failing, quiet: () => quiet(), get co() { return X.co; }, get fence() { return fence; }, get done() { return B().done; } });
   const rival = makeRival({ S, life: life.state, seed: X.seed, world: X.world, nearest, boss, say: (...a) => say(...a), quiet: () => quiet(), get co() { return X.co; } }), rivalView = makeRivalView({ scene, life: life.state, rival });      // Picketly, the other company, at work in town
   const rayman = boss && X.career ? makeRayman({ S, life: life.state, nearest, players, truck: X.truck, say: (...a) => say(...a), quiet: () => quiet(), get fence() { return X.fence; }, get build() { return X.build; }, get yard() { return X.yard; } }) : null;      // Inspector Ray in person
   const hands = makeYardHands({ S, life: life.state, seed: X.seed, nearest, say: (...a) => say(...a), quiet: () => quiet(), get fence() { return X.fence; }, get spots() { return X.yard?.lay?.spots; } });      // the works yard: people about their work
   // ── The crew on a call of its own (Career, play/outplay.js) ──
   const out = makeOutMen({ S, life: life.state, world: X.world, nearest, players, boss, say: (...a) => say(...a), quiet: () => quiet(), truck: X.truck, get outs() { return X.outs; }, get co() { return X.co; } }), outView = makeOutView({ scene, y: X.y, out }), opt = life.state.opt; let ways = null;
   /** The cars of the town stop for their truck too: whoever else says what moves, theirs come on top. */
+  opt.parked = () => { const L = out.stood(), tr = haul.trailer; if (tr && Math.abs(tr.state.speed || 0) < 0.6) L.push(...tr.parts.filter((o) => o.x !== undefined)); return L; };
   const alsoOurs = () => { if (opt.movers === ways) return; const was = opt.movers; ways = () => [...(was?.() || []), ...out.movers()]; opt.movers = ways; };
   // ── The big truck (play/roast.js) ──
   const rateNow = () => (!X.level ? 'calm' : rate()), quiet = () => !line || line.left <= 0, driver = () => jest.driver || st;
@@ -150,14 +153,14 @@ export function makeFolks(X) {
   const quality = () => { const L = [...fence.posts.filter((p) => p.state === 'set').map((p) => p.q), ...fence.bays.map((b) => max(b.q || 0, b.kept || 0)).filter((q) => q > 0)].filter((q) => q >= 0); return L.length ? L.reduce((a, q) => a + q, 0) / L.length : B().hits ? B().sumQ / B().hits : 0; };
   function takeALook(p, h, by = null) {
     const up = fence.posts.filter((q) => q.state === 'set'), w = by || nearest(p.x, p.z).s, q0 = up.length ? up.reduce((a, q) => (hypot(q.x - w.x, q.z - w.z) < hypot(a.x - w.x, a.z - w.z) ? q : a)) : null; if (!q0) return false; const s = fence.sides.find((k) => k.posts.includes(q0.id)), k = clamp((q0.x - s.ax) * s.ux + (q0.z - s.az) * s.uz, 2, s.len - 2), g = openAt(at(s, k, 7)); if (!g) return false;
-    return send(p, h, [{ go: g, pace: 6 }, { do: (q, dt, sec) => { facing(q, dt, q0.x, q0.z); q.hips = 1; if (sec > (by ? 1.2 : 2.4) && !q.saw) { q.saw = 1; const v = liked(quality()); if (!by || !shown++) looks.push(v); say(q, v >= 1 ? 'good' : v > 0 ? 'fair' : 'poor', 5); } if (sec > 6) { q.saw = 0; return true; } return false; } }, linger()], !!by);
+    return send(p, h, [{ go: g, pace: 6 }, { do: (q, dt, sec) => { facing(q, dt, q0.x, q0.z); q.hips = 1; if (sec > (by ? 1.2 : 2.4) && !q.saw) { q.saw = 1; const v = liked(quality()); if (failing()) { say(q, 'ray', 5); return false; } if (!by || !shown++) looks.push(v); say(q, v >= 1 ? 'good' : v > 0 ? 'fair' : 'poor', 5); } if (sec > 6) { q.saw = 0; return true; } return false; } }, linger()], !!by);
   }
   /** The customer, when they are out and have time to be shown something. */
   const idle = () => { const p = customer(); return p && !p.hidden && !p.fall && !B().done && t > showT && (p.linger || /^(visit|watch|toDoor)$/.test(p.mode)) ? p : null; };
   /** Come and look at this: the post nearest to whoever asks. The first time counts for the tip, after that it is only what they say. */
   function show(by) { const p = idle(), h = home(); if (!p || !h) return; showT = t + FOLK.again; if (!fence.posts.some((q) => q.state === 'set')) say(p, 'bare', 4); else takeALook(p, h, by); }
   /** Something went very well or very badly, and the customer is standing right there. */
-  function graded(step, x, z) { const p = customer(); if (!p || p.hidden || react > 0 || (step !== 4 && step > 1) || hypot(p.x - x, p.z - z) > 40 || paid !== null) return; react = 11; seen = clamp(seen + (step === 4 ? 0.25 : -0.35), -1, 1); say(p, step === 4 ? 'nice' : 'ouch', 2.6); }
+  function graded(step, x, z) { const p = customer(); if (!p || p.hidden || react > 0 || (step !== 4 && step > 1) || hypot(p.x - x, p.z - z) > 40 || paid !== null || (step === 4 && failing())) return; react = 11; seen = clamp(seen + (step === 4 ? 0.25 : -0.35), -1, 1); say(p, step === 4 ? 'nice' : 'ouch', 2.6); }
 
   // ── The neighbour who comes to talk ──
   /** On the line, near where somebody is at work, where something is still to be done. */
@@ -198,7 +201,7 @@ export function makeFolks(X) {
     if (b.done) { if (!ends) { ends = true; F.settle(B().money + (duo?.earned || 0)); if (paid && !given && !duo) /* with two it is shared out on the finished card (duo/game.js), in Career too */ pay(paid, `The customer adds a $${paid} tip`); given = true; if (p && !p.hidden && p.mode !== 'exit' && p.mode !== 'enter') say(p, paid > 0 ? 'tip' : 'none', 6); else look = 9; } else if (look === 9 && p && !p.hidden && p.mode === 'watch') { look = 10; say(p, paid > 0 ? 'tip' : 'none', 6); } return; }
     if (p && h && (tryT -= dt) <= 0) { tryT = 0.5;
       if (!tour && t > 1.5) { if (P > 0.1) tour = 1; else if (showLine(p, h)) { tour = 1; came = true; } }
-      else { const at1 = mood?.looks || FOLK.looks; if (look < at1.length && P >= at1[look] && takeALook(p, h)) look++; }
+      else { const at1 = mood?.looks || FOLK.looks; if (look < at1.length && P >= at1[look] && !failing() && takeALook(p, h)) look++; }
     }
     if (t > jest.later && P < 0.95) { jest.later = t + 2; if (due('more')) passerBy('more'); }
     if (!X.level || !street()) return;
