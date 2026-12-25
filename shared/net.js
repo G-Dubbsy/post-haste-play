@@ -12,22 +12,10 @@
 // Up to four players: the host holds one link for each friend (makePeer), and the friends have none to each other.
 
 import { RELAY } from './relay.js';
+import { write, read, markOf } from './codes.js';      // the invite and the reply, about 120 to 150 letters
 
 const STUN = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
 const CHUNK = 15000;
-// Codes are letters and numbers only (2026-12-23). Chat apps read __ _ - * ~ as formatting and
-// take them out, so a code sent through one arrived damaged ("cut short or mixed up").
-// PHI2 / PHR2, then z (deflated) or r (raw), then the bytes in base 62. Whatever is not a letter
-// or a number in a pasted code is dropped. The old PHI1. / PHR1. codes can still be read.
-const TAG = { offer: 'PHI2', answer: 'PHR2' }, OLD = { offer: 'PHI1.', answer: 'PHR1.' };
-const B62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
-function to62(bytes) { let v = 1n; for (const b of bytes) v = (v << 8n) | BigInt(b); let t = ''; while (v > 0n) { t = B62[Number(v % 62n)] + t; v /= 62n; } return t; }
-function from62(t) {
-  let v = 0n; for (const c of t) { const i = B62.indexOf(c); if (i < 0) throw new Error('cut short'); v = v * 62n + BigInt(i); }
-  let h = v.toString(16); if (h.length % 2) h = '0' + h; if (h.slice(0, 2) !== '01') throw new Error('cut short');
-  const out = new Uint8Array(h.length / 2 - 1); for (let i = 0; i < out.length; i++) out[i] = parseInt(h.substr(i * 2 + 2, 2), 16); return out;
-}
-
 const GRACE_MS = 8000;
 // A friend's page waits this long for the host to paste the reply. The browser itself
 // gives up after 15 s with no answer, and the host's router lets nothing in until the
@@ -39,36 +27,6 @@ const GRACE_MS = 8000;
 const WAIT_MS = 10 * 60000, ACCEPT_MS = 40000, KNOCK_MS = 4000;
 const INSIDE = /\.local$|^(10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.|^(::1$|f[cde])/i;
 
-// ── Codes: the session description, deflated and base64url'd ──────────────
-async function pack(tag, desc) {
-  const raw = new TextEncoder().encode(JSON.stringify({ type: desc.type, sdp: desc.sdp }));
-  let bytes = raw;
-  if (typeof CompressionStream !== 'undefined') {
-    const s = new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'));
-    bytes = new Uint8Array(await new Response(s).arrayBuffer());
-    tag += 'z';
-  } else tag += 'r';
-  return tag + to62(bytes);
-}
-async function unpack(want, code) {
-  code = String(code || '').replace(/\s+/g, '');
-  let kind, bytes;
-  if (code.startsWith(OLD[want])) {                    // a code from before 2026-12-23
-    const tag = OLD[want], b64 = code.slice(tag.length + 1).replace(/-/g, '+').replace(/_/g, '/'); kind = code[tag.length];
-    const bin = atob(b64 + '==='.slice((b64.length + 3) % 4)); bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
-  } else {
-    code = code.replace(/[^A-Za-z0-9]/g, '');           // stars, underscores, quote marks: whatever a chat app put round it
-    const tag = TAG[want];
-    if (!code.startsWith(tag)) throw new Error(want === 'offer' ? 'That isn’t an invite code — it should start with PHI2' : 'That isn’t a reply code — it should start with PHR2');
-    kind = code[tag.length]; bytes = from62(code.slice(tag.length + 1));
-  }
-  let text;
-  if (kind === 'z') { const s = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')); text = await new Response(s).text(); }
-  else text = new TextDecoder().decode(bytes);
-  const d = JSON.parse(text);
-  if (d.type !== want) throw new Error('That code is the wrong way round.');
-  return d;
-}
 // Wait until the browser has found its addresses (or 4 s — enough for STUN; a relay can take longer).
 function gathered(p) {
   return new Promise((res) => {
@@ -111,6 +69,7 @@ export function makePeer() {
       else found.local = true;
     }
   }
+  let mark = -1;                                       // goes with the invite that is out: the reply to it carries the same one
   let state = 'off';                                   // off | waiting | open | closed | failed
 
   function setState(s) { if (state === s) return; state = s; if (s === 'open') waitTill = 0; try { onState(s); } catch (e) { console.error(e); } }
@@ -163,28 +122,30 @@ export function makePeer() {
     wire(p.createDataChannel('posthaste', { ordered: true }));
     await p.setLocalDescription(await p.createOffer());
     await gathered(p); look(p.localDescription.sdp);
+    const code = await write(p.localDescription); mark = markOf(code);
     setState('waiting');
-    return pack(TAG.offer, p.localDescription);
+    return code;
   }
   /** Host: the helper's reply code closes the loop. */
   async function hostAccept(reply) {
     if (!pc || role !== 'host') throw new Error('Make an invite first.');
-    const d = await unpack('answer', reply);
-    const p = pc; await p.setRemoteDescription(d);
+    const p = pc, { type, sdp, to } = await read('answer', reply);
+    if (to !== mark || pc !== p) throw Object.assign(new Error('code: older'), { why: 'older' });      // the answer to an invite that is not out any more
+    await p.setRemoteDescription({ type, sdp });
     if (pc !== p || state === 'open') return;
-    waitTill = performance.now() + ACCEPT_MS; keepKnocking(p, d.sdp);
+    waitTill = performance.now() + ACCEPT_MS; keepKnocking(p, sdp);
   }
   /** Helper: the host's invite → my reply code. */
   async function guestJoin(invite) {
-    const d = await unpack('offer', invite);
+    const { type, sdp, code } = await read('offer', invite);
     const p = newPeer(); role = 'guest'; waitTill = performance.now() + WAIT_MS;
     p.ondatachannel = (e) => wire(e.channel);
-    await p.setRemoteDescription(d);
+    await p.setRemoteDescription({ type, sdp });
     await p.setLocalDescription(await p.createAnswer());
-    keepKnocking(p, d.sdp);                              // before the wait for addresses: Firefox gives up after about 8 s and can not be revived, only kept from giving up
+    keepKnocking(p, sdp);                              // before the wait for addresses: Firefox gives up after about 8 s and can not be revived, only kept from giving up
     await gathered(p); look(p.localDescription.sdp);
     setState('waiting');
-    return pack(TAG.answer, p.localDescription);
+    return write(p.localDescription, markOf(code));
   }
   let msgId = 0;
   function send(m) {

@@ -63,7 +63,7 @@ export function makeRayman(X) {
     if (X.yard.ray.tries) last.filter((o) => !G || o.id !== `gate${G.id}`).sort((a, b) => hypot(a.x - man.x, a.z - man.z) - hypot(b.x - man.x, b.z - man.z)).slice(0, 2).forEach((o) => add(o, 'again')); else { const F = faults(f, X.build); F.gates.filter((o) => !G || o.id !== `gate${G.id}`).slice(0, 2).forEach((o) => add(o, 'gate')); if (f.spec.tall) { const s = [...f.sides].sort((a, b) => high(f, b) - high(f, a))[0]; add({ x: s.ax + s.ux * s.len / 2, z: s.az + s.uz * s.len / 2, y: 20 }, 'tall'); } F.bad.slice(0, RAY.most).forEach((o) => add(o, 'bad')); if (L.length < 2) [...f.sides].sort((a, b) => b.len - a.len).slice(0, 2).forEach((s) => add({ x: s.ax + s.ux * s.len / 2, z: s.az + s.uz * s.len / 2 }, 'fine')); }
     const out = L.filter((o) => o.k === 'roll'); let { x, z } = out[0] || man; if (out[0]) L.splice(L.indexOf(out[0]), 1); while (L.length) { L.sort((a, b) => hypot(a.x - x, a.z - z) - hypot(b.x - x, b.z - z)); const o = L.shift(); out.push(o); ({ x, z } = o); } return out;
   }
-  const speak = (k, secs = 4, always = false) => { if (nearest(man.x, man.z).d < (always ? 150 : RAYMAN.hear) && (always || quiet())) { say(man, k, secs); return true; } return false; };
+  const speak = (k, secs = 4, always = false) => { if (nearest(man.x, man.z, man).d < (always ? 150 : RAYMAN.hear) && (always || quiet())) { say(man, k, secs); return true; } return false; };
   /** Walk there. True when he is there, or can't get any nearer. */
   function to(p, g, dt, W) { if (p.goalAt !== g) { p.goalAt = g; p.still = 0; p.tried = !!g && A.kit.go(T, p, ...g, 'person'); } if (!g || !p.tried) return true; if (A.kit.stroll(p, dt, W, RAYMAN.pace, { stop: 0.8 })) { p.tried = false; p.path = null; } p.still = p.v < 0.6 ? p.still + dt : 0; if (p.still > 2.2 || hypot(g[0] - p.x, g[1] - p.z) < 1.5) { p.tried = false; p.path = null; } p.pose = A.kit.gaitPose(p); return !p.tried; }
   /** How high a side goes. */
@@ -81,7 +81,7 @@ export function makeRayman(X) {
   }
   const stand = (p, dt, o) => { p.path = null; A.kit.walk(T, p, dt, 0); p.pose = 'idle'; if (o) A.kit.face(p, o.x, o.z, dt, 5); };
   function act(p, dt, W) {
-    p.lookAt = null; p.hips = 0; p.carry = null; p.st += dt; const st = X.yard === yard ? yard?.ray?.st || '' : 'off', N = nearest(p.x, p.z);
+    p.lookAt = null; p.hips = 0; p.carry = null; p.st += dt; const st = X.yard === yard ? yard?.ray?.st || '' : 'off', N = nearest(p.x, p.z, p);
     if (p.leave) { const g = p.leave; if (to(p, g, dt, W)) { emit('carDoor', { x: p.x, z: p.z }); p.gone = true; if (car) { car.out = true; car.x = car.c.x; car.there = false; } } return; }
     if (st !== p.was) { p.was = st; p.st = 0; p.told = false; p.goalAt = null; if (st === 'look') { stops = plan(); p.nr = 0; p.tt = 0; p.spot = null; } }
     if (st === 'off') { p.leave = car ? beside() : [p.x, p.z]; return; }

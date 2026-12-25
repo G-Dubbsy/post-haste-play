@@ -8,6 +8,8 @@ import { makeDoll } from './ragdoll.js';
 import { H } from './world.js';
 import { emit } from '../shared/bus.js';
 import { E as EP } from '../shared/press.js';
+import { fitsAt, keepFit, settle } from '../actors/carts.js';
+import { wheeled } from '../actors/handles.js';
 
 const { sin, cos, abs, min, max, hypot, PI } = Math;
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => Math.atan2(sin(a), cos(a));
@@ -19,7 +21,7 @@ export function makeFolk(M) {
   const list = [], { W } = M;
 
   function add({ id, person, state, kind = 'crew', step = null, jump = null, draw = null }) {
-    const L = person.looks, p = { id, person, st: state, kind, own: step, jump, draw, tall: person.tall, rng: makeRng((person.seed * 7919 + list.length * 104729 + 13) >>> 0), mode: 'free', t: 0, dur: 0, u: 0, prev: { x: state.x, z: state.z, h: state.heading, y: 0 }, y: 0, vx: 0, vz: 0,
+    const L = person.looks, p = { id, person, st: state, kind, own: step, jump, draw, tall: person.tall, rng: makeRng((person.seed * 7919 + list.length * 104729 + 13) >>> 0), mode: 'free', t: 0, dur: 0, u: 0, prev: { x: state.x, z: state.z, h: state.heading, y: 0 }, y: 0, vx: 0, vz: 0, ox: 0, oz: 0,
       doll: null, fall: null, faceUp: true, hat: !!L.hat, hatThing: null, lost: [], lostCarry: null, todo: [], by: null, safe: 0, tripIn: 0, think: 0, sx: 0, sz: 0, mud: { front: 0, back: 0, n: 0 }, pipe: null, post: W.stander(person.tall), hits: new Map(), eye: null, laughIn: 0, downs: 0 };
     list.push(p); return p;
   }
@@ -81,9 +83,15 @@ export function makeFolk(M) {
     p.fall = d.cur.slice(); p.faceUp = up; p.flew = d.flew; d.dispose(); p.doll = null; s.x = p.prev.x = x; s.z = p.prev.z = z; s.heading = p.prev.h = h; s.speed = 0; s.vx = s.vz = 0; p.y = p.prev.y = 0; p.jump?.(x, z, h); go(p, 'rise', p.kind === 'you' ? 0.82 : p.rng.range(0.85, 1.1)); p.riseN = (p.riseN || 0) + 1; p.angry = p.how !== 'dive' && p.how !== 'trip' && p.rng.chance(0.7);
   }
 
+  /** Moved by somebody else: never into a wall, never through a fence, and the wheelbarrow in his hands neither. */
+  function nudge(p, dx, dz) { const s = p.st; if (!M.world) { s.x += dx; s.z += dz; return; } const r = M.world.slide(s.x + dx, s.z + dz, 0.8), x = r.x, z = r.z; if (fitsAt(s, x, z, M.world, s.heading, wheeled(s) ? list.filter((q) => q !== p && standing(q)).map((q) => q.st) : null)) { s.x = x; s.z = z; } }
+
   function step(p) {
-    const s = p.st; p.t += H; if (p.dur) p.u = min(1, p.t / p.dur); if (p.safe > 0) p.safe -= H; if (p.tripIn > 0) p.tripIn -= H; if (p.think > 0) p.think -= H; for (const [k, v] of p.hits) v <= 0 ? p.hits.delete(k) : p.hits.set(k, v - H);
-    if (p.sx || p.sz) { const k = min(1, H * 12), mx = p.sx * k, mz = p.sz * k; p.sx -= mx; p.sz -= mz; if (hypot(p.sx, p.sz) < 0.01) p.sx = p.sz = 0; if (standing(p)) { const r = M.world ? M.world.slide(s.x + mx, s.z + mz, 0.8) : { x: s.x + mx, z: s.z + mz }; s.x = r.x; s.z = r.z; } }
+    const s = p.st, m0 = p.mode, was = { x: s.x, z: s.z, h: s.heading }; act(p); if (m0 === 'free' && p.mode === 'free') return; if (m0 !== 'floppy' && m0 !== 'rise') keepFit(s, was, M.world, wheeled(s) ? list.filter((q) => q !== p && standing(q)).map((q) => q.st) : []); if ((p.mode === 'free' || (p.mode === 'rise' && m0 !== 'rise')) && !p.puppet) settle(s, M.world, list.filter(standing).map((q) => q.st));
+  }
+  function act(p) {
+    const s = p.st; p.ox = p.oz = 0; p.t += H; if (p.dur) p.u = min(1, p.t / p.dur); if (p.safe > 0) p.safe -= H; if (p.tripIn > 0) p.tripIn -= H; if (p.think > 0) p.think -= H; for (const [k, v] of p.hits) v <= 0 ? p.hits.delete(k) : p.hits.set(k, v - H);
+    if (p.sx || p.sz) { const k = min(1, H * 12), mx = p.sx * k, mz = p.sz * k; p.sx -= mx; p.sz -= mz; if (hypot(p.sx, p.sz) < 0.01) p.sx = p.sz = 0; if (standing(p)) { const x0 = s.x, z0 = s.z; nudge(p, mx, mz); p.ox = s.x - x0; p.oz = s.z - z0; } }
     if (p.laughIn > 0 && (p.laughIn -= H) <= 0 && p.mode === 'free') { go(p, 'laugh', p.rng.range(1.2, 2)); }
     switch (p.mode) {
       case 'free': if (p.dustT > 0) { p.dustT -= H; if (p.dustT <= 0 || s.speed > 1.2) { p.dustT = 0; if (s.pose === 'dust') s.pose = 'idle'; } } break;
@@ -110,6 +118,6 @@ export function makeFolk(M) {
       case 'hatOn': if (p.u > 0.55) p.hat = true; if (p.u >= 1) next(p); break;
     }
   }
-  return { list, add, step, resume, here, knock, stumble, shove, standing, canFall, driving, top, go, free, dropLoad, loseHat, walkTo, face, DOWN };
+  return { list, add, step, nudge, resume, here, knock, stumble, shove, standing, canFall, driving, top, go, free, dropLoad, loseHat, walkTo, face, DOWN };
 }
 void abs; void lerp;

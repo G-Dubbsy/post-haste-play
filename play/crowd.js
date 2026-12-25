@@ -18,7 +18,7 @@ export function makeCrowd({ S, life, seed }) {
         [p.x, p.z] = spot(); p.h = R.range(-3, 3); p.hidden = false; p.free = true; p.mode = 'task'; let wait = R.range(0, 3), pace = 0, wave = R.range(4, 40);
         p.task = (o, dt, W) => {
           if (o.path) { if (A.kit.walk(T, o, dt, pace, { others: L, stop: 0.8 })) wait = R.range(...(q.role === 'watch' ? CROWD.watch : CROWD.stand)); o.x = Math.min(q.x1, max(q.x0, o.x)); o.z = Math.min(q.z1, max(q.z0, o.z)); o.pose = A.kit.gaitPose(o); return; }
-          A.kit.walk(T, o, dt, 0); const near = hypot(W.player.x - o.x, W.player.z - o.z) < 45; o.pose = 'idle'; if (near) o.lookAt = W.player; if ((wave -= dt) < 0) { if (near) o.wave = 1.4; wave = R.range(25, 70); }
+          A.kit.walk(T, o, dt, 0); const N = W.whom(o), near = N.d < 45; o.pose = 'idle'; if (near) o.lookAt = N.s; if ((wave -= dt) < 0) { if (near) o.wave = 1.4; wave = R.range(25, 70); }
           if (o.wave > 0) { o.wave -= dt; o.pose = 'wave'; } if ((wait -= dt) < 0) { pace = R.range(...(q.role === 'watch' ? CROWD.stroll : CROWD.run)); o.path = [[o.x, o.z], spot()]; o.i = 1; o.goal = o.path[1]; }
         }; L.push(p);
       } });

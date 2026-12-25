@@ -23,6 +23,7 @@
 import * as THREE from 'three';
 import { stream } from '../gen/rand.js';
 import { on, emit } from '../shared/bus.js';
+import { whom, WHOM } from '../life/whom.js';
 import { E } from '../shared/press.js';
 import { makeBring } from './bring.js';
 import { makeRoast, ROAST } from './roast.js';
@@ -60,7 +61,9 @@ export function makeFolks(X) {
   const { S, life, me, haul, hud, cam, scene, duo } = X, boss = !duo?.guest, A = life.state.people, T = life.state.T, st = me.state, R = stream(X.seed, 'folks');
   let fence = null, t = 0, tour = 0, looks = [], look = 0, walked = false, came = false, seen = 0, react = 0, paid = null, ends = false, given = false, luck = [1, 1], talk = null, talks = 0, next = 0, ball = null, balls = 0, ballAt = 0, line = null, showT = 0, shown = 0, tryT = 0, n = 0, text = '', heard = null, bubT = 0;
   const tab = { ball: 0 }, B = () => X.build, full = () => X.level >= 1, rate = () => (full() ? 'full' : 'some');
-  const players = () => [st, ...(duo?.mates || []).map((m) => m.state)].filter((s) => s && s.x !== undefined), nearest = (x, z) => players().reduce((b, s) => { const d = hypot(s.x - x, s.z - z); return d < b.d ? { s, d } : b; }, { s: st, d: 1e9 });
+  const players = () => [st, ...(duo?.mates || []).map((m) => m.state)].filter((s) => s && s.x !== undefined);
+  /** The player nearest to a place, or, with q, the one q has to do with: the nearest, or whoever just did something (life/whom.js). saw: q turns to him for that long. */
+  const nearest = (x, z, q = null) => whom(q || { x, z }, players()), saw = (q, s, left = WHOM.secs) => { if (q && s) q.did = { s, left }; }, seated = (s) => /^(truck|ride)$/.test(s.mode);
   const say = (p, k, secs = 3.6) => { line = { id: p === 'T' ? 'T' : p.tag ? p.tag : p === A.customer ? 'C' : p === A.kid ? 'K' : p.id, t: R.pick((p.cast || p.home || !SAY[k] ? locals.words(p, k) : null) || (p.role === 'customer' && mood?.say[k]) || SAY[k] || [k]), n: ++n, secs }; }, who = (id) => (id === 'T' ? helper() : /^O/.test(id) ? out.at(id) : /^H\d/.test(id) ? gang.at(+id.slice(1)) : id === 'C' ? A.customer : id === 'K' ? A.kid : A.people.find((p) => p.id === id));
   const helper = () => { const o = X.help?.tidy?.person.obj; return o ? { x: o.position.x, z: o.position.z, y: o.position.y } : null; };
   const bring = makeBring(X, { say, ask: (v) => duo.ask('folk', v) });      // the helper brings the tool you need
@@ -98,20 +101,20 @@ export function makeFolks(X) {
   opt.parked = () => { const L = out.stood(), tr = haul.trailer; if (tr && Math.abs(tr.state.speed || 0) < 0.6) L.push(...tr.parts.filter((o) => o.x !== undefined)); return L; };
   const alsoOurs = () => { if (opt.movers === ways) return; const was = opt.movers; ways = () => [...(was?.() || []), ...out.movers()]; opt.movers = ways; };
   // ── The big truck (play/roast.js) ──
-  const rateNow = () => (!X.level ? 'calm' : rate()), quiet = () => !line || line.left <= 0, driver = () => jest.driver || st;
+  const rateNow = () => (!X.level ? 'calm' : rate()), quiet = () => !line || line.left <= 0, driver = (q = null) => { const K = X.truck?.state; return players().includes(jest.driver) ? jest.driver : q ? nearest(q.x, q.z, q).s : K ? nearest(K.x, K.z).s : st; };      // nobody has driven yet: whoever stands there
   /** Is there still one to come of this kind: 'arrive', 'more'? */
   const due = (k) => !jest[k] && roast.on(X.truckId) && jest.luck[k === 'arrive' ? 0 : 1] < ROAST[k][rateNow()] && quiet();
   const tease = (p, who, k) => { if (k) jest[k] = true; jest.at = p; jest.atT = ROAST.secs; say(p, roast.line(who), ROAST.secs); }, voice = (p) => (p === A.kid ? 'kid' : p.role !== 'customer' ? 'any' : S.customer.field ? 'farmer' : 'customer');
   /** They turn to whoever drives it, arm out. */
-  const atDriver = (q, dt) => { const d = driver(); facing(q, dt, d.x, d.z); const k = ROAST.secs - jest.atT; q.hips = k > 2.6 ? 1 : 0; q.pose = k > 0.4 && k < 2.6 ? 'point' : 'idle'; };
+  const atDriver = (q, dt) => { const d = driver(q); facing(q, dt, d.x, d.z); const k = ROAST.secs - jest.atT; q.hips = k > 2.6 ? 1 : 0; q.pose = k > 0.4 && k < 2.6 ? 'point' : 'idle'; };
   /** On the way to say hello: first a word about the truck. */
-  const aboutTruck = () => ({ do: (q, dt, s) => { if (s < dt * 1.5) { const d = driver(); if (!due('arrive') || hypot(d.x - q.x, d.z - q.z) > 70) return true; tease(q, voice(q), 'arrive'); } atDriver(q, dt); return s > ROAST.secs - 0.6; } });
+  const aboutTruck = () => ({ do: (q, dt, s) => { if (s < dt * 1.5) { const d = driver(q); if (!due('arrive') || hypot(d.x - q.x, d.z - q.z) > 70) return true; tease(q, voice(q), 'arrive'); } atDriver(q, dt); return s > ROAST.secs - 0.6; } });
   /** Somebody walking by stops, says it and walks on. */
   function stopAndSay(p, k) { const { mode, path, i, goal } = p; p.path = null; A.kit.set(p, 'task'); let s = 0; p.task = (q, dt) => { s += dt; A.kit.walk(T, q, dt, 0); atDriver(q, dt); if (s > ROAST.secs) { q.task = null; q.hips = 0; A.kit.set(q, mode, { path, i, goal }); } }; tease(p, 'any', k); }
-  /** Anybody close enough to whoever drives it, and with nothing better to do. The kid only looks at the host, so he only talks when the host drives. */
+  /** Anybody close enough to whoever drives it, and with nothing better to do. */
   function passerBy(k) {
     const d = driver(), by = (p, r = ROAST.near) => !p.hidden && !p.fall && hypot(p.x - d.x, p.z - d.z) < r, c = customer(), L = A.people.filter((p) => p.role === 'walker' && p.mode === 'stroll' && !p.dog && T.onRoad(p.x, p.z) > 20 && by(p)).map((p) => () => stopAndSay(p, k));
-    if (d === st && A.kid.mode === 'watch' && by(A.kid)) L.push(() => tease(A.kid, 'kid', k)); if (k === 'more' && c?.linger && by(c, 30)) L.push(() => tease(c, voice(c), k)); if (!L.length) return false; roast.R.pick(L)(); return true;
+    if (A.kid.mode === 'watch' && by(A.kid)) L.push(() => { saw(A.kid, d, ROAST.secs); tease(A.kid, 'kid', k); }); if (k === 'more' && c?.linger && by(c, 30)) L.push(() => tease(c, voice(c), k)); if (!L.length) return false; roast.R.pick(L)(); return true;
   }
   /** At the shop, while the truck is loaded: one of the yard crew comes out to have a look. */
   function shopTalk(dt) {
@@ -127,47 +130,47 @@ export function makeFolks(X) {
 
   // ── The customer ──
   /** Stands about for a bit before going in again: the time to show them something. */
-  const linger = () => ({ do: (q, dt, s) => { const m = nearest(q.x, q.z), d = driver(); if (due('arrive') && hypot(d.x - q.x, d.z - q.z) < 45) tease(q, voice(q), 'arrive');      /* at a farm the truck stands too far off for it at the hello */ q.linger = s < FOLK.linger && m.d < 70; q.hips = 1; if (jest.at === q && jest.atT > 0) atDriver(q, dt); else { q.pose = 'idle'; facing(q, dt, m.s.x, m.s.z); } return !q.linger; } });
+  const linger = () => ({ do: (q, dt, s) => { const m = nearest(q.x, q.z, q), d = driver(q); if (due('arrive') && hypot(d.x - q.x, d.z - q.z) < 45) tease(q, voice(q), 'arrive');      /* at a farm the truck stands too far off for it at the hello */ q.linger = s < FOLK.linger && m.d < 70; q.hips = 1; if (jest.at === q && jest.atT > 0) atDriver(q, dt); else { q.pose = 'idle'; facing(q, dt, m.s.x, m.s.z); } return !q.linger; } });
   /** A long line, at the farm: the first stretch together, then an arm down the line and the rest in words. */
   function showLong(p, h, total) {
     const Z = fence.sides, f = h.foot, c = nearest(...f).s, end = (s, k) => at(s, k, 5), gap = (q) => hypot(q[0] - c.x, q[1] - c.z) + 0.5 * hypot(q[0] - f[0], q[1] - f[1]), back = gap(end(Z.at(-1), Z.at(-1).len - 3)) < gap(end(Z[0], 3)), W = back ? [...Z].reverse() : Z, s0 = W[0], along = (s, k) => (back ? s.len - k : k), feet = (v) => max(5, round(v / 5) * 5);
     let gate = null; { let d = 0; for (const s of W) { for (const k of s.runs) { const r = fence.runs[k]; if (r.gate) gate ??= { d: d + along(s, r.s0 + r.len / 2), first: s === s0 }; } d += s.len; } } const near = gate?.first && gate.d < 75, first = min(s0.len - 3, near ? gate.d : 45), A = openAt(end(s0, along(s0, 3))), Bq = openAt(end(s0, along(s0, first))); if (!A || !Bq) return false;
     const ux = back ? -s0.ux : s0.ux, uz = back ? -s0.uz : s0.uz, s1 = W[1], turn = s1 && ((back ? -1 : 1) * (-uz * s1.ux + ux * s1.uz) > 0 ? 'right' : 'left'), corner = at(s0, along(s0, s0.len), 0), rest = `${s1 ? `From here to the corner, ${feet(s0.len - first)} ft, then ${turn} for ${W.length > 2 ? 'the rest of it' : `another ${feet(s1.len)}`}` : `From here straight on, another ${feet(s0.len - first)} ft`}${gate && !near ? `. The gate goes ${feet(gate.d)} ft from the start` : ''}`;
     let came = 0; const pace = 6.6;
-    return send(p, h, [{ go: A, pace }, aboutTruck(), { do: (q, dt, s) => { const m = nearest(q.x, q.z).s; if (s < dt * 1.5) say(q, 'hello', 4); facing(q, dt, m.x, m.z); q.pose = s < 2 ? 'wave' : 'idle'; return s > 2.6; } }, { go: Bq, pace: 5.4 },
-      { do: (q, dt, s) => { const m = nearest(q.x, q.z); if (s < dt * 1.5 && near) say(q, 'gate', 3); facing(q, dt, m.s.x, m.s.z); if (m.d < 30 && s > (near ? 2.6 : 0.8)) { came = 1; return true; } return s > 9; } },
+    return send(p, h, [{ go: A, pace }, aboutTruck(), { do: (q, dt, s) => { const m = nearest(q.x, q.z, q).s; if (s < dt * 1.5) say(q, 'hello', 4); facing(q, dt, m.x, m.z); q.pose = s < 2 ? 'wave' : 'idle'; return s > 2.6; } }, { go: Bq, pace: 5.4 },
+      { do: (q, dt, s) => { const m = nearest(q.x, q.z, q); if (s < dt * 1.5 && near) say(q, 'gate', 3); facing(q, dt, m.s.x, m.s.z); if (m.d < 30 && s > (near ? 2.6 : 0.8)) { came = 1; return true; } return s > 9; } },
       { do: (q, dt, s) => { if (!came) return true; if (s < dt * 1.5) say(q, rest, 7); facing(q, dt, ...corner); q.lookAt = null; if (s > 0.7) q.pose = 'point'; return s > 6.5; } },
-      { do: (q, dt, s) => { if (s < dt * 1.5) { walked = !!came; say(q, came ? 'end' : 'alone', 4); if (came) emit('perfect', { x: q.x, z: q.z }); } const m = nearest(q.x, q.z).s; facing(q, dt, m.x, m.z); return s > 2.6; } }, linger()]);
+      { do: (q, dt, s) => { if (s < dt * 1.5) { walked = !!came; say(q, came ? 'end' : 'alone', 4); if (came) emit('perfect', { x: q.x, z: q.z }); } const m = nearest(q.x, q.z, q).s; facing(q, dt, m.x, m.z); return s > 2.6; } }, linger()]);
   }
   function showLine(p, h) {
     const total = fence.sides.reduce((a, s) => a + s.len, 0); if (total > FOLK.long && !fence.closed) return showLong(p, h, total);
     const P = []; fence.sides.forEach((s, i) => { if (!i) P.push([at(s, 3, 5), null]); for (const k of s.runs) { const r = fence.runs[k]; if (r.gate) P.push([at(s, r.s0 + r.len / 2, 5.5), 'gate']); } if (!(i % 3 && i < fence.sides.length - 1 && s.len < 13 && s.posts.some((k) => fence.posts[k].bend))) P.push([at(s, s.len - 4, 5), null]); });      // a curve in short pieces: not a stop at every one
     const f = h.foot, d = (q) => hypot(q[0][0] - f[0], q[0][1] - f[1]); if (d(P[0]) > d(P.at(-1))) P.reverse(); const c = nearest(...f).s, L = [], by = openAt([c.x + (f[0] - c.x) * 0.25, c.z + (f[1] - c.z) * 0.25]); let alone = 0, came = 0; const pace = clamp(total / 30, 4.8, 6.4);      // the longer the line, the brisker
     const stop = () => alone > 1;
-    if (by) L.push({ go: by, pace }); L.push(aboutTruck(), { do: (q, dt, s) => { const m = nearest(q.x, q.z).s; if (s < dt * 1.5) say(q, 'hello', 5); facing(q, dt, m.x, m.z); q.pose = s < 2 ? 'wave' : 'idle'; return s > 3; } });
-    P.forEach(([p0, k], i) => { const g = openAt(p0); if (!g) return; L.push({ go: g, stop, pace }, { stop, do: (q, dt, s) => { const m = nearest(q.x, q.z), near = m.d < 30; if (s < dt * 1.5 && (k || i % 2)) say(q, k || 'way', 2.6); facing(q, dt, ...(near && s > 1.2 ? [m.s.x, m.s.z] : p0)); if (near && s > 1.6) { came++; alone = 0; return true; } if (s > 9) { alone++; return true; } return false; } }); });
-    L.push({ do: (q, dt, s) => { if (s < dt * 1.5) { walked = came >= max(2, (L.length - 1) / 4) && alone < 2; say(q, walked ? 'end' : 'alone', 4); if (walked) emit('perfect', { x: q.x, z: q.z }); } const m = nearest(q.x, q.z).s; facing(q, dt, m.x, m.z); return s > 2.6; } }, linger());
+    if (by) L.push({ go: by, pace }); L.push(aboutTruck(), { do: (q, dt, s) => { const m = nearest(q.x, q.z, q).s; if (s < dt * 1.5) say(q, 'hello', 5); facing(q, dt, m.x, m.z); q.pose = s < 2 ? 'wave' : 'idle'; return s > 3; } });
+    P.forEach(([p0, k], i) => { const g = openAt(p0); if (!g) return; L.push({ go: g, stop, pace }, { stop, do: (q, dt, s) => { const m = nearest(q.x, q.z, q), near = m.d < 30; if (s < dt * 1.5 && (k || i % 2)) say(q, k || 'way', 2.6); facing(q, dt, ...(near && s > 1.2 ? [m.s.x, m.s.z] : p0)); if (near && s > 1.6) { came++; alone = 0; return true; } if (s > 9) { alone++; return true; } return false; } }); });
+    L.push({ do: (q, dt, s) => { if (s < dt * 1.5) { walked = came >= max(2, (L.length - 1) / 4) && alone < 2; say(q, walked ? 'end' : 'alone', 4); if (walked) emit('perfect', { x: q.x, z: q.z }); } const m = nearest(q.x, q.z, q).s; facing(q, dt, m.x, m.z); return s > 2.6; } }, linger());
     for (const k of L) if (k.stop) k.stop = () => stop() && (say(p, 'alone', 4), true); return send(p, h, L);
   }
   /** How good what stands is, 0..1. What is not built yet does not count against it. */
   const quality = () => { const L = [...fence.posts.filter((p) => p.state === 'set').map((p) => p.q), ...fence.bays.map((b) => max(b.q || 0, b.kept || 0)).filter((q) => q > 0)].filter((q) => q >= 0); return L.length ? L.reduce((a, q) => a + q, 0) / L.length : B().hits ? B().sumQ / B().hits : 0; };
   function takeALook(p, h, by = null) {
     const up = fence.posts.filter((q) => q.state === 'set'), w = by || nearest(p.x, p.z).s, q0 = up.length ? up.reduce((a, q) => (hypot(q.x - w.x, q.z - w.z) < hypot(a.x - w.x, a.z - w.z) ? q : a)) : null; if (!q0) return false; const s = fence.sides.find((k) => k.posts.includes(q0.id)), k = clamp((q0.x - s.ax) * s.ux + (q0.z - s.az) * s.uz, 2, s.len - 2), g = openAt(at(s, k, 7)); if (!g) return false;
-    return send(p, h, [{ go: g, pace: 6 }, { do: (q, dt, sec) => { facing(q, dt, q0.x, q0.z); q.hips = 1; if (sec > (by ? 1.2 : 2.4) && !q.saw) { q.saw = 1; const v = liked(quality()); if (failing()) { say(q, 'ray', 5); return false; } if (!by || !shown++) looks.push(v); say(q, v >= 1 ? 'good' : v > 0 ? 'fair' : 'poor', 5); } if (sec > 6) { q.saw = 0; return true; } return false; } }, linger()], !!by);
+    return send(p, h, [{ go: g, pace: 6 }, { do: (q, dt, sec) => { facing(q, dt, q0.x, q0.z); q.hips = 1; if (sec > (by ? 1.2 : 2.4) && !q.saw) { q.saw = 1; const v = liked(quality()); if (failing()) { say(q, 'ray', 5); return false; } if (!by || !shown++) looks.push(v); saw(q, by, 9); say(q, v >= 1 ? 'good' : v > 0 ? 'fair' : 'poor', 5); } if (sec > 6) { q.saw = 0; return true; } return false; } }, linger()], !!by);
   }
   /** The customer, when they are out and have time to be shown something. */
   const idle = () => { const p = customer(); return p && !p.hidden && !p.fall && !B().done && t > showT && (p.linger || /^(visit|watch|toDoor)$/.test(p.mode)) ? p : null; };
   /** Come and look at this: the post nearest to whoever asks. The first time counts for the tip, after that it is only what they say. */
   function show(by) { const p = idle(), h = home(); if (!p || !h) return; showT = t + FOLK.again; if (!fence.posts.some((q) => q.state === 'set')) say(p, 'bare', 4); else takeALook(p, h, by); }
   /** Something went very well or very badly, and the customer is standing right there. */
-  function graded(step, x, z) { const p = customer(); if (!p || p.hidden || react > 0 || (step !== 4 && step > 1) || hypot(p.x - x, p.z - z) > 40 || paid !== null || (step === 4 && failing())) return; react = 11; seen = clamp(seen + (step === 4 ? 0.25 : -0.35), -1, 1); say(p, step === 4 ? 'nice' : 'ouch', 2.6); }
+  function graded(step, x, z, by = null) { const p = customer(); if (!p || p.hidden || react > 0 || (step !== 4 && step > 1) || hypot(p.x - x, p.z - z) > 40 || paid !== null || (step === 4 && failing())) return; react = 11; const N = nearest(x, z); saw(p, by || (N.d < 25 ? N.s : null)); seen = clamp(seen + (step === 4 ? 0.25 : -0.35), -1, 1); say(p, step === 4 ? 'nice' : 'ouch', 2.6); }
 
   // ── The neighbour who comes to talk ──
   /** On the line, near where somebody is at work, where something is still to be done. */
   function spotOnLine() { const m = players()[R.int(0, players().length - 1)], C = []; for (const s of fence.sides) for (const i of s.posts) { const p = fence.posts[i]; if (p.state === 'set' && !fence.runs.some((r) => r.posts?.includes(i) && !r.gate && r.mesh?.state !== 'tight')) continue; const d = hypot(p.x - m.x, p.z - m.z); if (d > 6 && d < 45) C.push([d, p]); } C.sort((a, b) => a[0] - b[0]); for (const [, p] of C) { const q = T.nav.nearest(p.x, p.z, 2.6); if (q) return [q[0], q[1]]; } return null; }
   function visitor() {
     const c = home() || { u: S.customer.u, lot: S.customer }, H = T.homes.filter((h) => h !== c && h.ok && !h.lot.field && !A.kit.busy(h) && hypot(h.foot[0] - S.customer.x, h.foot[1] - S.customer.z) < 330).sort((a, b) => hypot(a.foot[0] - S.customer.x, a.foot[1] - S.customer.z) - hypot(b.foot[0] - S.customer.x, b.foot[1] - S.customer.z)), h = locals.near(S.customer.x, S.customer.z) || H[R.int(0, min(3, H.length) - 1)], g = spotOnLine(); if (!h || !g) return false;
-    const p = locals.dress(A.hire('walker'), h); p.mode = 'new'; let far = 0; const V = { p, on: false, asked: false }; if (!send(p, h, [{ go: g }, { do: (q, dt, s) => { V.on = true; const m = nearest(q.x, q.z); facing(q, dt, m.s.x, m.s.z); q.pose = s % 8 < 1.6 ? 'wave' : 'idle'; if (s < dt * 1.5 && due('more')) tease(q, 'any', 'more'); else if (s < dt * 1.5 || s % 8 < dt) say(q, 'chat', 4.6); far = m.d > 60 ? far + dt : 0; if (V.asked) { say(q, 'sorry', 3); return true; } if (s > FOLK.stay || far > 12) { say(q, 'bored', 3); return true; } return false; } }, { do: () => { V.on = false; talk = null; return true; } }])) { p.gone = true; return false; } talk = V; return true;
+    const p = locals.dress(A.hire('walker'), h); p.mode = 'new'; let far = 0; const V = { p, on: false, asked: false }; if (!send(p, h, [{ go: g }, { do: (q, dt, s) => { V.on = true; const m = nearest(q.x, q.z, q); facing(q, dt, m.s.x, m.s.z); q.pose = s % 8 < 1.6 ? 'wave' : 'idle'; if (s < dt * 1.5 && due('more')) tease(q, 'any', 'more'); else if (s < dt * 1.5 || s % 8 < dt) say(q, 'chat', 4.6); far = m.d > 60 ? far + dt : 0; if (V.asked) { say(q, 'sorry', 3); return true; } if (s > FOLK.stay || far > 12) { say(q, 'bored', 3); return true; } return false; } }, { do: () => { V.on = false; talk = null; return true; } }])) { p.gone = true; return false; } talk = V; return true;
   }
   /** Is somebody standing on this bit of the line? For duo/work.js: { name } or null. */
   const inWay = (x, z, task) => {
@@ -185,19 +188,19 @@ export function makeFolks(X) {
     ball = fly({ p: p.id, s: 'in', n: ++n }, k.x, k.z, 4, p.x, p.z, -0.25); say(k, 'ball', 5); k.path = null; A.kit.set(k, 'watch', { hold: 45 }); balls++; return true;
   }
   /** Back to the kid, from the hands of whoever stands at s. */
-  function throwBack(s) { if (ball?.s !== 'lie') return false; const k = A.kid; ball = fly({ p: ball.p, s: 'back', n: ++n }, s.x, s.z, 4.5, k.x, k.z, 3); if (boss) say(k, 'thanks', 3); return true; }
+  function throwBack(s) { if (ball?.s !== 'lie') return false; const k = A.kid; ball = fly({ p: ball.p, s: 'back', n: ++n }, s.x, s.z, 4.5, k.x, k.z, 3); if (boss) { saw(k, s); say(k, 'thanks', 3); } return true; }
   const pay = (v, say0) => { B().money += v; emit('money', { amount: v, x: st.x, y: 4, z: st.z }); hud.say(say0, 3); };
   const DO = {
     show() { if (boss) show(st); else { duo.ask('folk', { show: 1 }); if (heard) heard.c = 0; } },
     cow(i) { const H = life.state.herd; if (boss) H?.shoo(H.cows[i], 'you'); else duo.ask('folk', { cow: i }); emit('moo', { x: H.cows[i].x, z: H.cows[i].z }); },
-    ask() { const p = standing(); if (!p) return; if (boss) { talk.asked = true; } else duo.ask('folk', { ask: 1 }); },
+    ask() { const p = standing(); if (!p) return; if (boss) { talk.asked = true; saw(p, st); } else duo.ask('folk', { ask: 1 }); },
     ball() { if (ball?.s !== 'lie') return; if (boss) throwBack(st); else { duo.ask('folk', { ball: 1 }); ball.s = 'gone'; } tab.ball += FOLK.ball; pay(FOLK.ball, `You threw the ball back. $${FOLK.ball} from the kid's folks`); },
   };
   const dist = (x, z) => hypot(x - st.x, z - st.z);
 
   function reset() { fence = X.fence; mood = X.mood || null; A.customer.away = mood?.home === false && home() === T.customer; t = 0; tour = 0; looks = []; look = 0; walked = false; came = false; seen = 0; react = 0; showT = 0; shown = 0; paid = null; ends = false; given = false; { const D = stream(X.seed, `folks/${S.customer.key}`); luck = [D.next(), D.next()]; Object.assign(jest, { arrive: false, more: false, luck: [D.next(), D.next()], later: D.range(...ROAST.later), at: null, atT: 0 }); } ball = null; balls = 0; tab.ball = 0; next = ballAt = 0; if (talk) talk.asked = true; talks = 0; line = null; }
   function host(dt) {
-    const b = B(), P = b.progress || 0, h = home(), p = customer(); react = max(0, react - dt); if (haul.drive?.on || (me.on && me.on.kind === 'truck' && !t)) return; if (!t && nearest(S.customer.x, S.customer.z).d > (S.customer.field ? 420 : 170)) return; t += dt;
+    const b = B(), P = b.progress || 0, h = home(), p = customer(); react = max(0, react - dt); if (haul.drive?.on || (!t && players().every(seated))) return; if (!t && nearest(S.customer.x, S.customer.z).d > (S.customer.field ? 420 : 170)) return; t += dt;
     if (b.done) { if (!ends) { ends = true; F.settle(B().money + (duo?.earned || 0)); if (paid && !given && !duo) /* with two it is shared out on the finished card (duo/game.js), in Career too */ pay(paid, `The customer adds a $${paid} tip`); given = true; if (p && !p.hidden && p.mode !== 'exit' && p.mode !== 'enter') say(p, paid > 0 ? 'tip' : 'none', 6); else look = 9; } else if (look === 9 && p && !p.hidden && p.mode === 'watch') { look = 10; say(p, paid > 0 ? 'tip' : 'none', 6); } return; }
     if (p && h && (tryT -= dt) <= 0) { tryT = 0.5;
       if (!tour && t > 1.5) { if (P > 0.1) tour = 1; else if (showLine(p, h)) { tour = 1; came = true; } }
@@ -213,7 +216,7 @@ export function makeFolks(X) {
     tab, bring, gang, tips, locals, rival, rayman, out, /** Whoever is out on a call, drawn: for the tools in their hands. */ get outCrew() { return outView.crew; }, outView, get luck() { return luck; }, get tip() { return paid || 0; }, get walked() { return walked; }, /** They came out to walk the line, and nobody came along or showed them anything. */ get ignored() { return came && !walked && !shown; }, get looks() { return looks; }, get ball() { return ball; }, get talk() { return talk; }, crowd, hands, jest, inWay, standing,
     /** For a check: bring one of them on now. */ now: (k) => (k === 'talk' ? visitor() : k === 'ball' ? throwIn() : 0),
     step(dt, input) {
-      if (X.fence !== fence) reset(); B().folk = inWay; if (boss) { crowd.step(life.state.opt.time); hands.step(dt, life.state.opt.time); jest.atT -= dt; behindWheel(); shopTalk(dt); host(dt); locals.step(dt); rayman?.step(dt); } else listen(dt); rival.step(dt); if (X.outs) { alsoOurs(); out.step(dt); } bring.wish(input); bring.step(dt); gang.pointed(X.pick?.now?.key, input); gang.step(dt);
+      if (X.fence !== fence) reset(); for (const p of A.people) if (p.did && (p.did.left -= dt) <= 0) p.did = null; B().folk = inWay; if (boss) { crowd.step(life.state.opt.time); hands.step(dt, life.state.opt.time); jest.atT -= dt; behindWheel(); shopTalk(dt); host(dt); locals.step(dt); rayman?.step(dt); } else listen(dt); rival.step(dt); if (X.outs) { alsoOurs(); out.step(dt); } bring.wish(input); bring.step(dt); gang.pointed(X.pick?.now?.key, input); gang.step(dt);
       if (ball) { ball.t += dt; if (ball.t > ball.f) { if (ball.s === 'in') { ball.s = 'lie'; emit('postDrop', { x: ball.bx, y: 0, z: ball.bz, q: 0.3, far: 1 }); if (dist(ball.bx, ball.bz) < 120) hud.say("The kid's ball is in one of your holes. Get it out before the concrete goes in", 5); } else if (ball.s === 'back') ball = null; } if (boss && ball?.s === 'lie' && !still(holeOf(ball))) { ball = null; say(A.kid, 'buried', 5); pay(-FOLK.buried, `The ball is in there for good. $${FOLK.buried} for a new one`); } }
       if (input?.use?.pressed && E.on && !E.point && String(E.key).startsWith('folk:')) { input.use.pressed = false; F.choices().find((c) => c.key === E.key)?.do(); }
     },
@@ -231,7 +234,7 @@ export function makeFolks(X) {
     },
     rows: () => [['Tip from the customer', paid && !duo && !X.career ? `$${paid}` : 0], ['Ball thrown back', tab.ball ? `$${tab.ball}` : 0]],
     /** i: his number, id: his letter on the line. */
-    act(v, i = 1, id = 'g') { if (!boss) return; const him = (duo?.mates || []).find((m) => m.n === i); if (v?.ask && talk?.on) talk.asked = true; if (v?.call) bring.call(v.call, id); if (v?.man !== undefined) gang.order(v.man, v.o); if (v?.hear !== undefined) gang.hear(v.hear, him?.state); if (v?.show) show(him?.state || st); if (v?.cow !== undefined) { const H = life.state.herd, c = H?.cows[v.cow]; if (c) H.shoo(c, him?.local || 'pal'); } if (v?.ball) throwBack(him?.state || st); if (v?.g !== undefined) graded(v.g, v.x, v.z); },
+    act(v, i = 1, id = 'g') { if (!boss) return; const him = (duo?.mates || []).find((m) => m.n === i); if (v?.ask && talk?.on) { talk.asked = true; saw(talk.p, him?.state); } if (v?.call) bring.call(v.call, id); if (v?.man !== undefined) gang.order(v.man, v.o); if (v?.hear !== undefined) gang.hear(v.hear, him?.state); if (v?.show) show(him?.state || st); if (v?.cow !== undefined) { const H = life.state.herd, c = H?.cows[v.cow]; if (c) H.shoo(c, him?.local || 'pal'); } if (v?.ball) throwBack(him?.state || st); if (v?.g !== undefined) graded(v.g, v.x, v.z, him?.state); },
     pack() { const h = bring.pack(), g = gang.pack(), o = { ...(h.length ? { h } : null), ...(g.length ? { g } : null), l: line && [line.id, line.t, line.n, line.secs], t: talk?.on ? talk.p.id : 0, c: ((p) => (!p ? 0 : p === A.customer ? 'C' : p.id))(idle()), b: ball && [ball.n, ball.p, ball.s, ...[ball.ax, ball.az, ball.ay, ball.bx, ball.bz, ball.by].map((q) => round(q * 10) / 10)] }; return { pf: JSON.stringify(o) }; },
     draw(dt) {
       rivalView.draw(cam); outView.draw(dt, cam);

@@ -67,7 +67,7 @@ export function makeRival(X) {
   /** One works, one tells the other how the app wants it. */
   const work = (i, q) => { let s = R.range(0, 9), going = false; return (p, dt, W) => {
     s += dt; p.lookAt = null; p.hips = 0; const g = spot(q, i), far = hypot(g[0] - p.x, g[1] - p.z); if (far > (going ? 0.9 : 3.2)) { if (!going) { going = true; if (!A.kit.go(T, p, ...g, 'person')) { going = false; return; } } if (A.kit.stroll(p, dt, W, 3.6, { stop: 0.8 })) { going = false; p.path = null; } p.pose = A.kit.gaitPose(p); return; }
-    going = false; p.path = null; A.kit.walk(T, p, dt, 0); const N = nearest(p.x, p.z), [fx, fz] = lotToWorld(q.lot, q.run.x0 + q.bays * RIVALS.bay * 0.5, q.run.z), f = lotToWorld(q.lot, 0, -30), o = lotToWorld(q.lot, 0, 0), c = s % 11;
+    going = false; p.path = null; A.kit.walk(T, p, dt, 0); const N = nearest(p.x, p.z, p), [fx, fz] = lotToWorld(q.lot, q.run.x0 + q.bays * RIVALS.bay * 0.5, q.run.z), f = lotToWorld(q.lot, 0, -30), o = lotToWorld(q.lot, 0, 0), c = s % 11;
     if (N.d < 20 && c > 7) { A.kit.face(p, N.s.x, N.s.z, dt, 3); p.lookAt = N.s; p.pose = 'idle'; p.hips = 1; return; }
     if (i) { A.kit.face(p, men[0] && !men[0].gone ? men[0].x : fx, men[0] && !men[0].gone ? men[0].z : fz, dt, 3); p.pose = c < 3 ? 'point' : 'idle'; p.hips = c > 6 ? 1 : 0; } else { A.kit.face(p, p.x + f[0] - o[0], p.z + f[1] - o[1], dt, 4); p.pose = c < 7.5 ? 'pull' : 'idle'; }
   }; };
@@ -78,7 +78,7 @@ export function makeRival(X) {
     if (on && !van && (first || here > 230)) { const c = curb(q); if (c) van = { q, car: life.cars.park({ kind: 'courier', col: PINK, ...c }) }; }
     men = men.filter((p) => A.people.includes(p) && !p.gone); for (const p of men) if ((!on || p.q !== q || here > RIVALS.see + 90) && unseen(p, 200)) p.gone = true;
     if (on && men.length < 2 && here < RIVALS.see && (first || here > 150) && (came -= dt) < 0) { const i = men.some((p) => p.n === 0) ? 1 : 0, g = spot(q, i), o = T.nav.nearest(g[0], g[1], 6); came = 0.7; if (o) { const p = A.hire('crew'); Object.assign(p, { q, n: i, cast: 'picketly', home: q.h, x: o[0], z: o[1], hidden: false, pace: 3.6 }); p.task = work(i, q); A.kit.set(p, 'task'); men.push(p); men.sort((a, b) => a.n - b.n); } }
-    if (men.length && (talk -= dt) < 0) { talk = 1; const p = R.pick(men), d = nearest(p.x, p.z); if (!p.fall && d.d < RIVALS.hear && d.s.mode !== 'truck' && X.quiet()) { X.say(p, 'street', 4.4); talk = R.range(...RIVALS.talk); } }
+    if (men.length && (talk -= dt) < 0) { talk = 1; const p = R.pick(men), d = nearest(p.x, p.z, p); if (!p.fall && d.d < RIVALS.hear && d.s.mode !== 'truck' && X.quiet()) { X.say(p, 'street', 4.4); talk = R.range(...RIVALS.talk); } }
   }
   let age = 0; return {
     get lots() { return lots; }, get n() { return n; }, get van() { return van?.car || null; }, get men() { return men; }, place, spot,

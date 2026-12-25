@@ -20,6 +20,7 @@ import { makeBirdView, makeSquirrelView, makeDoorView, makeWindowView, makeLawnV
 import { makeRain } from './view/rain.js';
 import { makeCowView } from './view/cows.js';
 import { drawFall } from './view/fall.js';
+import { whom, here } from './whom.js';
 
 const STEP = 1 / 60;
 /** Only what moves, no drawing: for checks in node. */
@@ -28,7 +29,7 @@ export function makeLifeState({ street, seed = 1, player, truck = null, emit = s
   const tell = (name, d = {}) => { if (name === 'busDoor') people.busDoor(d.bus, d.home); else if (name === 'arrived') people.arrived(d.car); if (!quiet) emit(name, name === 'busDoor' || name === 'arrived' ? { x: (d.bus || d.car).x, z: (d.bus || d.car).z } : d); };
   const cars = makeCars(T, seed, { emit: tell, hidden }), dog = makeDog(T, seed, { emit: tell }), animals = makeAnimals(T, seed, { emit: tell }); people = makePeople(T, seed, { emit: tell }); cars.driver = (c) => people.driver(c);
   const opt = { time: 15, weather: 'clear', wx: null, level: 1, fence: null, things: [], others: [] }; let t = 0, left = 0, wet = 0, blockKey = '', farAt = 12, bang = 0, bangAt = null, tops = [], ran = null;
-  const S = () => truck?.state || truck, W = { blocks: [], trucks: [], walkers: [], cars: cars.cars, player, dog: dog.d, truck: null, threats: [], fenceTop: tops, posts: [], fence: null, squirrel: animals.squirrel, time: 15, night: 0, wet: 0 };
+  const S = () => truck?.state || truck, W = { blocks: [], trucks: [], walkers: [], cars: cars.cars, player, /** Everybody who plays, and which of them q has to do with (life/whom.js). */ all: [player], whom: (q, L = W.all) => whom(q, L), dog: dog.d, truck: null, threats: [], fenceTop: tops, posts: [], fence: null, squirrel: animals.squirrel, time: 15, night: 0, wet: 0 };
   /** The truck, the fence and any piles change where people and the dog can walk. */
   function blocks() {
     const K = S(), F = opt.fence, list = [...(opt.things || [])], slow = K && Math.abs(K.speed || 0) < 0.6; if (K && slow) list.push({ x: K.x, z: K.z, hx: K.hx || 3.7, hz: K.hz || 10.2, rot: K.heading || 0 }); const stood = [...cars.cars.filter((c) => c.mode === 'parked' && !c.gone).map((c) => cars.box(c)), ...(opt.parked?.() || [])]; list.push(...stood);      // whatever stands parked: the cars of the town, and the trailer and a crew's truck (opt.parked, play/folks.js)
@@ -41,14 +42,14 @@ export function makeLifeState({ street, seed = 1, player, truck = null, emit = s
   let herd = null, field = null; const newHerd = () => { if (street.field === field) return; field = street.field; herd = field ? makeHerd(street, { rng: stream(seed, 'herd'), blockers: () => cowWalls(opt.fence), fence: () => opt.fence, emit: tell }) : null; };
   function cows(dt) {
     newHerd(); if (!herd || quiet) return; if (opt.herdFrom) { opt.herdFrom(herd, dt); return; } const F = opt.fence, busy = (s) => !!(s.path || s.busy || (s.pose && s.pose !== 'idle' && Math.abs(s.speed || 0) < 0.6)), P = player, L = [{ x: P.x, z: P.z, busy: P.mode !== 'walk' || busy(P), who: 'you' }];
-    for (const o of opt.others) if (o.x !== undefined) L.push({ x: o.x, z: o.z, busy: o.mode !== 'walk' || busy(o), who: 'pal' }); for (const o of opt.crew?.() || []) L.push({ x: o.x, z: o.z, busy: true }); herd.update(dt, { people: L, movers: opt.boxes?.() || [], pulling: !!F?.runs?.some((r) => r.mesh?.state === 'pull'), hold: !!opt.herdHold?.() });
+    for (const o of here(opt.others)) L.push({ x: o.x, z: o.z, busy: o.mode !== 'walk' || busy(o), who: 'pal' }); for (const o of opt.crew?.() || []) L.push({ x: o.x, z: o.z, busy: true }); herd.update(dt, { people: L, movers: opt.boxes?.() || [], pulling: !!F?.runs?.some((r) => r.mesh?.state === 'pull'), hold: !!opt.herdHold?.() });
   }
   function step(dt) {
-    t += dt; const K = S(), P = player; if (opt.wx) wet = opt.wx.rain; else wet += clamp((opt.weather === 'rain' ? 1 : 0) - wet, -dt / 14, dt / 10); W.time = opt.time; W.night = 1 - smooth(5.6, 7, opt.time) * (1 - smooth(19.4, 20.8, opt.time)); W.wet = wet > 0.4 || opt.wx?.snow > 0.4 || street.seasonName === 'winter' ? 1 : 0; cars.level = people.level = opt.level;
+    t += dt; const K = S(), P = player; W.all = here([P, ...opt.others]); if (opt.wx) wet = opt.wx.rain; else wet += clamp((opt.weather === 'rain' ? 1 : 0) - wet, -dt / 14, dt / 10); W.time = opt.time; W.night = 1 - smooth(5.6, 7, opt.time) * (1 - smooth(19.4, 20.8, opt.time)); W.wet = wet > 0.4 || opt.wx?.snow > 0.4 || street.seasonName === 'winter' ? 1 : 0; cars.level = people.level = opt.level;
     const inTruck = P.mode === 'truck'; W.truck = K ? { x: K.x, z: K.z } : null; W.blocks = []; W.trucks = [];
     if (K) { const v = K.speed || 0; if (Math.abs(v) < 0.6) W.blocks.push({ x: K.x, z: K.z, hx: K.hx || 3.7, hz: K.hz || 10.2, rot: K.heading || 0, mine: true }); else W.trucks.push({ x: K.x, z: K.z, h: K.heading || 0, v, W: 7.4, L: 20.4 }); } for (const o of opt.things || []) if (Math.abs(o.z) < 16) W.blocks.push(o); for (const o of opt.movers?.() || []) W.trucks.push(o);
     W.walkers = people.people.filter((p) => !p.hidden); if (!inTruck) W.walkers.push({ x: P.x, z: P.z, vx: -Math.sin(P.heading || 0) * (P.speed || 0), vz: -Math.cos(P.heading || 0) * (P.speed || 0), r: 1.2 }); for (const o of opt.others) if (o.mode === 'walk') W.walkers.push({ x: o.x, z: o.z, vx: -Math.sin(o.heading) * o.speed, vz: -Math.cos(o.heading) * o.speed, r: 1.2 }); W.walkers.push(dog.d);
-    W.threats = [{ x: P.x, z: P.z, r: inTruck ? 20 : 8 + clamp((P.speed || 0) * 0.5, 0, 7) }, { x: dog.d.x, z: dog.d.z, r: 12, dog: true }, ...W.walkers.filter((p) => p.role).map((p) => ({ x: p.x, z: p.z, r: 6 }))]; for (const c of cars.cars) if (c.v > 3 && c.mode !== 'away') W.threats.push({ x: c.x, z: c.z, r: 13 }); if (bang > 0) { bang -= dt; W.threats.push(bangAt); }
+    W.threats = [...W.all.map((q) => ({ x: q.x, z: q.z, r: q.mode === 'truck' ? 20 : 8 + clamp((q.speed || 0) * 0.5, 0, 7) })), { x: dog.d.x, z: dog.d.z, r: 12, dog: true }, ...W.walkers.filter((p) => p.role).map((p) => ({ x: p.x, z: p.z, r: 6 }))]; for (const c of cars.cars) if (c.v > 3 && c.mode !== 'away') W.threats.push({ x: c.x, z: c.z, r: 13 }); if (bang > 0) { bang -= dt; W.threats.push(bangAt); }
     W.fence = opt.fence ? { points: opt.fence.points, closed: opt.fence.closed, done: opt.fence.done || ran === opt.fence } : null; if (W.fence) { if (!step.f || step.f.src !== opt.fence || step.f.done !== W.fence.done) step.f = Object.assign(W.fence, { src: opt.fence }); W.fence = step.f; } W.posts = opt.fence?.posts || [];
     if (Math.floor(t * 4) !== Math.floor((t - dt) * 4)) blocks(); cars.update(dt, W); people.update(dt, W); dog.update(dt, W); animals.update(dt, W); cows(dt);
     // Life further off, that you only hear.

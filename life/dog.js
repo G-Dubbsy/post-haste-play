@@ -3,9 +3,13 @@
 // Plain data; life/view/dog.js draws it.
 import { mover, go, walk, face } from './mover.js';
 import { clamp, stream, wrap, headTo, WALK1 } from './town.js';
+import { whom } from './whom.js';
 
 const WALKS = 3.6, TROT = 8, RUN = 17, SPRINT = 27;
 export const NAMES = ['Digger', 'Tank', 'Maple', 'Rivet', 'Moose', 'Dozer', 'Timber', 'Pickles'];
+
+/** With more than one of you the dog goes round: how long it stays with somebody, and how far off the next one may be. visit: nearer than this much of the way counts as nearer, or its own one has gone off (feet). */
+const ROUND = { stay: [45, 100], reach: 160, near: 0.45, gone: 60 };
 
 export function makeDog(T, seed, { emit = () => {} } = {}) {
   const R = stream(seed, 'dog'), C = T.customer, at = T.nav.nearest(C.foot[0] + 8, C.foot[1]) || C.foot;
@@ -17,8 +21,15 @@ export function makeDog(T, seed, { emit = () => {} } = {}) {
   /** Head for a spot, looking for the way again when it moves. */
   function chase(x, z, speed, dt, stop = 1) { if (!d.path || (t > planAt && d.goal && Math.hypot(d.goal[0] - x, d.goal[1] - z) > 2.5)) { planAt = t + 0.35; if (Math.hypot(x - d.x, z - d.z) > stop && !go(T, d, x, z)) return true; } return walk(T, d, dt, speed, { turn: speed > 12 ? 6.5 : 5, acc: 26, stop }) && Math.hypot(x - d.x, z - d.z) < stop + 2; }
 
+  // Whose heel it is at. The one it is with, until that one drives off or somebody else is a lot nearer; and now and then it looks the next one up.
+  const V = stream(seed, 'dog/round'); let mate = null, turnAt = V.range(...ROUND.stay);
+  function person(W) {
+    const L = W.all; if (L.length < 2) return (mate = L[0] || W.player); const feet = L.filter((q) => !/^(truck|ride)$/.test(q.mode)), list = feet.length ? feet : L; if (!list.includes(mate)) mate = null; const far = (q) => Math.hypot(q.x - d.x, q.z - d.z);
+    if (!mate || far(mate) > ROUND.gone) { const n = whom({ x: d.x, z: d.z }, list); if (!mate || n.d < far(mate) * ROUND.near) { mate = n.s; turnAt = t + V.range(...ROUND.stay); } }
+    if (t > turnAt) { turnAt = t + V.range(...ROUND.stay); const o = list.filter((q) => q !== mate && far(q) < ROUND.reach); if (o.length && /^(idle|follow|sit|lie)$/.test(d.mode)) { mate = V.pick(o); if (d.mode !== 'follow' && far(mate) > 11) { d.path = null; set('follow'); } } } return mate;
+  }
   function smells(W, range = 26) {                    // things worth a sniff
-    const P = W.player, out = []; for (const s of T.solids) if (s.tag === 'tree' || s.tag === 'pole') if (Math.hypot(s.x - P.x, s.z - P.z) < range) out.push({ x: s.x, z: s.z, r: s.r + 1.6 });
+    const P = mate || W.player, out = []; for (const s of T.solids) if (s.tag === 'tree' || s.tag === 'pole') if (Math.hypot(s.x - P.x, s.z - P.z) < range) out.push({ x: s.x, z: s.z, r: s.r + 1.6 });
     for (const p of W.posts || []) if (Math.hypot(p.x - P.x, p.z - P.z) < range) out.push({ x: p.x, z: p.z, r: 1.7, post: p });
     if (W.truck && Math.hypot(W.truck.x - P.x, W.truck.z - P.z) < range && T.onRoad(W.truck.x, W.truck.z) > 16) out.push({ x: W.truck.x, z: W.truck.z, r: 5 });
     for (let k = 0; k < 4; k++) { const a = R.range(0, 6.28), q = R.range(6, 17); const x = P.x + Math.cos(a) * q, z = P.z + Math.sin(a) * q; if (T.nav.open(x, z) && T.onRoad(x, z) > 20) out.push({ x, z, r: 0.4 }); }
@@ -38,7 +49,7 @@ export function makeDog(T, seed, { emit = () => {} } = {}) {
 
   function update(dt, W) { if (d.mode === 'glove') { d.gait += d.v * dt; d.y = T.ground(d.x, d.z); return; } const x0 = d.x, z0 = d.z; act(dt, W); traffic(x0, z0, dt, W); }
   function act(dt, W) {
-    t += dt; d.mt += dt; const P = W.player, far = Math.hypot(P.x - d.x, P.z - d.z), moving = P.speed > 0.8; still = moving ? 0 : still + dt; let sit = 0, lie = 0, nose = 0, leg = 0, up = 0, wag = 0.45, lookAt = null, pant = 0.3;
+    t += dt; d.mt += dt; const P = person(W), far = Math.hypot(P.x - d.x, P.z - d.z), moving = P.speed > 0.8; still = moving ? 0 : still + dt; let sit = 0, lie = 0, nose = 0, leg = 0, up = 0, wag = 0.45, lookAt = null, pant = 0.3;
     for (const k in cool) cool[k] -= dt;
 
     // Things that beat following you around.
@@ -88,5 +99,5 @@ export function makeDog(T, seed, { emit = () => {} } = {}) {
     let ly = 0, lu = 0; if (lookAt) { ly = clamp(wrap(headTo(lookAt.x - d.x, lookAt.z - d.z) - d.h), -1.25, 1.25); lu = clamp(Math.atan2((lookAt.y ?? (lookAt === P ? 4.6 : 2)) - 2, Math.max(3, Math.hypot(lookAt.x - d.x, lookAt.z - d.z))), -0.3, 0.85); } e('look', ly, 5); e('lookUp', lu, 5);
     d.gait += d.v * dt; d.y = T.ground(d.x, d.z);
   }
-  return { d, update, set };
+  return { d, update, set, /** Whose heel it is at (play/, dev/). */ get mate() { return mate; } };
 }

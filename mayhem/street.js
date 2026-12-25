@@ -7,6 +7,7 @@
 import { on, emit } from '../shared/bus.js';
 import { tierOf, throwOf, makeTab, makeGuard, makeMovers, gapOf, turnAway, mostFor, billText } from './knock.js';
 import { lying } from '../life/tumble.js';
+import { shape } from '../actors/carts.js';
 
 const { sin, cos, abs, min, max, hypot, sign, exp } = Math;
 export function makeStreetKnocks({ life, crash, me, machines, trailer = null, crew = () => [], mh = () => null, duo = null, guest = false, level = () => 1, fine = () => {}, say = () => {} }) {
@@ -16,8 +17,14 @@ export function makeStreetKnocks({ life, crash, me, machines, trailer = null, cr
 
   // ── What is moving ──
   const long = { auger: 6.1, loader: 9.6, ex: 4.7 };                           // how far out front the bit, the forks and the boom reach
+  /** What people have in their hands and push or carry: a wheelbarrow, a gate or a roll between two. Everybody steps aside for it, nobody ever goes down because of it. One that has no room to step aside stops the wheelbarrow. */
+  const LOAD = { gate: [2, 2.6], roll: [2.6, 1.2] };
+  function carts(L) {
+    const mine = [me.state, ...(duo?.mates || []).map((q) => q.state)]; mine.forEach((s, i) => { const b = s && s.mode === 'walk' && shape(s); if (b) L.push({ id: `cart${i}`, cart: s, ...b }); });
+    for (const p of mh()?.pairs || []) if (LOAD[p.kind] && Number.isFinite(p.x)) L.push({ id: `pair${p.id}`, cart: p, x: p.x, z: p.z, h: p.heading, hx: LOAD[p.kind][0], hz: LOAD[p.kind][1] });
+  }
   function boxes() {
-    const L = []; for (const m of machines) { const s = m.state, hz = m.solid?.hz ?? 4, f = max(hz, long[m.kind] || 0), o = (f - hz) / 2, sn = sin(s.heading), cs = cos(s.heading); L.push({ id: m.kind, m, who: driver(m), x: s.x - sn * o, z: s.z - cs * o, h: s.heading, hx: m.solid?.hx ?? 2, hz: (f + hz) / 2 }); const w = m.whip?.(); if (w) L.push({ id: 'arm', m, who: driver(m), x: w.x, z: w.z, r: 1.6 }); }
+    const L = []; carts(L); for (const m of machines) { const s = m.state, hz = m.solid?.hz ?? 4, f = max(hz, long[m.kind] || 0), o = (f - hz) / 2, sn = sin(s.heading), cs = cos(s.heading); L.push({ id: m.kind, m, who: driver(m), x: s.x - sn * o, z: s.z - cs * o, h: s.heading, hx: m.solid?.hx ?? 2, hz: (f + hz) / 2 }); const w = m.whip?.(); if (w) L.push({ id: 'arm', m, who: driver(m), x: w.x, z: w.z, r: 1.6 }); }
     if (trailer?.solid && trailer.obj?.visible !== false) L.push({ id: 'trailer', m: truck, who: driver(truck), x: trailer.solid.x, z: trailer.solid.z, h: trailer.state.heading, hx: trailer.solid.hx, hz: trailer.solid.hz });
     for (const c of cars.cars) if (c.mode !== 'away' && !c.gone) L.push({ id: `car${c.id}`, x: c.x, z: c.z, h: c.h, hx: c.W / 2, hz: c.L / 2, car: 1 });
     for (const b of crash?.rolling || []) if (b.o) { const q = crash.whole(b); L.push({ id: `prop${b.n}`, x: q.x, z: q.z, h: q.h, hx: b.W / 2, hz: b.L / 2, car: 1 }); }
@@ -38,7 +45,7 @@ export function makeStreetKnocks({ life, crash, me, machines, trailer = null, cr
   function shield(dt) { guard.step(dt, list, safe.filter((b) => !b.cow)); const L = safe.filter((b) => b.cow); if (L.length) for (const m of life.herd.shield(dt, list, L)) guard.hard.add(m); }
   /** A cow is big: you walk round her, not through her. */
   function roundCows() { const s = me.state; if (s.mode !== 'walk' || s.busy || s.path) return; for (const b of safe) if (b.cow) for (const k of [-1.9, 1.7]) { const c = b.at, dx = s.x - c.x - sin(c.h) * k, dz = s.z - c.z - cos(c.h) * k, d = hypot(dx, dz); if (d < 1.9 && d > 1e-3) { s.x += dx / d * (1.9 - d); s.z += dz / d * (1.9 - d); } } }
-  opt.boxes = () => list; opt.crew = () => crewOf();
+  opt.boxes = () => list.filter((m) => !m.cart); opt.crew = () => crewOf();
   const grown = (p) => !p.hidden && p.role !== 'kid' && !p.bike && p.mode !== 'getIn' && p.mode !== 'enter' && p.mode !== 'exit';
   const crewOf = () => { const M = mh(), L = []; if (M?.people?.length) { for (const p of M.people) if (p.kind === 'crew' && p.mode === 'free' && !p.pair && !p.barrow) L.push(p.st); } else for (const c of crew()) L.push(c.state || c.st); return L; };
   /** The crew keep a heading, not an h. */
@@ -66,18 +73,22 @@ export function makeStreetKnocks({ life, crash, me, machines, trailer = null, cr
       s.speed = go * max(4, v - 260 * dt); if (!(beep.get(m) > t)) { beep.set(m, t + 1.2); emit('screech', { who: m.kind, x: s.x, y: 1, z: s.z, q: min(1, v / 35) }); }
     }
   }
+  /** Somebody had to be shoved out of its way: it stands still, on the page of the one who pushes it. */
+  const halted = (s) => { if (s === me.state && s.bar) { s.bar.v = 0; s.vx = s.vz = 0; } };
+  /** Going in or out of a front door they keep to the steps and cannot step aside: the wheelbarrow waits for them. */
+  const doors = () => { const c = list.find((m) => m.cart === me.state); if (c && me.state.bar?.v > 0) for (const p of people.people) if (!p.hidden && (p.mode === 'enter' || p.mode === 'exit') && abs(p.x - c.x) < 6 && abs(p.z - c.z) < 6 && gapOf(c, p.x, p.z).gap < 1.4) return halted(c.cart); };
   function grownUps(dt) {
-    const feet = moving2([{ id: 'you', st: me.state }, ...(duo?.mates || []).map((q) => ({ id: q.local, st: q.state }))], dt), all = [...list, ...feet], easy = [], down = []; for (const m of all) m.tier = m.car || m.body ? 'aside' : tierOf(m.v, level(), m.foot);
+    const feet = moving2([{ id: 'you', st: me.state }, ...(duo?.mates || []).map((q) => ({ id: q.local, st: q.state }))], dt), all = [...list, ...feet], easy = [], down = []; for (const m of all) m.tier = m.car || m.body || m.cart || m.push ? 'aside' : tierOf(m.v, level(), m.foot);
     const slow = list.filter((m) => m.tier === 'aside'), near = (p, m, r) => abs(p.x - m.x) < r && abs(p.z - m.z) < r;
     for (const p of people.people) {
       if (!grown(p)) continue; if (p.fall) { halt(p); const b = mind(p, 1.1, 30); b.r = lying(p) ? 2 : 1; b.look = false; if (p.fall.phase !== 'fly') down.push(b); continue; }
       let gone = false; for (const m of all) { if (m.tier === 'aside' || m.v < 1 || !near(p, m, 30) || gapOf(m, p.x, p.z).gap > (m.foot ? 0.9 : 1.1)) continue; hit(p, m, m.tier); if (p.fall) { gone = true; break; } } if (gone) continue;
       const b = mind(p, 1.05, level() <= 0 ? 42 : 20); b.r = 1.05; b.look = true; easy.push(b);
     }
-    for (const s of crewOf()) easy.push(crewMind(s)); if (easy.length) { guard.step(dt, slow, easy); const kin = easy.concat(safe.filter((b) => b.ref.role)); for (const b of kin) b.look = false; guard.step(dt, feet.filter((m) => m.tier === 'aside'), kin); for (const b of kin) b.look = true; } for (const b of easy) if (b.at !== b.ref) { const s = b.ref; if (b.at.x !== s.x || b.at.z !== s.z) { s.x = b.at.x; s.z = b.at.z; } }
+    for (const s of crewOf()) easy.push(crewMind(s)); if (easy.length) { guard.step(dt, slow, easy); for (const b of guard.hard) if (b.cart) halted(b.cart); const kin = easy.concat(safe.filter((b) => b.ref.role)); for (const b of kin) b.look = false; guard.step(dt, feet.filter((m) => m.tier === 'aside'), kin); for (const b of kin) b.look = true; } for (const b of easy) if (b.at !== b.ref) { const s = b.ref; if (b.at.x !== s.x || b.at.z !== s.z) { s.x = b.at.x; s.z = b.at.z; } }
     if (down.length) guard.step(dt, list, down);
   }
-  const footStep = makeMovers(), moving2 = (l, dt) => footStep(l.filter((q) => q.st.mode === 'walk' && !q.st.busy).map((q) => ({ id: q.id, who: q.id, x: q.st.x, z: q.st.z, r: 0.8, foot: 1 })), dt);
+  const footStep = makeMovers(), moving2 = (l, dt) => footStep(l.filter((q) => q.st.mode === 'walk' && !q.st.busy).map((q) => ({ id: q.id, who: q.id, x: q.st.x, z: q.st.z, r: 0.8, foot: 1, push: !!shape(q.st) })), dt);
 
   // ── Flying things go round the dog and the kids ──
   function loose() {
@@ -98,7 +109,7 @@ export function makeStreetKnocks({ life, crash, me, machines, trailer = null, cr
 
   function step(dt) {
     t += dt; if (guest) for (const b of minds.values()) { b.at.x = b.ref.x; b.at.z = b.ref.z; } list = moving(boxes(), dt); safe = innocents(); wild = [];
-    for (const b of safe) { b.x0 = b.at.x; b.z0 = b.at.z; } for (const b of safe) { if (b.cow) halt(b.at, b.r - 1.1); else slam(b.at, b.r, dt); } shield(dt); roundCows(); for (const b of guard.hard) if (b.m && b.id !== 'arm' && (guest ? me.on === b.m : !b.m.taken)) b.m.state.speed *= 0.15; if (guest) for (const b of safe) { b.off.x += b.at.x - b.x0; b.off.z += b.at.z - b.z0; b.busy = b.at.x !== b.x0 || b.at.z !== b.z0; if (!b.busy) { const k = exp(-dt * 2.2); b.off.x *= k; b.off.z *= k; } }
+    for (const b of safe) { b.x0 = b.at.x; b.z0 = b.at.z; } for (const b of safe) { if (b.cow) halt(b.at, b.r - 1.1); else slam(b.at, b.r, dt); } shield(dt); doors(); roundCows(); for (const b of guard.hard) if (b.cart) halted(b.cart); else if (b.m && b.id !== 'arm' && (guest ? me.on === b.m : !b.m.taken)) b.m.state.speed *= 0.15; if (guest) for (const b of safe) { b.off.x += b.at.x - b.x0; b.off.z += b.at.z - b.z0; b.busy = b.at.x !== b.x0 || b.at.z !== b.z0; if (!b.busy) { const k = exp(-dt * 2.2); b.off.x *= k; b.off.z *= k; } }
     if (guest) { for (const p of people.people) if (p.fall && lying(p)) halt(p); } else { grownUps(dt); loose(); goose(); tab.step(dt); } glove(); if (minds.size > 60) for (const [k, b] of minds) if (b.seen !== t) minds.delete(k);
   }
   /** After the street has moved: nobody is ever drawn inside anything. */

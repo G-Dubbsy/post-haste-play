@@ -37,7 +37,7 @@ export function makeYardHands(X) {
       const room = (o, dt) => { for (const m of L) { if (m === o) continue; const dx = o.x - m.x, dz = o.z - m.z, d = hypot(dx, dz); if (d > 2.4) continue; const a = d > 0.05 ? [dx / d, dz / d] : [o.id > m.id ? 1 : -1, 0], x = o.x + a[0] * 3 * dt, z = o.z + a[1] * 3 * dt; if (T.nav.open(x, z)) { o.x = x; o.z = z; } } };
       p.task = (o, dt, W) => {
         room(o, dt);
-        const v = HANDS.pace[kind], N = nearest(o.x, o.z), by = N.d < HANDS.near; o.carry = kind === 'sweep' ? 'broom' : full ? 'box' : null;
+        const v = HANDS.pace[kind], N = nearest(o.x, o.z, o), by = N.d < HANDS.near; o.carry = kind === 'sweep' ? 'broom' : full ? 'box' : null;
         if (o.path) { const there = A.kit.stroll(o, dt, W, v, { stop: 0.7 }) || (stuck += dt) > 30; o.pose = kind === 'sweep' ? 'sweep' : A.kit.gaitPose(o); if (!there) return; o.path = null; wait = R.range(...(kind === 'count' ? HANDS.count : kind === 'carry' ? HANDS.lift : HANDS.sweep)); return; }
         A.kit.walk(T, o, dt, 0); face(o, dt); o.pose = kind === 'sweep' && !by ? 'sweep' : 'idle'; if (by) o.lookAt = N.s; if (o.wave > 0) { o.wave -= dt; if (!o.carry) o.pose = 'wave'; } if ((wait -= dt) > 0) return;
         if (kind === 'carry') full = !full; if (!on(o)) { if (kind === 'carry') full = !full; wait = 3; }
@@ -45,12 +45,12 @@ export function makeYardHands(X) {
     }
   }
   /** One of them says something to whoever walks up. */
-  function talk() { if (t < next || !quiet()) return; for (const p of L) { const N = nearest(p.x, p.z); if (N.d > HANDS.near || N.s.mode === 'truck') continue; const l = YARDS[p.work]; next = t + HANDS.gap[0] + (HANDS.gap[1] - HANDS.gap[0]) * (0.5 + 0.5 * sin(t)); p.said1 = ((p.said1 ?? (p.seed % l.length)) + 1) % l.length; if (!p.carry && !p.path) p.wave = 1.3; say(p, l[p.said1], 4); return; } }
+  function talk() { if (t < next || !quiet()) return; for (const p of L) { const N = nearest(p.x, p.z, p); if (N.d > HANDS.near || N.s.mode === 'truck') continue; const l = YARDS[p.work]; next = t + HANDS.gap[0] + (HANDS.gap[1] - HANDS.gap[0]) * (0.5 + 0.5 * sin(t)); p.said1 = ((p.said1 ?? (p.seed % l.length)) + 1) % l.length; if (!p.carry && !p.path) p.wave = 1.3; say(p, l[p.said1], 4); return; } }
   return {
     get list() { return L; },
     step(dt, time = 12) {
       t += dt; const lot = S.customer, day = time > HANDS.from && time < HANDS.to; if (lot !== at) { clear(); at = lot; again = 0; }
-      if (L.length) { if (!day && L.every((p) => nearest(p.x, p.z).d > HANDS.see)) clear(); else talk(); } else if (lot.works && lot.house?.dock && day && X.fence && t > again) { open(lot); again = t + 20; }
+      if (L.length) { if (!day && L.every((p) => nearest(p.x, p.z, p).d > HANDS.see)) clear(); else talk(); } else if (lot.works && lot.house?.dock && day && X.fence && t > again) { open(lot); again = t + 20; }
     },
   };
 }

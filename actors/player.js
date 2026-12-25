@@ -20,7 +20,7 @@ import { FOOT_HILL } from './slope.js';
 
 const { sin, cos, abs, min, max, hypot, PI, exp } = Math;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, near = (v, to, s) => v < to ? min(to, v + s) : max(to, v - s), lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => Math.atan2(sin(a), cos(a)), smooth = (t) => t * t * (3 - 2 * t);
-export const WALK = 8.2, RUN = 16.5, BODY = 0.85;
+export const WALK = 8.2, RUN = 16.5, BODY = 0.85, ROOM = 1.7;      // ROOM: how far apart two people stand, from middle to middle
 const LOAD = { posts: 0.8, mesh: 0.72, bag: 0.82, rail: 0.85, sticks: 0.85, post: 0.92, teepost: 0.95, roundpost: 0.88, barrow: 0.88, mixbarrow: 0.88, bandsaw: 0.96, winch: 0.94, pounder: 0.88, driver: 0.94, gate: 0.45, pair: 0.88, pairPipe: 0.88, pairGate: 0.88 };
 const CARRIED = { mixbarrow: 'barrow', clamshell: 'carry', bandsaw: 'carry', winch: 'carry', pounder: 'carry', driver: 'carry' };      // a big tool in hand between two pieces of work (play/tools.js)
 const AUTO = new Set(['idle', 'walk', 'run', 'carry', null, undefined]);
@@ -47,6 +47,9 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
     const face = max(0.12, cos(off * 0.62) ** 2), tv = mag * topV * (abs(off) > 0.5 ? face : 1), tx = mag > 0.05 ? dx / hypot(dx, dz) * tv : 0, tz = mag > 0.05 ? dz / hypot(dx, dz) * tv : 0;
     const ex = tx - st.vx, ez = tz - st.vz, e = hypot(ex, ez), a = (mag > 0.05 ? (st.vx * tx + st.vz * tz < 0 ? 78 : 46) : 52) * dt * (WX.slick && SOFT.has(surface(st.x, st.z)) ? 1 - WEATHER.feet * WX.slick : 1), k = e > a ? a / e : 1; st.vx += ex * k; st.vz += ez * k;
     let nx = st.x + st.vx * dt, nz = st.z + st.vz * dt;
+    if (mag <= 0.05 && !st.fly) for (const q of api.others?.() || []) {      // two people never stand in each other: whoever has nothing to do shuffles over (play/main.js says who is here)
+      const ox = nx - q.x, oz = nz - q.z, d = hypot(ox, oz); if (d >= ROOM || q.fly > 0.5 || (q.mode && q.mode !== 'walk')) continue; const k = min(2.6 * dt, ROOM - d), a0 = d > 0.05 ? 0 : st.heading; nx += (d > 0.05 ? ox / d : cos(a0)) * k; nz += (d > 0.05 ? oz / d : -sin(a0)) * k;
+    }
     if (world) {
       const past = leap.skip, r = world.slide(nx, nz, BODY, past), { hit, nx: hx, nz: hz } = r;
       if (hit) {
@@ -137,6 +140,7 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
     box = near(box, want, dt * 4.5); person.over = lerp(prev.fly || 0, st.fly || 0, a) + lerp(prev.up, st.up, a) + box; P.set(px + sin(hh) * bk, lift + person.over, pz + cos(hh) * bk); O.rotation.set(st.tip || 0, hh, 0);
     person.update(dt, act);
   }
-  return { state: st, step, draw, leap, person, machines, doors, /** On the scissor lift: what the work from it needs (fence/passes), or null. */ lift: () => (on?.kind === 'lift' && !hop && !on.leaving ? { stop: on.state.stop, up: on.state.up, moving: !!on.moving, x: on.state.x, z: on.state.z, h: on.state.heading } : null), /** Up onto this machine by this door, now (play/grabs.js). */ getOn(m, d) { if (on || hop || st.busy || st.path || m.taken) return false; getIn(m, d); return true; }, /** Out of the seat, now. */ eject() { person.going = null; if (on) getOut(true); later = 0; leaving = false; }, get on() { return on; }, get hopping() { return !!hop; },
+  const api = { /** Who else stands about here, their states. Set from outside. */ others: null, state: st, step, draw, leap, person, machines, doors, /** On the scissor lift: what the work from it needs (fence/passes), or null. */ lift: () => (on?.kind === 'lift' && !hop && !on.leaving ? { stop: on.state.stop, up: on.state.up, moving: !!on.moving, x: on.state.x, z: on.state.z, h: on.state.heading } : null), /** Up onto this machine by this door, now (play/grabs.js). */ getOn(m, d) { if (on || hop || st.busy || st.path || m.taken) return false; getIn(m, d); return true; }, /** Out of the seat, now. */ eject() { person.going = null; if (on) getOut(true); later = 0; leaving = false; }, get on() { return on; }, get hopping() { return !!hop; },
     jump(nx, nz, h = st.heading) { leap.stop(); if (person.going && !person.going.seat) person.going = null; st.x = prev.x = nx; st.z = prev.z = nz; st.heading = prev.heading = h; st.vx = st.vz = st.speed = 0; person.jump(nx, nz, h); } };
+  return api;
 }

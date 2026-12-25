@@ -16,6 +16,7 @@
 import { makeRng } from '../shared/rng.js';
 import { emit } from '../shared/bus.js';
 import { E as EP } from '../shared/press.js';
+import { stopFor, giveWay } from '../actors/carts.js';
 import { loadPhysics, makeWorld, H, ends } from './world.js';
 import { makeFolk, clamp, lerp, wrap, DROPS } from './people.js';
 import { makePipes, LONG } from './pipe.js';
@@ -31,7 +32,7 @@ const { sin, cos, abs, min, max, hypot, sign, PI } = Math, button = () => ({ dow
 const NONE = { mx: 0, my: 0, lookX: 0, lookY: 0, run: false, act: button(), alt: button(), use: button(), honk: button() };
 
 export async function makeMayhem({ level = 1, scene = null, world = null, solids = [], ground = null, bounds, machines = [], seed = 1, view = true, dust = null, tilt = !!ground, remote = null, holes = null, yard = null } = {}) {
-  if (!(level > 0) && !remote) return calm(machines);
+  if (!(level > 0) && !remote) return calm(machines, world);
   if (!remote) await loadPhysics();
   const W = remote ? remote.world(ground) : makeWorld({ solids, ground, bounds }), M = { W, world, level, rng: makeRng(seed), count: makeCount(), time: 0, slowT: 0, slowWait: 0, need: null, busy: false, remote: !!remote, gy: W.gy, hoses: [], kick: 0 };
   const setLevel = (l) => { M.level = clamp(l, 0.05, 1); M.need = { knock: lerp(24, 12.5, M.level), stumble: lerp(11, 5.2, M.level), bump: lerp(22, 11.5, M.level) }; }; setLevel(level);
@@ -195,7 +196,7 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
   // ── One fixed step ──
   function step(dt, inp, yaw = 0) {
     M.time += H; if (M.slowWait > 0) M.slowWait -= H; let swing = false, want = null, dir = 0;
-    for (const p of F.list) { p.prev.x = p.st.x; p.prev.z = p.st.z; p.prev.h = p.st.heading; p.prev.y = p.y; p.ctl = p.mode !== 'free'; }
+    for (const p of F.list) { p.prev.x = p.st.x; p.prev.z = p.st.z; p.prev.h = p.st.heading; p.prev.y = p.y; p.ox = p.oz = 0; p.ctl = p.mode !== 'free'; }
     for (const p of F.list) if (p.working) p.holeCool = max(p.holeCool || 0, 1.6);                                  // a step clear of the hole you were just working on
     if (you) {
       const s = you.st, me = you.me; let use = inp; if (you.ctl) use = NONE; else if (!M.busy && hands(you, inp)) use = you.mode === 'free' ? { ...inp, use: NONE.use } : NONE;
@@ -210,7 +211,7 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
         if (troubles.shooHint(you)) { if (remote) remote.tell('shoo', 1); else troubles.shooGoose(you); } else if (troubles.waveHint(you)) { if (remote) remote.tell('wave', 1); else troubles.wave(you); }          // shouting at a goose works with your hands full, and so does the horn
         else if (!M.busy && (s.carry === 'rail' || s.carry === 'mesh' || s.carry === 'gate')) { if (remote) remote.tell('summon', 1); else carries.summonHelper(you); }
       }
-      if (you.ctl) { const k = { x: s.x, z: s.z, heading: s.heading, vx: s.vx, vz: s.vz, pose: s.pose, speed: s.speed }; me.step(H, NONE, yaw); Object.assign(s, k); } else me.step(H, use, yaw);
+      if (you.ctl) { const k = { x: s.x, z: s.z, heading: s.heading, vx: s.vx, vz: s.vz, pose: s.pose, speed: s.speed }; me.step(H, NONE, yaw); Object.assign(s, k); } else { me.step(H, use, yaw); barrows.meet(you); }
       if (!M.busy && F.driving(you) && s.carry) { if (you.barrow) barrows.release(you); else if (you.pair) carries.release(you); else putDown(you); }
     } else for (const q of mach.list) q.m.update(H, null);
     if (remote) { mine(want, swing, dir, inp); return; }
@@ -218,7 +219,7 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
     const dreaming = { machines: [], me: you && F.standing(you) ? you.st : null }, around = { machines, me: you && F.standing(you) ? you.st : null };
     for (const p of F.list) if (p !== you && !p.ctl && !p.pair && (!p.barrow || p.puppet)) { if (!(p.dreamT > M.time)) { p.dreamT = M.time + p.rng.range(4, 9); p.dream = p.rng.chance(0.5 * M.level); } p.own?.(p.dream ? dreaming : around); }   // half of them aren't watching for trucks, and have to jump
     for (const p of F.list) if (p.mode === 'haul') hauling(p); else F.step(p);
-    for (const p of F.list) { p.vx = (p.st.x - p.prev.x) / H; p.vz = (p.st.z - p.prev.z) / H; if (hypot(p.vx, p.vz) > 60) p.vx = p.vz = 0; }
+    for (const p of F.list) { p.vx = (p.st.x - p.prev.x - p.ox) / H; p.vz = (p.st.z - p.prev.z - p.oz) / H; if (hypot(p.vx, p.vz) > 60) p.vx = p.vz = 0; }      // his own steps: shoved aside is not running, he does not trip over what lies there
     holesSys.step(you, inp); barrows.step(you, inp); carries.step(); troubles.step();
     for (const p of F.list) if (LONG[p.st.carry] || p.pipe) { if (p === you) { if (!M.busy) pipes.step(p, want, swing, dir); else p.pipe = null; } else if (p.puppet) { if (p.working) p.pipe = null; else pipes.follow(p, p.puppet.pipe()); } else if (p.working) p.pipe = null; else pipes.step(p, hypot(p.vx, p.vz) > 1 ? Math.atan2(-p.vx, -p.vz) : p.st.heading, false, 0); }
     bumps(); trips(); flying(); notice(); mach.step(); rolls.step();
@@ -231,12 +232,13 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
   function mine(want, swing, dir, inp) {
     remote.step(H, F, you); troubles.applyRemote(remote.troubles?.() || null, remote.name); for (const q of F.list) if (q.puppet && q.mode === 'free') { q.puppet.step(); remote.pipe(q, LONG[q.st.carry] && !q.working ? q.puppet.pipe() : null); } const p = you, s = p.st; p.vx = (s.x - p.prev.x) / H; p.vz = (s.z - p.prev.z) / H; if (hypot(p.vx, p.vz) > 60) p.vx = p.vz = 0; for (const [k, v] of p.hits) v <= 0 ? p.hits.delete(k) : p.hits.set(k, v - H);
     if (barrows.mirror(you, M.busy ? null : inp)) remote.tell('barrowDrop', null);      /* if the answer was only slow, the host lets go of it for him too */ if (remWig > 0) remWig -= H;
+    if (p.mode !== 'free') barrows.way(p);
     if (p.mode === 'inHole' && inp && remWig <= 0) {
       if (inp.act.pressed) { remMx = remMx >= 0 ? -1 : 1; remote.tell('wiggle', remMx); remWig = 0.16; }
       else if (abs(inp.mx) > 0.35 && sign(inp.mx) !== remMx) { remMx = sign(inp.mx); remote.tell('wiggle', remMx); remWig = 0.16; }
     }
     if (p.mode === 'free') {
-      barrows.aside(p); if (p.dustT > 0) { p.dustT -= H; if (p.dustT <= 0 || s.speed > 1.2) { p.dustT = 0; if (s.pose === 'dust') s.pose = 'idle'; } }
+      barrows.aside(p); barrows.way(p); if (p.dustT > 0) { p.dustT -= H; if (p.dustT <= 0 || s.speed > 1.2) { p.dustT = 0; if (s.pose === 'dust') s.pose = 'idle'; } }
       if (s.carry === 'pair' || s.carry === 'pairPipe' || s.carry === 'pairGate' || s.carry === 'gate') {
         s.pose = 'carry2'; s.slow = s.carry === 'gate' ? 0.45 : 0.88;
         const pr = M.pairs.find((x) => x.b && (x.a === 'you' || x.b === 'you'));
@@ -250,7 +252,7 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
         }
       }
       if (LONG[s.carry] || p.pipe) { if (!M.busy) pipes.step(p, want, swing, dir); else p.pipe = null; } if (p.mode !== 'free') { remote.tell('dizzy', p.drift || 0); p.mode = 'free'; }
-      if (!F.driving(p) && !M.busy) for (const q of F.list) { if (q === p || !F.standing(q) || abs((q.st.fly || 0) - (s.fly || 0)) > 3 || q.mode === 'inHole' || q.st.squeeze > 0) continue; const dx = s.x - q.st.x, dz = s.z - q.st.z, d = hypot(dx, dz); if (d < 1.6 && d > 0.01) { const r = world ? world.slide(q.st.x + dx / d * 1.6, q.st.z + dz / d * 1.6, 0.8) : s; s.x = r.x; s.z = r.z; } }
+      if (!F.driving(p) && !M.busy) for (const q of F.list) { if (q === p || !F.standing(q) || abs((q.st.fly || 0) - (s.fly || 0)) > 3 || q.mode === 'inHole' || q.st.squeeze > 0) continue; const dx = s.x - q.st.x, dz = s.z - q.st.z, d = hypot(dx, dz); if (d < 1.6 && d > 0.01) F.nudge(p, dx / d * (1.6 - d), dz / d * (1.6 - d)); }
     }
     for (const q of mach.list) if (q.owner && F.driving(q.owner) && s.mode === q.kind) mach.step(q);
   }
@@ -294,9 +296,9 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
 
   function flying() {                                                          // loose things that hit people
     for (const t of W.things.values()) {
-      if (!t.awake || t.K.lite || t.kind === 'roll' || t.kinematic) continue; const sp = hypot(...t.vel), w = t.K.long ? t.body.angvel() : null; if (sp + (w ? abs(w.y) * t.K.long / 2 : 0) < 11) continue;
+      if (!t.awake || t.K.lite || t.kind === 'roll' || t.kind === 'barrow' || t.kinematic) continue;      /* a wheelbarrow knocks nobody down, not even one that goes over */ const sp = hypot(...t.vel), w = t.K.long ? t.body.angvel() : null; if (sp + (w ? abs(w.y) * t.K.long / 2 : 0) < 11) continue;
       for (const p of F.list) {
-        if (!F.canFall(p) || p.hits.get(t.id) > 0 || (t.data.by === p.id && t.age < 0.5) || (t.shoved === p.id && t.shovedT > M.time)) continue; const d = distTo(t, p.st.x, p.st.z), y = (t.K.long ? near.y : t.cur[1]) - W.gy(p.st.x, p.st.z); if (d > 0.95 || y > F.top(p) || y < 0.35) continue;
+        if (!F.canFall(p) || p.hits.get(t.id) > 0 || (t.data.by === p.id && t.age < 0.5) || t.shovedT > M.time) continue; const d = distTo(t, p.st.x, p.st.z), y = (t.K.long ? near.y : t.cur[1]) - W.gy(p.st.x, p.st.z); if (d > 0.95 || y > F.top(p) || y < 0.35) continue;
         let vx = t.vel[0], vz = t.vel[2]; if (w) { const k = near.k - 0.5; vx += w.y * (seg[5] - seg[2]) * k; vz -= w.y * (seg[3] - seg[0]) * k; } const s = hypot(vx, vz), e = s * min(1, t.K.mass / 22); if (s < 8) continue; p.hits.set(t.id, 0.8);
         const dx = vx / s, dz = vz / s, far = clamp(e * 0.6, 8, 22), top = y > 3 ? 4.5 : -5; if (e > M.need.knock) F.knock(p, { v: [dx * far, 8, dz * far], spin: [dz * top, 0, -dx * top], by: t.data.by || t.kind, how: 'thing', speed: s }); else F.stumble(p, dx * e * 0.8, dz * e * 0.8, { by: t.data.by || t.kind });
         if (!t.gone) t.body.setLinvel({ x: t.vel[0] * 0.35, y: 5, z: t.vel[2] * 0.35 }, true); if (t.K.ring) emit('clang', { who: p.id, what: t.kind, x: p.st.x, y, z: p.st.z, q: clamp(s / 45, 0.15, 1) }); if (you && t.data.by === you.id) M.punch(you, p, s); break;
@@ -409,11 +411,14 @@ export async function makeMayhem({ level = 1, scene = null, world = null, solids
 }
 
 /** Level 0: nobody falls, nothing is fetched. Same calls, so the page doesn't care. */
-function calm(machines) {
+function calm(machines, world = null) {
   let me = null; const others = [], crew = [], no = () => null;
   return {
     level: 0, leave: no, you(m) { me = m; return { id: 'you', st: m.state, mode: 'free' }; }, pal(q, id = 'pal') { others.push(q); return { id, st: q.state, mode: 'free', puppet: q }; }, crew(c) { crew.push(c); return { id: 'crew' + crew.length, st: c.state, mode: 'free' }; }, add: no, act: no, hose: no, unhose: no, pickable: no, knock: no, stumble: no, toss: no, setLevel: no, wall: no, busy: false, dispose: no, carry: no, setHoles: no, troubles: null, prompt: () => '', splats: [], pairs: [], warp: (dt) => dt, lens: () => ({ zoom: 1, x: 0, y: 0 }), ground: () => 0, slow: false,
-    step(dt, inp, yaw) { if (me) me.step(dt, inp, yaw); else for (const m of machines) m.update(dt, null); for (const q of others) q.step(); for (const c of crew) c.step(dt, { machines, me: me?.state }); },
+    step(dt, inp, yaw) {
+      const s = me?.state, all = [s, ...others.map((q) => q.state), ...crew.map((c) => c.state)].filter(Boolean), was = s && { x: s.x, z: s.z, h: s.heading };
+      if (me) { me.step(dt, inp, yaw); if (!stopFor(s, was, all, world)) giveWay(s, all, dt, world, was); } else for (const m of machines) m.update(dt, null); for (const q of others) q.step(); for (const c of crew) { c.step(dt, { machines, me: me?.state }); giveWay(c.state, all, dt, world); }
+    },
     draw(dt, a) { if (me) me.draw(dt, a); else for (const m of machines) m.draw(dt, a); for (const q of others) q.draw(dt, a); for (const c of crew) c.draw(dt, a); return 0; }, count: makeCount().data, snapshot: () => ({ t: 0, things: [], people: [] }), people: [], things: new Map(),
   };
 }

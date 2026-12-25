@@ -74,14 +74,16 @@ export function makePeople(T, seed, { emit = () => {} } = {}) {
         if (l.at >= Math.abs(to - from)) { l.row++; l.at = 0; l.dir *= -1; if (l.row >= l.rows) { l.state = 'cut'; M.on = 0; M.load = 0; set(p, 'wipe'); } else p.turn = 1.7; }
       }
       const [bx, bz] = behind(M), ox = p.x, oz = p.z; p.x += (bx - p.x) * Math.min(1, dt * 12); p.z += (bz - p.z) * Math.min(1, dt * 12); p.h += wrap(M.h - p.h) * Math.min(1, dt * 12); p.v = Math.min(4.2, Math.hypot(p.x - ox, p.z - oz) / dt); p.vx = (p.x - ox) / dt; p.vz = (p.z - oz) / dt;
-    } else if (p.mode === 'wipe') { p.v = 0; p.pose = p.mt > 1.2 && p.mt < 3 ? 'wave' : 'idle'; face(p, W.player.x, W.player.z, dt, 2); if (p.mt > 4) { const q = T.nav.nearest(p.x, p.z, 12); if (q) { p.x = q[0]; p.z = q[1]; } goHome(p, l.home, 'mowdone'); } }
+    } else if (p.mode === 'wipe') { p.v = 0; p.pose = p.mt > 1.2 && p.mt < 3 ? 'wave' : 'idle'; { const Q = W.whom(p).s; face(p, Q.x, Q.z, dt, 2); } if (p.mt > 4) { const q = T.nav.nearest(p.x, p.z, 12); if (q) { p.x = q[0]; p.z = q[1]; } goHome(p, l.home, 'mowdone'); } }
     return;
   }
   const dirOf = (l, d) => { const [a, b] = lawnAt(l, 0, 0), [c, e] = lawnAt(l, d, 0); return [c - a, e - b]; };
   const behind = (M) => [M.x + Math.sin(M.h) * 3.7, M.z + Math.cos(M.h) * 3.7];
 
+  /** Whoever is nearest and not sitting in the truck, if there is one. */
+  const afoot = (p, W) => { const L = W.all.filter((q) => !/^(truck|ride)$/.test(q.mode)); return W.whom(p, L.length ? L : W.all); };
   function biking(p, dt, W) {
-    const P = W.player, pd = Math.hypot(P.x - p.x, P.z - p.z); p.pose = 'bike'; p.watchAt -= dt;
+    const Q = afoot(p, W), P = Q.s, pd = Q.d; p.pose = 'bike'; p.watchAt -= dt;
     if (p.mode === 'ride') {
       const h0 = p.h, done = stroll(p, dt, W, p.pace, { turn: 3, acc: 5, stop: 2.4 }); p.lean += (clamp(wrap(p.h - h0) / dt * p.v * 0.035, -0.4, 0.4) - p.lean) * Math.min(1, dt * 5); p.foot = Math.max(0, p.foot - dt * 2.5); if (p.waiting) p.foot = Math.min(1, p.foot + dt * 6);
       if (p.watchAt < 0 && pd < 95 && P.mode !== 'truck') { const s = Math.sign(p.z) || 1, q = T.nav.nearest(clamp(P.x + R.range(-9, 9), -225, 275), s * WALK, 8); if (q && go(T, p, ...q, 'person')) set(p, 'comeSee'); else p.watchAt = 8; } else if (done) { go(T, p, ...wander(p.x), 'person'); if (R.chance(0.3)) emit('bikeBell', { x: p.x, z: p.z }); }
@@ -91,10 +93,10 @@ export function makePeople(T, seed, { emit = () => {} } = {}) {
   }
 
   /** A post that is plainly wrong: out they come to look at it. */
-  let odd = null;
+  let odd = null; const door = { x: cust.foot[0], z: cust.foot[1] };
   function customerDoes(p, dt, W) {
     if (p.away && p.mode === 'inside') { if (win) { win.want = 0; win.wave = 0; win.peek += -win.peek * Math.min(1, dt * 2.4); } return; }      // Career: nobody home today (play/moods.js)
-    if (odd && (odd.t -= dt) <= 0) odd = null; const P = odd && (p.mode === 'watch' || p.mode === 'visit') ? { ...W.player, x: odd.x, z: odd.z } : W.player; comeOut -= dt; cheer = Math.max(0, cheer - dt);
+    if (odd && (odd.t -= dt) <= 0) odd = null; const Q = W.whom(p.mode === 'inside' ? door : p).s, P = odd && (p.mode === 'watch' || p.mode === 'visit') ? { ...Q, x: odd.x, z: odd.z } : Q; comeOut -= dt; cheer = Math.max(0, cheer - dt);
     if (win) { win.until -= dt; if (p.mode !== 'inside') win.want = 0; else if (win.until < 0) { win.want = win.want ? 0 : 1; win.until = win.want ? R.range(5, 12) : R.range(6, 16); win.side = R.pick([1, -1]); } win.peek += (win.want - win.peek) * Math.min(1, dt * 2.4); const a = wrap(headTo(P.x - win.x, P.z - win.z) - (win.rot + Math.PI)); win.look = clamp(-a, -1, 1); win.wave = win.want && Math.hypot(P.x - win.x, P.z - win.z) < 45 && win.until < 4 && win.until > 1.5 ? 1 : 0; }
     if (p.mode === 'inside') { if (comeOut < 0 && (!win || win.peek < 0.1 || (win.want = 0)) && !busy(cust) && W.time > 7 && W.time < 22 && Math.hypot(P.x - cust.foot[0], P.z - cust.foot[1]) < 170) exit(p, cust, () => { p.free = false; seek(p, P); }); }
     else if (p.mode === 'visit') { if (stroll(p, dt, W, 4.2, { stop: 1 }) || p.mt > 30) set(p, 'watch', { hold: R.range(16, 30) }); p.pose = gaitPose(p); }
@@ -123,7 +125,7 @@ export function makePeople(T, seed, { emit = () => {} } = {}) {
     /** Walk somebody out to a car that is about to leave. */
     driver(car) { const h = car.home; if (busy(h)) return false; const p = add('walker', { pace: 4.6 }); exit(p, h, () => { p.free = false; go(T, p, ...beside(car, -1, -1), 'person'); set(p, 'toCar'); p.car = car; }); return true; },
     update(dt, W) {
-      t += dt; W.crowd = [...people.filter((p) => !p.hidden), { x: W.player.x, z: W.player.z, r: 1.2 }, ...(W.dog ? [W.dog] : [])];
+      t += dt; W.crowd = [...people.filter((p) => !p.hidden), ...W.all.map((q) => ({ x: q.x, z: q.z, r: 1.2 })), ...(W.dog ? [W.dog] : [])];
       const out = people.filter((p) => !p.hidden && (p.mode === 'stroll' || p.mode === 'exit' || p.mode === 'toDoor') && p !== customer && p !== mowHand).length, day = W.time > 6 && W.time < 22.5 ? (W.wet ? 0.5 : 1) : 0.15;
       if ((nextOut -= dt) < 0) { nextOut = R.range(7, 18); if (out < Math.round(5 * A.level * day)) { const jog = people.some((p) => p.role === 'jogger'), dw = people.some((p) => p.dog); strollOut(!jog && R.chance(0.5) ? 'jogger' : !dw && R.chance(0.6) ? 'dogwalker' : 'walker'); } }
       for (const p of people) {
@@ -134,7 +136,7 @@ export function makePeople(T, seed, { emit = () => {} } = {}) {
         if (p.mode === 'exit') { const h = p.home, d = doorOf(h); if (p.mt > 0.45 && !p.path) goBy(p, [h.sill, h.top, h.foot]); if (p.path && walk(T, p, dt, 3.6, { turn: 6, stop: 0.7, ease: false })) { p.free = false; p.y = 0; d.want = 0; p.next(); } else { if (p.path && p.i > 1) d.want = 0; p.y = porchY(h, p.x, p.z); } p.pose = gaitPose(p); }
         else if (p.mode === 'toDoor') { if (stroll(p, dt, W, p.pace > 8 ? p.pace * 0.8 : p.pace, { stop: 0.9 })) { if (busy(p.home)) { p.mt = 0; } else { p.free = true; goBy(p, [p.home.top, p.home.sill, p.home.inside]); set(p, 'enter'); } } p.pose = gaitPose(p); p.y = T.ground(p.x, p.z); }
         else if (p.mode === 'enter') { const h = p.home, d = doorOf(h); if (p.i >= 2) d.want = 1; const at = Math.hypot(p.x - h.sill[0], p.z - h.sill[1]), hold = at < 1.4 && d.open < 0.7 && p.i === 3; const done = hold ? (p.v = 0, false) : walk(T, p, dt, 3.2, { turn: 7, stop: 0.6, ease: false }); p.y = porchY(h, p.x, p.z); p.pose = gaitPose(p); if (done) { d.want = 0; emit('screenDoor', { x: d.x, z: d.z, gain: 0.8 }); p.free = false; if (p.then === 'gone') p.gone = true; else if (p.then === 'inside') { p.hidden = true; set(p, 'inside'); comeOut = R.range(60, 120); } else { p.hidden = true; set(p, 'wait'); mowAt = R.range(25, 60); } } }
-        else if (p.mode === 'stroll') { const sn = p.dog && p.dog.sniff > 0; const done = stroll(p, dt, W, sn ? 0.01 : p.pace); if (sn) p.v = Math.max(0, p.v - 12 * dt); p.pose = gaitPose(p); p.y = T.ground(p.x, p.z); const P = A.near?.(p) || W.player, d = Math.hypot(P.x - p.x, P.z - p.z); if (d < 26 && p.role !== 'jogger') { const m = A.mind?.(p); if (m === 'cross') turnAway(p, P); else p.lookAt = P; if (!p.said && d < 20) { p.said = true; if (m !== 'cross') p.wave = m === 'happy' ? 2.8 : 1.6; A.met?.(p, m); } } if (done) nextLeg(p); }
+        else if (p.mode === 'stroll') { const sn = p.dog && p.dog.sniff > 0; const done = stroll(p, dt, W, sn ? 0.01 : p.pace); if (sn) p.v = Math.max(0, p.v - 12 * dt); p.pose = gaitPose(p); p.y = T.ground(p.x, p.z); const P = A.near?.(p) || W.whom(p).s, d = Math.hypot(P.x - p.x, P.z - p.z); if (d < 26 && p.role !== 'jogger') { const m = A.mind?.(p); if (m === 'cross') turnAway(p, P); else p.lookAt = P; if (!p.said && d < 20) { p.said = true; if (m !== 'cross') p.wave = m === 'happy' ? 2.8 : 1.6; A.met?.(p, m); } } if (done) nextLeg(p); }
         else if (p.mode === 'toCar') { if (stroll(p, dt, W, p.pace, { stop: 1.2 }) || p.mt > 25) { set(p, 'getIn'); emit('carDoor', { x: p.x, z: p.z }); } p.pose = gaitPose(p); p.y = T.ground(p.x, p.z); }
         else if (p.mode === 'getIn') { const c = p.car, k = clamp(p.mt / 0.7, 0, 1); if (p.bx === undefined) { p.bx = p.x; p.bz = p.z; } const bx = p.bx, bz = p.bz; p.x = lerp(bx, c.x - Math.cos(c.h) * 1, k); p.z = lerp(bz, c.z + Math.sin(c.h) * 1, k); p.y = -1.6 * k; p.h = toward(p.h, c.h, dt * 6); p.pose = 'drive'; if (k >= 1) { c.ready = true; p.gone = true; } }
         else if (p === mowHand) { mowing(p, dt, W); if (p.mode !== 'exit') p.y = T.ground(p.x, p.z); }

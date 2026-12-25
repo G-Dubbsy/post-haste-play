@@ -78,7 +78,7 @@ export function makePoints({ fence: f, holes, marks, st, rev = () => null, drivi
     // farm fence
     fset: (q) => dugOnes(f, q.side).filter((p) => p.state === 'hole' || p.state === 'post').map((p) => post(q, 'fset', p)),
     fbrace: (q) => bracesOf(f, q.side).filter((b) => openBrace(b) && f.posts[b.a].state === 'set' && f.posts[b.b].state === 'set').map((b) => { const A = f.posts[b.a], Z = f.posts[b.b], i = f.braces.indexOf(b); return { id: `${q.id}:${i}`, x: (A.x + Z.x) / 2, z: (A.z + Z.z) / 2, say: b.state === 'pop' ? 'Twist this brace tight again' : HERE.fbrace, cp: 2000 + i, brace: b, rev: false }; }),
-    fwire(q) { const r = q.run, M = r.mesh, R = !!M.from; if (M.state === 'none') return [on1(q, false, 1, 1), on1(q, true, 1, 1)]; if (M.state === 'rolling') return [on1(q, R, min(r.len, max(0.5, (M.rolled || 0) + (M.off || 0) - 1.5)), 3.1, { begun: true })]; return [on1(q, R, r.len, 1.4, { begun: true })]; },
+    fwire(q) { const r = q.run, M = r.mesh, R = !!M.from; if (M.state === 'none') return [on1(q, false, 1, 1), on1(q, true, 1, 1)]; if (M.state === 'rolling') return [on1(q, R, min(r.len, max(0.5, (M.rolled || 0) + (M.off || 0) - 2.4)), 3.1, { begun: true })]; return [on1(q, R, r.len, 1.4, { begun: true })]; },
     fclip: (q) => ends(q).filter((p) => !(p.fast >= 3)).map((p) => post(q, 'fclip', p)),
     fhot(q) { const L = q.run.posts.map((i) => f.posts[i]), o = L.filter((p) => !p.ins); return o.length ? o.map((p) => post(q, 'fhot', p)) : [{ ...post(q, 'fhot', L.at(-1)), id: `${q.id}:w`, say: 'Wind the hot wire tight' }]; },
     fplug: (q) => plug(q, 'fplug'), funplug: (q) => plug(q, 'funplug'),

@@ -30,12 +30,13 @@ const gone = (o, ks) => { for (const k of ks) o[k] = undefined; };
 export function makeDown(ctx, run, had = {}) {
   const f = ctx.fence, foot = !!ctx.foot?.(), side = f.sides[run.side], H = f.spec.height, M = run.mesh, R = run.rail, posts = run.posts.map((i) => f.posts[i]), bays = run.bays.map((i) => f.bays[i]);
   const P = { kind: 'down', run, side, progress: 0, done: false, phase: M ? 'roll' : 'bays', beats: [], i: 0, beat: null, hand: -2, t: 0 };
+  const LEAD = M && f.spec.farm ? 2.35 : 0;      // page wire goes on a thick roll on the grass: that lies ahead of him, clear of his legs
   let L = null, rev = false, m = 0, slow = 0, from = 0, n0 = 1, first = true;
   const lay = (s) => (rev ? run.len - s : s), mid = (j) => (run.at[j] + run.at[j + 1]) / 2, near = (st) => (st.x - side.ax) * side.ux + (st.z - side.az) * side.uz - run.s0 > run.len / 2;
   const set = (v) => { rev = v; L = P.lane = lane(f, side, rev, run.s0, run.s0 + run.len); }, use = (a) => { P.beats = a.map((o) => ({ w: 0.9, q: -1, ...o })).sort((p, q) => p.s - q.s); P.i = 0; P.beat = P.beats[0] || null; from = P.beat?.s ?? 0; first = true; n0 = P.beats.length; };
   const rails = () => { P.phase = 'rail'; use(R.sticks.filter((s) => s.home).map((s) => ({ stick: s, s: !!R.rev !== rev ? run.len - (s.s0 + s.s1) / 2 : (s.s0 + s.s1) / 2 }))); if (!P.beat) end(); };
   function setup(st) {
-    if (M && M.state !== 'none') { set(M.state === 'rolling' ? M.from === 0 : near(st)); m = M.state === 'rolling' ? run.len - M.rolled : 0; use(bays.map((b, j) => ({ j, bay: b, s: lay(mid(j)) })).filter((b) => b.s > m - 0.2)); if (!P.beat) rolled(); }
+    if (M && M.state !== 'none') { set(M.state === 'rolling' ? M.from === 0 : near(st)); m = M.state === 'rolling' ? Math.max(0, run.len - M.rolled - LEAD) : 0; use(bays.map((b, j) => ({ j, bay: b, s: lay(mid(j)) })).filter((b) => (LEAD ? b.bay.mesh > 0 : b.s > m - 0.2))); if (!P.beat) rolled(); }
     else if (R) { set(near(st)); rails(); } else { set(near(st)); use(bays.map((b, j) => ({ j, bay: b, s: lay(mid(j)) })).filter((b) => b.bay.pan > 0 || b.bay.ws?.length || b.bay.wb?.length)); if (!P.beat) end(); }
   }
   P.enter = (st) => { if (!L) setup(st); standOn(f, L, st, LANE); return L.at(clamp(from - HAND - 0.8, 0.8, L.len - 0.6), L.st * LANE); };
@@ -44,7 +45,7 @@ export function makeDown(ctx, run, had = {}) {
     if (run.dn === 1 && !isUp(run)) return; run.dn = 1; run.again ||= {}; for (const k in had) run.again[k] = Math.max(run.again[k] || 0, had[k]);
     for (const b of bays) { b.kept = Math.max(b.kept || 0, b.q || 0); b.q = 0; } gone(run, ['tied', 'tieRev', 'ringed', 'ringRev', 'hot', 'hotT', 'hotq', 'hotQs']); run.tieQ = []; run.ringQ = []; if (run.barb) Object.assign(run.barb, { q: [], rev: false, fin: false }); if (run.panel) run.panel.fin = false; if (run.wood) run.wood.st = run.wood.bd = false;
     for (const p of posts) if (!p.terminal) { if (p.ties) p.ties = 0; gone(p, ['tied', 'fast', 'fq', 'ins', 'fl', 'iq']); }
-    if (M) Object.assign(M, { state: 'rolling', from: rev ? 0 : 1, rolled: run.len, slack: 0, T: 0, tremble: 0, front: 0, up: M.up === undefined ? undefined : 0, off: M.off === undefined ? undefined : 0, over: M.over === undefined ? undefined : 0 });
+    if (M) Object.assign(M, { state: 'rolling', from: rev ? 0 : 1, rolled: run.len - (LEAD ? Math.min(run.len, m + LEAD) : 0), slack: 0, T: 0, tremble: 0, front: 0, up: M.up === undefined ? undefined : 0, off: M.off === undefined ? undefined : 0, over: M.over === undefined ? undefined : 0 });
   }
   function strip(b) {                                             // what hangs in this bay is off
     if (b.stick) { if (R.fin) Object.assign(R, { fin: false, done: [], wire: 0 }); b.stick.home = false; return; } const y = b.bay; y.ties = []; gone(y, ['railQ', 'meshQ', 'tieQ', 'wt', 'wf', 'wsq', 'bn', 'pn', 'wn']); y.mesh = 0; y.tension = 0; if (y.ws) { y.ws = []; y.wb = []; } if (y.pan !== undefined) y.pan = 0; for (const k of ['ptilt', 'pbr', 'pq', 'lift']) if (y[k] !== undefined) y[k] = 0;
@@ -61,7 +62,7 @@ export function makeDown(ctx, run, had = {}) {
     if (foot) P.hand = stride(P, L, player, v, HAND, b.s, P.phase === 'roll' ? P.beats[P.i - 1]?.s : undefined); else
     if (first && P.hand > from + 1.2) { player.path = { ...L.path(L.len + 2, 0.6, -L.st * LANE, 9), auto: true }; return; }      // past the first one: back to it
     if (!foot) player.path = L.path(0.6, L.len - 0.6, L.st * LANE, first ? brake(from + 0.05 - P.hand, 8) : slow > 0 ? v * 0.5 : v);
-    if (P.phase === 'roll' && !first) { m = Math.max(m, clamp(P.hand - 0.4, 0, Math.min(run.len, b.s))); M.rolled = run.len - m; }
+    if (P.phase === 'roll' && !first) { m = Math.max(m, clamp(P.hand - 0.4, 0, Math.min(run.len, b.s))); M.rolled = Math.max(0, run.len - m - LEAD); }
     const err = P.hand - b.s, [x, z] = L.at(b.s); P.err = err; let q = null;
     if (foot) { if (tapped(ctx, P, input, err, b.w)) q = beatQ(err, b.w); } else if (input.act?.pressed) { if (err > -b.w * 1.3) q = first ? firstQ(err, b.w) : beatQ(err, b.w); else { slow = 0.2; ctx.miss(0.7, null); } } else if (!first && (err > b.w || (L.along(player) > L.len - 0.9 && (P.stuck = (P.stuck || 0) + dt) > 1.1))) q = 0;
     if (q === null) return; begin(); first = false; P.stuck = 0; b.q = q; strip(b); ctx.grade(q, { x, y: H + 0.8, z }); ctx.kick(0.12);

@@ -130,7 +130,7 @@ export function makeHands({ fence: f, man, st, free = null, seed = 1, shout = ()
     },
     step(dt) {
       const P = B.pass; if (!P) return 'done'; if (was && hypot(st.x - was[0], st.z - was[1]) > HIRED.lost) { H.stop(); return 'lost'; } const d = dt * pace;
-      if (walk.step(d, st)) { stepPlayer(st, STILL, d); was = [st.x, st.z]; if ((idle += dt) > HIRED.stall) { H.stop(); return 'stuck'; } return 'on'; }
+      if (walk.step(d, st)) { P.carry?.(d, st); stepPlayer(st, STILL, d); was = [st.x, st.z]; if ((idle += dt) > HIRED.stall) { H.stop(); return 'stuck'; } return 'on'; }
       if (u.kind === 'set' && P.post && u.post.state === 'set') { P.done = true; } st.mode = 'walk'; st.step ||= 0; st.facing ??= 0; B.time += d; const o = P.done ? null : think(d, B, st), I = { mx: o?.mx || 0, my: o?.my ?? 0, act: press(act, !!o?.act, d), alt: press(alt, !!o?.alt, d), use: press(use, false, d) };
       if (u.kind === 'fwire' && P.phase === 'pick') { P.way = 0; I.mx = 0; I.act = { down: true, pressed: true, released: false, held: 0 }; } if (u.kind === 'fbrace') I.alt = NO;      // by hand, with the come-along, and he leaves no brace off
       if (!P.done) { P.update(d, { input: I, player: st, auger: null }); const to = off(st.path); if (to) walk.go(st, to); if (!walk.on) stepPlayer(st, I, d); } was = [st.x, st.z]; st.vx = st.vz = 0; bank();

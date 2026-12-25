@@ -144,6 +144,7 @@ const CROWN = { maple: [38, 14.5, 14], oak: [42, 18, 13], birch: [36, 8.5, 13.5]
 function opening() {
   const p = me.state; for (const o of [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.3, -1.3]) { let ok = true; for (let d = 3; d < 19 && ok; d += 1) { const x = p.x + Math.sin(hx + o) * d, z = p.z + Math.cos(hx + o) * d; ok = world.free(x, z, 1.5) && !S.trees.some((t) => !CROWN[t.kind] && Math.hypot(t.x - x, t.z - z) < (t.kind === 'cedar' ? 4.5 : 10.5) * (t.s || 1)); } if (ok) return hx + o; } return hx;
 }
+me.others = () => (playing && !moving && !yard.working && you.mode === 'free' && !haul.ride && !haul.drive?.on ? [...(duo?.mates || []).map((m) => m.state), ...help.crew.map((c) => c.state)] : []);      // who he does not stand in (actors/player.js)
 me.leap.may = () => playing && !moving && !yard.working && you.mode === 'free' && !(build.done && !shots.glided);
 const input = createInput(gl.domElement, { host: $('view') }), shell = duo ? parent.document : null, menu = padMenu(() => [{ say: `Sound: ${sound.muted ? 'off' : 'on'}`, go: () => sound.mute() }, { say: `Graphics: ${set.high ? 'high' : 'low'}`, go: graphics }, ...(duo && !duo.guest && parent.PHLINK?.room ? [{ say: 'Invite a friend', go: () => parent.PHLINK.invite(), close: true }] : [])]);
 const padCard = makePadCard({ up: () => menu.el || ($('card').classList.contains('gone') ? null : $('card')), other: () => !!shell && !shell.getElementById('card').hidden }); input.card = (g, dt) => { if (g.buttons.some((q) => q.pressed)) wake(); return padCard(g, dt); };      // a button wakes the sound, the way a key does
@@ -333,6 +334,6 @@ await gl.compileAsync(scene, cam); frame(1 / 60); frame(1 / 60); view3d.style.vi
   if (how.level && !guest) setTimeout(loadPhysics, 600);
 if (duo) {
   const mate = () => { const e = document.querySelector('.mate'), f = $('friend'); if (f) f.hidden = !parent.PHLINK.room; if (e) e.textContent = CR && !parent.PHLINK.linked ? '' : duo.hereWords; }; duo.onMate = mate;
-  duo.onGo = async (level, at, call) => { how = LEVELS.find((l) => l.id === level) || LEVELS[1]; if (CR) await CR.follow(call); if (at) me.jump(...at); duo.restore(); hud.hideCard(); await start(); if (!input.locked) hud.say('Click the picture to look around with the mouse', 5); };
+  duo.onGo = async (level, at, call, day) => { how = LEVELS.find((l) => l.id === level) || LEVELS[1]; if (CR) { await CR.follow(call); CR.news(day); } if (at) me.jump(...at); duo.restore(); hud.hideCard(); await start(); if (!input.locked) hud.say('Click the picture to look around with the mouse', 5); };
   duo.whileHidden((dt) => { acc = Math.min(acc + dt, 0.5); while (acc >= H - 1e-7) { step(); acc -= H; } life.state.update(dt); }); if (guest && CR) CR.wait(); else if (guest) hud.wait(duo.pal.name); else (CR || hud).intro(start); duo.ready(); mate();
 } else if (CR) CR.intro(start); else if (Q.get('go') === '1') { hud.hideCard(); start().then(() => { if (!input.locked && !bot) hud.say('Click the picture to look around with the mouse', 5); }); } else hud.intro(start);

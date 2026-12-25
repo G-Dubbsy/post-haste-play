@@ -56,7 +56,7 @@ export function makeCrew({ person, x = 0, z = 0, heading = 0, world = null, plan
     if (me && !run && hypot(me.x - st.x, me.z - st.z) < 14 && !eyeOn && st.pose === 'idle' && !tx) { eye.set(me.x, 5.3, me.z); eyeOn = true; }
     if (!run) [tx, tz] = aside(dt, tx, tz); if (world) doors(tx, tz);
     const ex = tx - st.vx, ez = tz - st.vz, e = hypot(ex, ez), a = (run ? 60 : 26) * dt, k = e > a ? a / e : 1; st.vx += ex * k; st.vz += ez * k; let nx = st.x + st.vx * dt, nz = st.z + st.vz * dt;
-    if (me) { const dx = nx - me.x, dz = nz - me.z, l = hypot(dx, dz); if (l < 1.9 && l > 0.01 && me.mode === 'walk') { nx = me.x + dx / l * 1.9; nz = me.z + dz / l * 1.9; } }
+    for (const m of me ? [me, ...eyes.list().map((e) => e[0]).filter((p) => p !== me)] : []) { const dx = nx - m.x, dz = nz - m.z, l = hypot(dx, dz); if (l < 1.9 && l > 0.01 && m.mode === 'walk') { nx = m.x + dx / l * 1.9; nz = m.z + dz / l * 1.9; } }      // room for every player, however many there are
     if (world) { const r = world.slide(nx, nz, 0.8); nx = r.x; nz = r.z; if (world.crosses(st.x, st.z, nx, nz)) { nx = st.x; nz = st.z; } } st.speed = hypot(nx - st.x, nz - st.z) / dt; st.x = nx; st.z = nz; last = [nx, nz];
     const want = st.speed > 1 && (tx || tz) ? Math.atan2(-st.vx, -st.vz) : face ? Math.atan2(-(face[0] - st.x), -(face[1] - st.z)) : st.heading; st.heading = wrap(st.heading + clamp(wrap(want - st.heading) * min(1, dt * 9), -8 * dt, 8 * dt));
   }

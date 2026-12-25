@@ -10,12 +10,14 @@ import { clamp, lerp, wrap } from './people.js';
 import { emit } from '../shared/bus.js';
 import { KEEP } from '../play/mix.js';
 import { barOf, lean, longOf, wheelOf, wheeled, FEEL, WHEEL, GRIP } from '../actors/handles.js';
+import { stopFor, giveWay } from '../actors/carts.js';
+import { scaleOf } from './knock.js';
 
 const { sin, cos, abs, min, max, hypot, sign, atan2, PI } = Math;
 /** On the model (mayhem/shapes.js): how high the axle is over the ground and how far in front of its middle. Tipped back by HELD the grips are in his fists. FILL: seconds to come up full. DRY: seconds it stays empty after a spill. */
 const AXLE = [0.6, 1.935], HELD = 0.303, PULL = 0.32, SWING = 0.45, FILL = 0.6, DRY = 1.5;
-/** How hard the nose hits, ft/s of coming together: a shove, off his feet. Scaled by how wild the yard is. */
-const NOSE = { stumble: 4.6, knock: 9.5 };
+/** How fast it has to roll, ft/s, before the one it runs into stumbles. Slower and he only steps aside. Scaled by how wild the yard is. */
+const NOSE = 9.5;
 
 function quatYXZ(y, x, z) {
   const cy = cos(y / 2), sy = sin(y / 2), cx = cos(x / 2), sx = sin(x / 2), cz = cos(z / 2), sz = sin(z / 2);
@@ -144,7 +146,7 @@ export function makeBarrows(M) {
     t.body.setRotation({ x: c[3], y: c[4], z: c[5], w: c[6] }, true);
     t.body.setLinvel({ x: fx * v * 0.45, y: 0, z: fz * v * 0.45 }, true);
     t.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-    t.data.tilt = 0; t.data.tiltV = 0;
+    t.data.tilt = 0; t.data.tiltV = 0; t.shovedT = M.time + 1.5;
     emit('thud', { who: p.id, what: 'barrow', x: c[0], y: c[1] + 0.4, z: c[2], q: 0.25 });
     return true;
   }
@@ -168,6 +170,7 @@ export function makeBarrows(M) {
       D.pusher = null; loose(p);
     }
     if (t.kinematic) setKin(t, false);
+    kicked(bx, bz, 6); t.shovedT = M.time + 1.5;                                  // it lands on nobody, and what it knocks aside neither
     const sp = p ? hypot(p.vx, p.vz) : 4;
     t.body.setTranslation({ x: bx, y: gy + 0.55, z: bz }, true);
     t.body.setLinvel({ x: (p ? p.vx * 0.55 : 0) - rx * side * (4 + sp * 0.25) + fx * 2.5, y: 3.8, z: (p ? p.vz * 0.55 : 0) - rz * side * (4 + sp * 0.25) + fz * 2.5 }, true);
@@ -216,8 +219,6 @@ export function makeBarrows(M) {
     // Single-wheel wobble: stable at a steady walk, wild if sprinting or turning sharp
     const e = 1.2; lean(D, { sp, turn, wet: D.fill > 0.1 ? 1 : 0, level: M.level, time: M.time, id: t.id, slope: (W.gy(t.cur[0] + rx * e, t.cur[2] + rz * e) - W.gy(t.cur[0] - rx * e, t.cur[2] - rz * e)) / (2 * e), fix: p === you && inp ? -inp.mx * 0.9 * (sp > 2 ? 1 : 0) : 0 }, H);
 
-    // What lies in its way is shoved aside. That must not come back at him as if somebody threw it (flying() in mayhem/index.js)
-    for (const q of W.things.values()) if (q !== t && hypot(q.cur[0] - t.cur[0], q.cur[2] - t.cur[2]) < 3.4 + (q.K.long || 0) / 2 && hypot(...q.vel) < 7) { q.shoved = p.id; q.shovedT = M.time + 0.8; }
     const c = seat(s, D.tilt, now7); if (D.k < 1) { D.k = min(1, D.k + H / PULL); blend(D.rest, c, ease(D.k)); }
     t.body.setNextKinematicTranslation({ x: c[0], y: c[1], z: c[2] });
     t.body.setNextKinematicRotation({ x: c[3], y: c[4], z: c[5], w: c[6] });
@@ -227,17 +228,21 @@ export function makeBarrows(M) {
     if (abs(D.tilt) > FEEL.over) tip(t, p, sign(D.tilt) || 1, sp > 9);
   }
 
-  /** What the nose runs into. Either wheelbarrow, whoever pushes it, and only as hard as it rolls: standing still or going round on its wheel it hurts nobody. */
+  // ── It and everybody else (actors/carts.js) ── it stops against people and other wheelbarrows, they step aside, and nobody goes down because of it.
+  const about = () => F.list.filter((q) => F.here(q) && !F.driving(q)).map((q) => q.st), pushes = (p) => (F.standing(p) && p.mode !== 'inHole' && !p.working && !F.driving(p) ? wheeled(p.st) : null);      // while he stumbles or laughs too: it is still there
+  /** Whoever plays on this page has taken his step with it. */
+  function meet(p) { if (pushes(p)) stopFor(p.st, p.prev, about(), M.world); }
+  /** Out of its way: the crew on the host's page, everybody else on his own. */
+  function way(p, from = null) { if (F.standing(p) && p.mode !== 'inHole' && !p.working && giveWay(p.st, from || F.list.filter((q) => q !== p && pushes(q)).map((q) => q.st), H, M.world, p.prev) > 0.02) kicked(p.st.x, p.st.z, 1.8); }
+  /** What lies in its way is shoved aside, by it, by whoever steps out of its way and by anybody's boots. That is not somebody throwing it at him, or at the man beside him (flying() in mayhem/index.js). */
+  function kicked(x, z, r) { for (const q of W.things.values()) if (q.kind !== 'barrow' && hypot(q.cur[0] - x, q.cur[2] - z) < r + (q.K.long || 0) / 2 && (hypot(...q.vel) < 7 || q.shovedT > M.time)) q.shovedT = M.time + 0.8; }
+  /** Run into at a run he stumbles, on his feet. How fast it rolls counts, not how fast he comes himself: two at a walk are not a run. */
   function nose(p) {
-    const kind = p.mode === 'free' && !p.working && !F.driving(p) ? wheeled(p.st) : null; if (!kind) return; const h = p.st.heading, fx = -sin(h), fz = -cos(h), v = rollOf(p), w = wheelOf(p.st, kind), wild = lerp(1.7, 1, M.level);
+    const kind = pushes(p); if (!kind) return; { const w = wheelOf(p.st, kind); kicked((w.x * 2 + p.st.x) / 3, (w.z * 2 + p.st.z) / 3, 4); } const h = p.st.heading, fx = -sin(h), fz = -cos(h), v = rollOf(p), w = wheelOf(p.st, kind); if (v < NOSE * lerp(1.7, 1, M.level)) return;
     for (const q of F.list) {
-      if (q === p || !F.canFall(q)) continue; const dx = q.st.x - w.x, dz = q.st.z - w.z, a = dx * fx + dz * fz, b = dx * -fz + dz * fx; if (a > 1.7 || a < -2.9 || abs(b) > 1.75) continue;
-      const c = v - (q.vx * fx + q.vz * fz), k = sign(b) || 1; if (a > -0.6 && c > NOSE.stumble * wild && !(q.hits.get(p.id) > 0)) {
-        q.hits.set(p.id, 0.8); const l = hypot(fx + -fz * k * 0.35, fz + fx * k * 0.35), nx = (fx - fz * k * 0.35) / l, nz = (fz + fx * k * 0.35) / l;
-        if (c > NOSE.knock * wild) F.knock(q, { v: [nx * c * 1.05, 4.5 + c * 0.28, nz * c * 1.05], spin: [-nz * 3.6, q.rng.range(-2, 2), nx * 3.6], by: p.id, how: 'barrow', speed: c }); else F.stumble(q, nx * c * 1.1, nz * c * 1.1, { by: p.id });
-        emit('clang', { who: q.id, by: p.id, what: 'barrow', x: w.x, y: 1.4, z: w.z, q: clamp(c / 26, 0.15, 0.6) }); if (p.st.bar && !p.puppet) p.st.bar.v *= 0.6; if (p.barrow) p.barrow.data.tiltV += -k * c * 0.12; continue;
-      }
-      const out = a > 0 ? min(1.7 - a, 1.75 - abs(b)) : 1.75 - abs(b); if (a > 0 && 1.7 - a < 1.75 - abs(b)) F.shove(q, fx * out * 0.5, fz * out * 0.5); else F.shove(q, -fz * k * out * 0.5, fx * k * out * 0.5);      // slowly: it moves them out of the way
+      if (q === p || q.mode !== 'free' || q.working || !F.canFall(q) || q.hits.get(p.id) > 0) continue; const dx = q.st.x - w.x, dz = q.st.z - w.z, a = dx * fx + dz * fz, b = dx * -fz + dz * fx; if (a > 2.3 || a < -0.6 || abs(b) > 1.75) continue;
+      const k = sign(b) || 1, l = hypot(1, 0.6), nx = (fx * 0.6 - fz * k) / l, nz = (fz * 0.6 + fx * k) / l; q.hits.set(p.id, 0.8); if (F.stumble(q, nx * v * 0.9, nz * v * 0.9, { by: p.id })) q.tripIn = max(q.tripIn, 1.2);
+      emit('clang', { who: q.id, by: p.id, what: 'barrow', x: w.x, y: 1.4, z: w.z, q: clamp(v / 26, 0.15, 0.6) });
     }
   }
 
@@ -329,9 +334,10 @@ export function makeBarrows(M) {
       }
       fillUp(t);
     }
-    for (const p of F.list) nose(p);
+    for (const q of M.mach?.list || []) { const s = q.m.state, v = abs(s.speed || 0); if (v > 0.3 && v < scaleOf(M.level).bump) kicked(s.x, s.z, 13); }      // a machine at a crawl shoves things along too
+    for (const p of F.list) { nose(p); if (F.standing(p) && hypot(p.vx, p.vz) > 3) kicked(p.st.x, p.st.z, 1.8); } const carts = F.list.filter(pushes).map((p) => p.st); if (carts.length) for (const p of F.list) if (!p.puppet) way(p, carts);
     stepSplats();
   }
 
-  return { place, bagsAt, parkAt, aside, near, grab, release, letGo, take, leave, mirror, tip, step, splats, addSplat, gripOf };
+  return { place, bagsAt, parkAt, aside, meet, way, near, grab, release, letGo, take, leave, mirror, tip, step, splats, addSplat, gripOf };
 }

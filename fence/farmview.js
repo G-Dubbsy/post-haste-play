@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { bayAt, lyingAt } from './model.js';
 import { postPoint, meshEnd } from './shape.js';
-import { FARM, WIRE_SIDE, braceY, wireHeights, wireSag, rollR, WAYS, HOT, plugAt, PLUG_IN } from './farm.js';
+import { FARM, WIRE_SIDE, braceY, wireHeights, wireSag, rollR, rollOut, LAY_IN, WAYS, HOT, plugAt, PLUG_IN } from './farm.js';
 import { SUN, plainDress } from './steel.js';
 import { whenKit, whole, bits } from '../shared/kit.js';
 import { mats } from '../actors/mats.js';
@@ -16,8 +16,6 @@ import { mats } from '../actors/mats.js';
 const V3 = THREE.Vector3, UP = new V3(0, 1, 0), XA = new V3(1, 0, 0), { PI, sin, cos, atan2, hypot, min, max, abs, ceil } = Math, TAU = PI * 2;
 const clamp = (v, a = 0, b = 1) => max(a, min(b, v)), mix = (a, b, t) => a + (b - a) * t, ease = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const hash = (n) => { const x = sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
-/** Where the wire lies while it is rolled out: its near edge this far in from the posts. The roll is the 4 ft beyond that. */
-export const LAY_IN = 1.2;
 /** The stretcher bar sits this far back from the loose end of the wire. */
 export const BAR_BACK = 2.2;
 const HS = wireHeights(), NW = HS.length, ROWS = NW, FAST_AT = [7, 4, 1];      // FAST_AT: the wire each fastener takes, the top one first
@@ -169,7 +167,7 @@ export function createFarmView({ root: over, fence: f, steel, zinc, std = (o) =>
   /** The row heights with a hair past the first and the last wire, so those are drawn whole. */
   const RH = HS.map((h, r) => h + (r === 0 ? -0.03 : r === NW - 1 ? 0.03 : 0));
   /** Everything about a run's wire that does not change from foot to foot. */
-  const setUp = (run) => { const M = run.mesh, roll = M.state === 'rolling', P = run.posts.map((id) => { const p = f.posts[id], a = postPoint(f, p, 0), b = postPoint(f, p, 1); return [a[0], a[2], b[0] - a[0], b[2] - a[2], odOf(p) / 2 + 0.035]; }), reach = roll ? max(0.05, M.rolled + (M.off || 0)) : run.len; return { M, run, P, sd: f.sides[run.side], roll, reach, end: roll ? reach : meshEnd(run), up: roll ? 0 : M.state === 'limp' ? clamp(M.up ?? 1) : 1, T: roll ? 0 : clamp(M.T || 0) }; };
+  const setUp = (run) => { const M = run.mesh, roll = M.state === 'rolling', P = run.posts.map((id) => { const p = f.posts[id], a = postPoint(f, p, 0), b = postPoint(f, p, 1); return [a[0], a[2], b[0] - a[0], b[2] - a[2], odOf(p) / 2 + 0.035]; }), reach = roll ? max(rollOut(run.len), M.rolled + (M.off || 0)) : run.len; return { M, run, P, sd: f.sides[run.side], roll, reach, end: roll ? reach : meshEnd(run), up: roll ? 0 : M.state === 'limp' ? clamp(M.up ?? 1) : 1, T: roll ? 0 : clamp(M.T || 0) }; };
   /** One upright line of the wire, `m` feet from where it started: ROWS points into out from i. */
   function column(W, m, out, i) {
     const { M, run, P, sd, T } = W, s = M.from ? run.len - m : m, [j, k] = bayAt(run, clamp(s, 0, run.len)), a = P[j], b = P[j + 1], bl = run.at[j + 1] - run.at[j], belly = sin(PI * k), t = f.t || 0, past = s < 0 ? s : s > run.len ? s - run.len : 0;

@@ -39,10 +39,10 @@ export function makeLocals(X) {
   /** The customer you are building for right now has other things to do than hold a grudge. */
   const here = (p) => p.role === 'customer' && p.home?.lot === S.customer && !X.done;
   /** Somebody walks past you: wave or look away, and now and then a word. */
-  function met(p, m) { if (here(p)) return; const d = nearest(p.x, p.z).d; if ((p.cast || m) && d < LOCALS.meet) speak(p, 'street'); }
+  function met(p, m) { if (here(p)) return; const d = nearest(p.x, p.z, p).d; if ((p.cast || m) && d < LOCALS.meet) speak(p, 'street'); }
   /** The same while they are on their way somewhere: they stop for it. True as long as they stand. */
   const meet = (p, dt) => {
-    const n = nearest(p.x, p.z), m = mind(p); if (n.d > 30 || n.s.mode === 'truck') { if (p.hello > 0) p.hello -= dt; return p.hello > 0; } if (m === 'cross') A.kit.turnAway(p, n.s); else p.lookAt = n.s; if (p.greeted || n.d > LOCALS.meet) { if (p.hello > 0) p.hello -= dt; if (p.hello > 0 && m !== 'cross') A.kit.face(p, n.s.x, n.s.z, dt, 3); return p.hello > 0; }
+    const n = nearest(p.x, p.z, p), m = mind(p); if (n.d > 30 || n.s.mode === 'truck') { if (p.hello > 0) p.hello -= dt; return p.hello > 0; } if (m === 'cross') A.kit.turnAway(p, n.s); else p.lookAt = n.s; if (p.greeted || n.d > LOCALS.meet) { if (p.hello > 0) p.hello -= dt; if (p.hello > 0 && m !== 'cross') A.kit.face(p, n.s.x, n.s.z, dt, 3); return p.hello > 0; }
     p.greeted = true; p.hello = speak(p, 'street') ? 3 : m === 'cross' ? 0 : 1.6; return p.hello > 0;
   };
   const poseIn = (p) => (mind(p) === 'cross' ? 'idle' : 'wave');
@@ -52,7 +52,7 @@ export function makeLocals(X) {
     const C = S.customer, here = C.onMain && !C.unit && !C.place && !C.field && !C.works && !C.shop && abs(C.u - h.u) < LOCALS.reach, p = hired(h), L = [], pace = p.pace, on = (u, side) => openAt([max(-225, min(275, u)), side * 23.5]), go = (g) => g && L.push({ go: g, pace, meet, poseIn });
     if (here) {
       go(on(C.u + (h.u > C.u ? 14 : -14), C.side)); L.push({ do: (q, dt, s) => {
-        const F = X.fence, n = nearest(q.x, q.z), up = F?.posts.filter((o) => o.state === 'set') || [], o = up.reduce((b, k) => { const d = hypot(k.x - q.x, k.z - q.z); return d < b.d ? { k, d } : b; }, { d: 1e9 }).k || F?.posts[0]; if (o) { A.kit.face(q, o.x, o.z, dt, 3); q.lookAt = o; } q.hips = q.dog ? 0 : 1;
+        const F = X.fence, n = nearest(q.x, q.z, q), up = F?.posts.filter((o) => o.state === 'set') || [], o = up.reduce((b, k) => { const d = hypot(k.x - q.x, k.z - q.z); return d < b.d ? { k, d } : b; }, { d: 1e9 }).k || F?.posts[0]; if (o) { A.kit.face(q, o.x, o.z, dt, 3); q.lookAt = o; } q.hips = q.dog ? 0 : 1;
         if (s > 1.5 && !q.judged) { q.judged = true; if (n.d < 110 && !X.failing?.()) { const v = up.length ? quality() : -1; speak(q, v < 0 ? 'look_bare' : v >= 0.82 ? 'look_good' : v >= 0.6 ? 'look_fair' : 'look_poor', 5); } } return s > LOCALS.look;
       } }); go(on(C.u + (h.u > C.u ? -70 : 70), R.chance(0.5) ? C.side : -C.side));
     } else { const n = nearest(...h.foot).s; go(on(n.x + R.range(-30, 30), h.side)); go(on(h.u + R.range(90, 170) * R.pick([1, -1]), R.pick([1, -1]))); }
@@ -62,13 +62,13 @@ export function makeLocals(X) {
   function toDoor(h, key, m) {
     const [x, z] = h.foot, g = openAt([x + R.range(-3, 3), z + (h.side * 23.5 - z) * 0.4]) || h.foot; const p = hired(h); let seen = 0, back = 0; rest.set(key, 1e9); door.add(p);
     if (!start(p, h, [{ go: g, pace: max(4.6, p.pace) }, { do: (q, dt, s) => {
-      const n = nearest(q.x, q.z), P = n.s; q.hips = 0;
+      const n = nearest(q.x, q.z, q), P = n.s; q.hips = 0;
       if (m === 'cross') { if (n.d < 80 && !seen) { seen = s; } if (seen && !back && s - seen > 0.8 && ((n.d < 72 && speak(q, 'street', 3.6)) || s - seen > 10)) back = s; if (back && s - back > 1.6) { A.kit.face(q, 2 * q.x - P.x, 2 * q.z - P.z, dt, 3); q.hips = 1; } else { A.kit.face(q, P.x, P.z, dt, 3); q.lookAt = P; q.hips = s > 0.5 ? 1 : 0; } }
       else { A.kit.face(q, P.x, P.z, dt, 4); q.lookAt = P; if (n.d < 120 && s % 7 < 3.4) q.pose = 'wave'; if (!seen && n.d < (P.mode === 'truck' ? 110 : 72)) seen = speak(q, 'street') ? s || 0.01 : 0; }
       const told = m === 'cross' ? back : seen; return s > 60 || (told && s - told > 9) || (s > LOCALS.stay && n.d > 70) || (s > 5 && n.d > 140);
     } }, { do: (q) => { door.delete(q); rest.set(key, t + R.range(...LOCALS.rest)); return true; } }])) { door.delete(p); rest.set(key, t + 15); }
   }
-  A.mind = (p) => (here(p) ? undefined : mind(p)); A.near = (p) => nearest(p.x, p.z).s; A.met = met;
+  A.mind = (p) => (here(p) ? undefined : mind(p)); A.near = (p) => nearest(p.x, p.z, p).s; A.met = met;
   return {
     words, mind, dress, homes, out, get stars() { return stars; }, get people() { return people; }, /** For a check: one of them out now. */ now: (id) => { const h = homes.find((q) => q.lot.who === id); return !!h && walkOut(h); },
     /** One of the three who lives near (x, z) and is at home, now and then: for the neighbour who comes to talk (play/folks.js). */

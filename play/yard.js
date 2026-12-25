@@ -16,7 +16,7 @@ import { drags } from './gates.js';
 import { SLIDE } from '../fence/slide.js';
 import { oldOn } from '../fence/old.js';
 import { stepFor } from '../fence/passes/drive.js';
-import { plugAt } from '../fence/farm.js';
+import { plugAt, rollAt } from '../fence/farm.js';
 import { isUp as runUp, between } from '../fence/passes/down.js';
 import { cures } from './site.js';
 import { makeFenceSync } from '../duo/fencesync.js';
@@ -158,11 +158,17 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
   // gate(): 0 no gate yet, 1 shut, 1.5 swinging, 2 open, 3 being hung
   G.dock = C.house.dock && gateRun ? { lot: C, ...C.house.dock, gate() { const L = gateRun.leaf; return L.state === 'none' ? 0 : L.state !== 'shut' ? 3 : L.swing > 0.93 ? 2 : L.swing < 0.04 ? 1 : 1.5; }, swing(open) { gateRun.leaf.want = open ? 1 : 0; }, blocked: (x, z, r) => !world.free(x, z, r, (s) => s === lorry || s.tag === 'traffic'),
     place(d) { if (lorryOn) { world.remove(lorry); lorryOn = false; } if (d) { lorry.x = d.x; lorry.z = d.z; lorry.rot = d.h; world.add(lorry); lorryOn = true; } } } : null; if (yard !== G) yard.dock = G.dock;
-  yard.step = (dt, input) => { sore -= dt; gateTick(dt); run(dt, input); shutOut(); G.goOut(dt); if (duo) G.warn(); knocks.step(dt, auger, driving(), input); knocks2?.step(dt, loader, me.on === loader && !me.hopping, input); knocks3?.step(dt, ex, me.on === ex && !me.hopping, input); };
-  const offs = [on('twang', (d) => { if (d.far && fence.sides[d.side]) fence.sides[d.side].down = 9; }), on('bump', (d) => { if (d.far || !(d.v > 3) || !me.on || me.on.kind !== d.who || !rides() || me.hopping || sore > 0 || build.done || /gnome|traffic|auger|loader|^ex$/.test(d.tag || '')) return; sore = 2; const off = Math.min(Math.round(build.money), Math.round(4 + d.v * 2.5)); build.money -= off; build.streak = Math.floor(build.streak * 0.35); emit('digNote', { text: `You hit ${NAMES[d.tag] || 'something'}${off ? `. That is $${off} off` : ''}` }); })];
+  // ── The roll of page wire on the grass is something you walk round, on every page: nobody who comes to help stands in it. Knocked over or running off it is not ──
+  const rolls = new Map();
+  function rollTick() { for (const r of fence.spec.farm ? fence.runs : []) {
+    if (r.gate) continue; const R = rollAt(r); let o = rolls.get(r); if (o) world.remove(o); if (!R) { rolls.delete(r); continue; } if (!o) rolls.set(r, o = { hx: 0, hz: 0, rot: 0, top: 1.9, tag: 'yardroll' });
+    const s = fence.sides[r.side]; Object.assign(o, { x: s.ax + s.ux * R.s + s.nx * R.o, z: s.az + s.uz * R.s + s.nz * R.o, hx: R.r, hz: R.half, rot: -atan2(s.uz, s.ux) }); world.add(o);
+  } }
+  yard.step = (dt, input) => { sore -= dt; gateTick(dt); rollTick(); run(dt, input); shutOut(); G.goOut(dt); if (duo) G.warn(); knocks.step(dt, auger, driving(), input); knocks2?.step(dt, loader, me.on === loader && !me.hopping, input); knocks3?.step(dt, ex, me.on === ex && !me.hopping, input); };
+  const offs = [on('twang', (d) => { if (d.far && fence.sides[d.side]) fence.sides[d.side].down = 9; }), on('bump', (d) => { if (d.far || !(d.v > 3) || !me.on || me.on.kind !== d.who || !rides() || me.hopping || sore > 0 || build.done || /gnome|traffic|auger|loader|yardroll|^ex$/.test(d.tag || '')) return; sore = 2; const off = Math.min(Math.round(build.money), Math.round(4 + d.v * 2.5)); build.money -= off; build.streak = Math.floor(build.streak * 0.35); emit('digNote', { text: `You hit ${NAMES[d.tag] || 'something'}${off ? `. That is $${off} off` : ''}` }); })];
   /** Career: this Project is put away, the next one is here. Its fence stays standing. */
   yard.dispose = () => { for (const f of offs) f(); };
   /** It stays as it is for now: what was solid here goes with its picture (play/standing.js). */
-  yard.clear = () => { for (const o of walled.values()) if (o) world.remove(o); walled.clear(); for (const r of gateOn) if (r.wall) world.remove(r.wall); gateOn.clear(); };
+  yard.clear = () => { for (const o of walled.values()) if (o) world.remove(o); walled.clear(); for (const r of gateOn) if (r.wall) world.remove(r.wall); gateOn.clear(); for (const o of rolls.values()) world.remove(o); rolls.clear(); };
   return yard;
 }

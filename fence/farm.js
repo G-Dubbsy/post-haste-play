@@ -69,6 +69,12 @@ export const braceY = { rail: FARM.braceY, wireLow: 0.35, wireHigh: FARM.braceY 
 export function wireHeights(n = FARM.wires, lo = FARM.wireLow, hi = FARM.high) { const out = []; let sum = 0; for (let i = 0; i < n - 1; i++) sum += 1 + i * 0.16; let y = lo; for (let i = 0; i < n; i++) { out.push(y); y += (hi - lo) * (1 + i * 0.16) / sum; } return out; }
 /** How far a wire hangs in the middle of a bay, in feet: h 0..1 up the fence. T the pull it was left at. */
 export function wireSag(M, len, h = 1) { const T = M.state === 'limp' || M.state === 'rolling' ? 0 : min(1.05, M.T || 0); return max(0, 1 - T) ** 1.3 * 0.75 * (0.35 + 0.65 * h) * min(1.2, len / 13); }
+/** Where the roll stands once the wire is nailed to the first post: this much is pulled off it to reach. Nobody who starts to push it, and no friend beside him, has his legs in it. */
+export const rollOut = (len) => min(2.9, len * 0.4);
+/** Where the wire lies while it is rolled out: its near edge this far in from the posts. The roll is the 4 ft beyond that. */
+export const LAY_IN = 1.2;
+/** The roll as it lies on the grass, seen from above, while it is rolled out: { s feet along the run's own way, o feet in from the posts, r thick, half its width }. fence/farmview.js draws it there. null: it is not on the grass standing up. */
+export const rollAt = (run) => { const M = run.mesh; if (M?.state !== 'rolling' || M.over || M.off > 0) return null; const d = max(rollOut(run.len), M.rolled || 0), r = rollR(FARM.roll - d), m = d + r * 0.25; return { s: run.s0 + (M.from ? run.len - m : m), o: LAY_IN + FARM.high / 2, r, half: (FARM.high - FARM.wireLow) / 2 }; };
 /** How thick the roll is with this many feet still on it. */
 export const rollR = (left) => max(0.34, FARM.rollR * Math.sqrt(max(0, min(1, left / FARM.roll))) );
 /** Which side of the posts the wire hangs on: 1 = the inside (the stock side), where all the work is done from. */

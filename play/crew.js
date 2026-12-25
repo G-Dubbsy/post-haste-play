@@ -8,6 +8,7 @@ import { insideBy } from '../fence/model.js';
 import { on } from '../shared/bus.js';
 import { E as EP } from '../shared/press.js';
 import { offWork } from '../mayhem/small.js';
+import { wheeled } from '../actors/handles.js';
 
 export const LEVELS = [{ id: 'calm', name: 'Calm', level: 0, note: 'Nobody falls over' }, { id: 'some', name: 'Some', level: 0.45, note: 'People trip and tumble now and then' }, { id: 'full', name: 'Full Mayhem', level: 1, note: 'Pipes swing, people fly' }];
 
@@ -81,10 +82,10 @@ export function makeHelp({ S, yard, world, truck, auger, seed }) {
       if (clutter < 0.5) return; if (full) { mh.add('pipe', { x: pile[0], z: pile[1] + 7, heading: 1.5 }); mh.add('pipe', { x: pile[0] + 0.4, z: pile[1] + 7.6, heading: 1.56 }); mh.add('shovel', { x: pile[0] - 3.4, z: pile[1] - 0.5, heading: 1.2 }); }
       else { mh.add('pipe', { x: pile[0], z: pile[1] + 7, heading: 1.5 }); }
     },
-    /** Nobody is that careful all day: now and then, where you can see it, somebody finds his own bootlace. */
+    /** Nobody is that careful all day: now and then, where you can see it, somebody finds his own bootlace. Not beside a wheelbarrow somebody pushes: that looks as if he was run over with it. */
     slip(dt, mh, cam, level) {
-      if (!level || (due -= dt) > 0) return; due = 1; const me = [cam.position.x, cam.position.z], e = cam.matrixWorld.elements;
-      const p = R.shuffle(mh.people.filter((q) => q.kind === 'crew' && q.mode === 'free' && hypot(q.vx, q.vz) > 3.5 && hypot(q.st.x - me[0], q.st.z - me[1]) < 85 && -(q.st.x - me[0]) * e[8] - (q.st.z - me[1]) * e[10] > 10))[0]; if (!p) return;
+      if (!level || (due -= dt) > 0) return; due = 1; const push = mh.people.filter((q) => wheeled(q.st)), me = [cam.position.x, cam.position.z], e = cam.matrixWorld.elements;
+      const p = R.shuffle(mh.people.filter((q) => q.kind === 'crew' && q.mode === 'free' && hypot(q.vx, q.vz) > 3.5 && !push.some((o) => hypot(q.st.x - o.st.x, q.st.z - o.st.z) < 22) && hypot(q.st.x - me[0], q.st.z - me[1]) < 85 && -(q.st.x - me[0]) * e[8] - (q.st.z - me[1]) * e[10] > 10))[0]; if (!p) return;
       const v = hypot(p.vx, p.vz), dx = p.vx / v, dz = p.vz / v; due = level < 1 ? R.range(28, 55) : R.range(14, 30);
       if (R.chance(0.3)) mh.stumble(p, dx * 9, dz * 9); else mh.knock(p, { v: [dx * 11, 6.5, dz * 11], spin: [dz * 4.4, R.range(-1.5, 1.5), -dx * 4.4], by: 'bootlace', how: 'trip', speed: v });
     },

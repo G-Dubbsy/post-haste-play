@@ -11,7 +11,7 @@ export const KINDS = {
   van: { L: 16.8, W: 6.6, wb: 10.1, fo: 3 }, pickup: { L: 19, W: 6.7, wb: 12, fo: 3.2 }, courier: { L: 21, W: 6.9, wb: 12, fo: 3.2 }, bus: { L: 35, W: 7.6, wb: 20.5, fo: 3.4 }, garbage: { L: 29, W: 7.6, wb: 16, fo: 5 },
 };
 export const PAINT = ['#b8bcc0', '#2a2d31', '#f0f0ec', '#7d1f1f', '#24405e', '#5c6166', '#3f5a48', '#b4552b', '#8d8f7d', '#1d4d6b', '#c9a23a', '#d8d4c8', '#6b2d3c'];
-const ACC = 7, BRK = 9;
+const ACC = 7, BRK = 9, NOSE = 1, ASIDE = 1.2;
 /** Who drives where. On the farm roads you see far, so they come from further off, few of them, and faster. */
 const TRAFFIC = {
   homes: { kinds: ['sedan', 'sedan', 'suv', 'suv', 'hatch', 'van', 'pickup', 'pickup', 'wagon', 'courier'], every: [5, 12], most: 9, from: [340, 1000], way: 1500, pace: 1 },
@@ -113,11 +113,11 @@ export function makeCars(T, seed, { emit = () => {}, hidden = null } = {}) {
   function roadAt(c, s, o) { const l = c.line, i = clamp(Math.round(s / 2), 0, l.n - 1), k = l.on[i]; if (k < 0) return null; l.at(s, o); return { Q: roads[k], p: roads[k].main ? o.x : o.z, dir: l.dir[i] }; }
   function share(c, s) {                              // how far left of my line to be at this point
     if (c.mode === 'back') return 0; const q = roadAt(c, s, o2); if (!q) return 0; const { Q, p, dir } = q, M = c.hold === 'work' || c.kind === 'garbage' ? Q.base : Q.full, sgn = Q.main ? dir : -dir, w = c.W / 2; let lo = -99, hi = 99;
-    for (let d = -Math.max(0, c.L - c.K.fo - 18); d <= 0; d += ST) { const i = clamp(Math.round((p + dir * d - Q.p0) / ST), 0, Q.n - 1); lo = Math.max(lo, sgn > 0 ? M.a[i] : -M.b[i]); hi = Math.min(hi, sgn > 0 ? M.b[i] : -M.a[i]); }       // the tail swings later than the nose       // turned so my right is plus
-    const m = clamp((hi - lo - c.W) / 2, 0, M === Q.base ? 0.9 : 1.5), r = hi - lo < 15.8 ? clamp(l4, lo + w + m, hi - w - m) : clamp(l4, clamp(0, lo + 7.9, hi - 7.9) + w + 0.2, hi - w); return l4 - (hi - lo < c.W ? (lo + hi) / 2 : r);
+    for (let d = -Math.max(0, c.L - c.K.fo - 18), to = c.K.fo + NOSE; d < to + ST; d += ST) { const i = clamp(Math.round((p + dir * Math.min(d, to) - Q.p0) / ST), 0, Q.n - 1); lo = Math.max(lo, sgn > 0 ? M.a[i] : -M.b[i]); hi = Math.min(hi, sgn > 0 ? M.b[i] : -M.a[i]); }       // the tail swings later than the nose, and the nose is out in front of the axle       // turned so my right is plus
+    const m = clamp((hi - lo - c.W) / 2, 0, M === Q.base ? 0.9 : 1.5), r = hi - lo < 15.8 ? clamp(l4, lo + w + m, hi - w - m) : clamp(l4, clamp(0, lo + 7.9, hi - 7.9) + w + 0.2, hi - w); return l4 - (hi - lo < c.W ? (lo + hi) / 2 : c.neck && c.neck.s > c.s && !c.neck.g.ok.has(c) ? Math.max(r, Math.min(r + ASIDE, hi - w - 0.6)) : r);      // waiting for somebody to come through a narrow bit: well over to the right
   }
   const slopeOf = (c) => 0.3 + 0.35 * clamp(1 - c.v / 14, 0, 1);
-  const latAt = (c, d) => { const k = slopeOf(c) * Math.max(0, d); return c.dodge != null ? c.lat + clamp(c.dodge - c.lat, -k, k) : c.lat + clamp(share(c, c.s + d) - c.lat, -k, k); };
+  const latAt = (c, d) => { if (c.slipTo > c.s) return c.lat; const k = slopeOf(c) * Math.max(0, d); return c.dodge != null ? c.lat + clamp(c.dodge - c.lat, -k, k) : c.lat + clamp(share(c, c.s + d) - c.lat, -k, k); };
   /** First thing not moving that I would touch if I kept going. */
   function probe(c, at, stat, look, pad) {
     const r = c.W / 2, f = lead(c);
@@ -165,6 +165,20 @@ export function makeCars(T, seed, { emit = () => {}, hidden = null } = {}) {
   /** Turning into the street: is there a one-lane stretch right where I come out? */
   function neckClear(c, gate) { for (let s = gate.s; s < Math.min(c.line.len, (gate.span ? gate.s + gate.span : gate.end) + 14); s += 8) { const q = roadAt(c, s, o2); if (!q) continue; const g = q.Q.segs.find((e) => q.p > e.p0 && q.p < e.p1); if (!g || g.ok.has(c)) continue; const keep = c.neck; c.neck = { g, s, dir: q.dir, Q: q.Q }; const ok = takeNeck(c, g, q.dir, 0); if (ok) { g.ok.add(c); return true; } c.neck = keep; return false; } return true; }
 
+  // ── Never into another one ──
+  const B1 = {}, B2 = {}, turns = (c) => Math.abs(Math.sin(2 * c.h)) > 0.2 || !!(c.gates.length && c.gates.some((g) => g.go && !g.over && c.s < g.end));
+  /** Where it will be q seconds from now, the body behind its front axle. */
+  function soon(c, q, B) { const s = Math.min(c.line.len, c.s + c.v * q); spotOn(c, s, q ? latAt(c, c.v * q) : c.lat, o1); const k = Math.min(1, c.v * q / c.K.wb), h = c.back ? c.h : c.h + wrap(o1.h - c.h) * k, u = c.L / 2 - lead(c); B.x = o1.x + Math.sin(h) * u; B.z = o1.z + Math.cos(h) * u; B.hx = c.W / 2; B.hz = c.L / 2; B.rot = h; return B; }
+  const yields = (c, o) => { const a = turns(c), b = turns(o); return a === b ? c.id > o.id : a; };
+  /** Has this step taken it into somebody (B0: where it was)? Out of one it already touches it may go. */
+  const into = (c, B0) => { const b = box(c); return cars.find((o) => o !== c && o.mode !== 'away' && !o.gone && Math.abs(o.x - c.x) < 36 && Math.abs(o.z - c.z) < 36 && boxesHit(b, box(o), 0) && !(boxesHit(B0, box(o), 0) && Math.hypot(b.x - o.x, b.z - o.z) > Math.hypot(B0.x - o.x, B0.z - o.z))); };
+  /** Side by side and an inch short: over to the other side a little, and on past it like that. */
+  function slip(c, o, dt, W) {
+    if (Math.abs(Math.cos(o.h - c.h)) < 0.7 || c.back) return; const rx = Math.cos(c.h), rz = -Math.sin(c.h), k = ((o.x - c.x) * rx + (o.z - c.z) * rz > 0 ? -1 : 1) * 0.9 * dt, b = { ...box(c, 0.1), x: c.x + rx * k, z: c.z + rz * k }, lat = c.lat - k;
+    if (Math.abs(l4 - lat) > ROAD - 0.3 - c.W / 2 || cars.some((q) => q !== c && q !== o && q.mode !== 'away' && Math.abs(q.x - c.x) < 36 && Math.abs(q.z - c.z) < 36 && boxesHit(b, box(q), 0)) || still.some((q) => boxesHit(b, q)) || W.blocks.some((q) => q.hx && boxesHit(b, q))) return;
+    c.lat = lat; for (const q of ['fx', 'rx']) c[q] += rx * k; for (const q of ['fz', 'rz']) c[q] += rz * k; settle(c); c.slip = lat; c.slipTo = c.s + 16;
+  }
+
   function drive(c, dt, W) {
     c.think -= dt; if (c.think <= 0) { c.think = 0.1; think(c, W); }
     c.show = Math.min(1, c.show + dt * 1.2);
@@ -183,11 +197,13 @@ export function makeCars(T, seed, { emit = () => {}, hidden = null } = {}) {
       if (o === c || o.mode === 'away' || o.mode === 'parked' || (push && o.key !== undefined && o.hold !== 'work')) continue; const dx = o.x - c.x, dz = o.z - c.z; if (Math.abs(dx) > 150 || Math.abs(dz) > 150 || dx * hx + dz * hz < 0) continue;
       if (c.freeO && c.freeO.car === o) continue; const B = { x: o.x, z: o.z, hx: o.W / 2, hz: o.L / 2, rot: o.h }, vo = Math.max(0, o.v * Math.cos((o.back ? o.h + Math.PI : o.h) - fw));
       const look = clamp(c.v * 2.4 + 18, 24, 100), r = c.W / 2; let gap = null;
-      for (let d = 0; d < look; d += 3) { spotOn(c, c.s + d, latAt(c, d), o1); if (Math.abs(o.x - o1.x) < 40 && gapTo(B, o1.x, o1.z) < r + (Math.cos(o.h - c.h) > -0.3 ? 0.4 : 0.05)) { gap = d - f + r; break; } }
+      for (let d = 0; d < look; d += 3) { spotOn(c, c.s + d, latAt(c, d), o1); if (Math.abs(o.x - o1.x) < 40 && gapTo(B, o1.x, o1.z) < r + (Math.cos(o.h - c.h) > -0.3 && !(c.stuck > 3) ? 0.4 : 0.05)) { gap = d - f + r; break; } }
       if (gap !== null) cap(follow(c.v, vo, gap, 7, want), 'queue', o);
     }
     // Last look: would my corners clip anybody in the next half second? Then brake hard.
     if (c.v > 0.4 && c.mode !== 'back') for (const q of [0.15, 0.5]) { const d = c.v * q + 0.4; spotOn(c, c.s + d, latAt(c, d), o1); const u = c.L / 2 - f, hh = o1.h, m = { x: o1.x + Math.sin(hh) * u, z: o1.z + Math.cos(hh) * u, hx: c.W / 2, hz: c.L / 2, rot: hh }; for (const o of cars) { if (o === c || o.mode === 'away' || (push && o.hold !== 'work') || Math.abs(o.x - c.x) > 45 || Math.abs(o.z - c.z) > 45 || (o.x - c.x) * hx + (o.z - c.z) * hz < -2) continue; if (boxesHit(m, box(o), 0.05) && !boxesHit(box(c), box(o), 0)) cap(-22, 'queue', o); } }
+    // Two that would meet in the next second and a half: the one who turns lets the other one by, and of two who both turn or both go straight the one who came later.
+    if (c.v > 0.4 && c.mode !== 'back' && !push) for (const o of cars) { if (o === c || o.v < 1 || o.mode === 'away' || o.mode === 'parked' || Math.abs(o.x - c.x) > 70 || Math.abs(o.z - c.z) > 70 || Math.cos(o.h - c.h) > 0.95 || !yields(c, o)) continue; if (boxesHit(soon(c, 0, B1), soon(o, 0, B2), 0.3)) continue; for (const q of [0.35, 0.7, 1.05, 1.4]) if (boxesHit(soon(c, q, B1), soon(o, q, B2), 0.3)) { cap(-14, 'queue', o); break; } }
     // Anyone on foot: where they are, and where they will be in a moment.
     for (const p of W.walkers) {
       const dx = p.x - c.x, dz = p.z - c.z; if (Math.abs(dx) > 90 || Math.abs(dz) > 90) continue; const look = clamp(c.v * 2 + 14, 16, 75);
@@ -196,7 +212,7 @@ export function makeCars(T, seed, { emit = () => {}, hidden = null } = {}) {
     // The school bus is stopped with its lights going: everyone waits, both ways.
     for (const o of cars) if (o.kind === 'bus' && o.flash && o !== c && c.mode !== 'back') { const g = c.line.find(o.x, o.z, c.s, c.s + 190); if (g.d < 14 && g.s > c.s + 4) { const gap = g.s - o.L / 2 - 14 - c.s - f; if (gap > -8) cap(follow(c.v, 0, Math.max(0.5, gap), 3, want), 'bus', o); } }
     // One-lane stretch: in if it is empty or going my way, otherwise wait before it.
-    if (c.neck) { const { g, s, dir } = c.neck, gap = s - c.s - f; if (gap > 0 && !g.ok.has(c) && !push) { if (gap < 45 + c.v * 2 && takeNeck(c, g, dir, gap)) g.ok.add(c); else cap(follow(c.v, 0, Math.max(0.5, gap), 30, want), 'give', g); } }
+    if (c.neck) { const { g, s, dir } = c.neck, gap = s - c.s - f; if (gap > 0 && !g.ok.has(c) && !push) { if (gap < 45 + c.v * 2 && takeNeck(c, g, dir, gap)) g.ok.add(c); else { let long = 0; for (const o of g.ok) if (o.L > 25) long = 16; cap(follow(c.v, 0, Math.max(0.5, gap), 30 + long, want), 'give', g); /* the bus takes longer to swing back */ } } }
     for (const g of c.gates) {
       if (g.go) { if (c.s > g.end) g.over = true; continue; }
       const gap = g.s - c.s; if (gap > 170) continue; if (gap < -6 || push) { g.go = true; continue; }
@@ -219,16 +235,16 @@ export function makeCars(T, seed, { emit = () => {}, hidden = null } = {}) {
     // Nose to nose with somebody: one backs up, the other waits.
     if (c.pause > t) { a = -BRK; why = why || 'give'; } if (c.hurt > t) { a = -24; why = 'hurt'; }       // just been hit: he takes a moment (mayhem/crash.js)
     if (c.stuck > (Math.abs(c.lat) > 2 ? 6 : 11) && !c.back && !c.rev) { const o = cars.find((q) => q !== c && q.mode !== 'away' && Math.cos(q.h - c.h) < -0.5 && Math.hypot(q.x - c.x, q.z - c.z) < (q.L + c.L) / 2 + 12 && (q.x - c.x) * hx + (q.z - c.z) * hz > 0 && Math.abs((q.x - c.x) * hz - (q.z - c.z) * hx) < 9.5); if (o && !o.rev && !(o.pause > t) && !cars.some((q) => q !== c && q !== o && q.mode !== 'away' && boxesHit({ ...box(c), x: c.x - hx * 12, z: c.z - hz * 12 }, box(q), 1))) { c.rev = 22; o.pause = t + 11; } }
-    if (c.rev) { c.rev = Math.max(0, c.rev - 4 * dt); c.s = Math.max(0, c.s - 4 * dt); if (!c.rev || cars.some((q) => q !== c && q.mode !== 'away' && boxesHit({ ...box(c), x: c.x - hx * 2, z: c.z - hz * 2 }, box(q), 0.5) && (q.x - c.x) * hx + (q.z - c.z) * hz < 0)) { c.rev = 0; c.stuck = 0; } c.v = 0; spotOn(c, c.s, c.lat, o1); c.fx = o1.x; c.fz = o1.z; c.rx = c.fx + Math.sin(c.h) * c.K.wb; c.rz = c.fz + Math.cos(c.h) * c.K.wb; settle(c); c.spin -= 4 * dt; c.brake = false; c.hold = 'queue'; return; }
-    a = clamp(a, -24, ACC); const v0 = c.v; c.v = Math.max(0, c.v + a * dt); if (c.v < 0.25 && a < 0) c.v = 0; c.acc = (c.v - v0) / dt; c.hold = c.hold === 'start' ? 'start' : c.v < 1 ? why : ''; c.who = who;
+    if (c.rev) { const B0 = box(c), was = { s: c.s, fx: c.fx, fz: c.fz, rx: c.rx, rz: c.rz }; c.rev = Math.max(0, c.rev - 4 * dt); c.s = Math.max(0, c.s - 4 * dt); if (!c.rev || cars.some((q) => q !== c && q.mode !== 'away' && boxesHit({ ...box(c), x: c.x - hx * 2, z: c.z - hz * 2 }, box(q), 0.5) && (q.x - c.x) * hx + (q.z - c.z) * hz < 0)) { c.rev = 0; c.stuck = 0; } c.v = 0; spotOn(c, c.s, c.lat, o1); c.fx = o1.x; c.fz = o1.z; c.rx = c.fx + Math.sin(c.h) * c.K.wb; c.rz = c.fz + Math.cos(c.h) * c.K.wb; settle(c); if (into(c, B0)) { Object.assign(c, was); settle(c); c.rev = 0; } c.spin -= 4 * dt; c.brake = false; c.hold = 'queue'; return; }
+    a = clamp(a, -24, ACC); const v0 = c.v, stuck0 = c.stuck; c.v = Math.max(0, c.v + a * dt); if (c.v < 0.25 && a < 0) c.v = 0; c.acc = (c.v - v0) / dt; c.hold = c.hold === 'start' ? 'start' : c.v < 1 ? why : ''; c.who = who;
     c.quiet = c.v < 0.6 ? c.quiet + dt : 0; c.stuck = c.v < 0.6 && why && why !== 'work' && why !== 'stop' && why !== 'start' && why !== 'hurt' ? c.stuck + dt : 0; c.worst = Math.max(c.worst || 0, c.stuck); c.brake = c.acc < -2.5 || (c.v < 0.3 && c.mode !== 'parked');
     if ((why === 'person' || (why === 'block' && who?.mine)) && c.stuck > 4.5 && t > c.honkAt && t > honked) { c.honkAt = t + R.range(7, 12); honked = t + 20; emit('horn', { x: c.x, z: c.z }); }
     // Move along the line; ease sideways only while rolling, like a real car.
-    const step = c.v * dt; c.s += step; c.latT = c.dodge ?? share(c, c.s + 3); const slope = slopeOf(c) + (c.dodge != null ? 0.4 : 0), dl = clamp(c.latT - c.lat, -slope * step, slope * step); c.lat += dl * Math.min(1, 0.25 + Math.abs(c.latT - c.lat) * 0.5);
+    const was = c.v > 0 ? { s: c.s, lat: c.lat, fx: c.fx, fz: c.fz, rx: c.rx, rz: c.rz, h: c.h } : null, B0 = was && box(c), step = c.v * dt; c.s += step; c.latT = c.slipTo > c.s ? c.slip : c.dodge ?? share(c, c.s + 3); const slope = slopeOf(c) + (c.dodge != null ? 0.4 : 0), dl = clamp(c.latT - c.lat, -slope * step, slope * step); c.lat += dl * Math.min(1, 0.25 + Math.abs(c.latT - c.lat) * 0.5);
     spotOn(c, c.s, c.lat, o1); const h0 = c.h;
     if (c.back) { c.h = toward(c.h, o1.h + Math.PI, 0.9 * dt + step * 0.12); c.rx = o1.x; c.rz = o1.z; c.fx = c.rx - Math.sin(c.h) * c.K.wb; c.fz = c.rz - Math.cos(c.h) * c.K.wb; } else {
       c.fx = o1.x; c.fz = o1.z; const dx = c.fx - c.rx, dz = c.fz - c.rz, d = Math.hypot(dx, dz) || 1; if (step > 0) { c.rx = c.fx - dx / d * c.K.wb; c.rz = c.fz - dz / d * c.K.wb; } c.h = headTo(dx, dz); }
-    settle(c); const turn = wrap(c.h - h0) / dt; if (c.v > 0.5) c.steer += (clamp(Math.atan(turn * c.K.wb / Math.max(c.v, 3)) * (c.back ? -1 : 1), -0.6, 0.6) - c.steer) * Math.min(1, dt * 8);
+    settle(c); const hit = was && !c.off && into(c, B0); if (hit) { Object.assign(c, was); settle(c); c.v = 0; c.acc = 0; c.hold ||= 'queue'; c.stuck = stuck0 + dt; slip(c, hit, dt, W); return; } const turn = wrap(c.h - h0) / dt; if (c.v > 0.5) c.steer += (clamp(Math.atan(turn * c.K.wb / Math.max(c.v, 3)) * (c.back ? -1 : 1), -0.6, 0.6) - c.steer) * Math.min(1, dt * 8);
     c.spin += (c.back ? -step : step); const pt = clamp(-c.acc * 0.0035 * (c.back ? -1 : 1), -0.05, 0.05), rt = clamp(turn * c.v * 0.0035, -0.05, 0.05);
     c.pitchV += ((pt - c.pitch) * 90 - c.pitchV * 9) * dt; c.pitch += c.pitchV * dt; c.rollV += ((rt - c.roll) * 70 - c.rollV * 8) * dt; c.roll += c.rollV * dt;
   }
@@ -256,7 +272,7 @@ export function makeCars(T, seed, { emit = () => {}, hidden = null } = {}) {
         knocked(c, -1); drive(c, dt, W); knocked(c, 1); if (c.off && c.v > 0.5) easeBack(c, c.v * dt, W);
         if (c.mode === 'back' && c.s > c.line.len - 3 && c.v < 7) { c.v = Math.max(0, c.v - 14 * dt); if (c.s >= c.line.len - 1 || c.v < 0.2) { const l = net.mainLane(c.home.drive.x, c.dir), lanes = net.wander([l], 1500), [fx] = net.fwd(l); c.v = 0; follows(c, lanes, Math.max(0, (c.fx - l.x0) * fx), false); c.mode = 'drive'; c.back = false; c.owner = true; c.trip = t; } }
         else if (c.mode === 'home' && c.s > c.line.len - 2.5 && c.v < 1.2) { c.mode = 'parked'; c.v = 0; c.until = t + R.range(50, 120); emit('carDoor', { x: c.x, z: c.z, car: c }); emit('arrived', { car: c }); }
-        else if (c.mode === 'drive') { if (c.s > c.line.len - 300) further(c); if ((c.peek = (c.peek ?? 0.5) - dt) < 0) { c.peek = 0.5; const P = me(), d = Math.hypot(c.x - P.x, c.z - P.z); if (c.s > c.due + 60 && d > 420 && !c.stops.some((p) => !p.done) && net.hidden(c.x, c.z, P.x, P.z)) { if (c.home) { c.off = null; c.mode = 'away'; c.until = t + R.range(25, 60); c.x = 9999; c.flash = 0; } else c.gone = true; } } }
+        else if (c.mode === 'drive') { if (c.s > c.line.len - 300) further(c); if ((c.peek = (c.peek ?? 0.5) - dt) < 0) { c.peek = 0.5; if (c.s > c.due + 60 && !c.stops.some((p) => !p.done) && (W.all || [me()]).every((P) => Math.hypot(c.x - P.x, c.z - P.z) > 420 && net.hidden(c.x, c.z, P.x, P.z))) { if (c.home) { c.off = null; c.mode = 'away'; c.until = t + R.range(25, 60); c.x = 9999; c.flash = 0; } else c.gone = true; } } }
       }
       for (let i = cars.length - 1; i >= 0; i--) if (cars[i].gone) cars.splice(i, 1);
       for (const b of bins) if (b.done && !cars.some((c) => c.kind === 'garbage')) b.done = false;
