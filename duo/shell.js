@@ -14,7 +14,7 @@ const $ = (id) => document.getElementById(id), Q = new URLSearchParams(location.
 const line = { lag: Number(Q.get('lag')) || 0, late: Number(Q.get('late')) || 0 };
 /** One friend each. code: the invite that is out and not answered yet, at: since when. on: he is in. */
 const seats = [1, 2, 3].map((n) => ({ n, link: makeLink(n === 1 ? line : { ...line, net: makePeer() }), pal: '', on: false, gone: false, code: '', at: 0, reply: '', copied: false, tries: 0, late: 0 })), one = seats[0], link = one.link;
-const MOST = Q.get('four') === '1' ? 3 : 1, STALE = 10 * 60000, anyOpen = () => seats.some((s) => s.link.open), others = (s) => seats.some((q) => q !== s && (q.link.open || q.code)), keep = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { return null; } };
+const MOST = Q.get('four') === '0' ? 1 : 3, STALE = 10 * 60000, anyOpen = () => seats.some((s) => s.link.open), others = (s) => seats.some((q) => q !== s && (q.link.open || q.code)), keep = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { return null; } };
 let frame = null, role = null, yard = null, name = keep('ph3d.name') || '', busy = false, shown = null;      // shown: whose invite is on the card
 const CAREER = Q.get('career') === '1';
 const palName = (s = one) => s.pal || (s.n > 1 ? 'the next friend' : 'your friend'), Pal = (s = one) => s.pal || 'Your friend';
