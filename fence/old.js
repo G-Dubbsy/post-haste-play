@@ -65,6 +65,22 @@ export function makeOld(J, { ground = null, inside = null, seed = 1, kind = 'cha
   return f;
 }
 
+// ── A crew without him (play/outsim.js): no scrap, it goes straight on their truck ──
+/** What is left for them: each stretch that still has mesh or rail, and each post whose stretches are bare. all: every post that is still in the ground. */
+export function oldLeft(old, all = false) {
+  if (!old) return []; const on = (r) => !r.gate && (r.mesh.state !== 'none' || r.rail.sticks.some((s) => s.home)), L = old.runs.filter(on), full = new Set(L.flatMap((r) => r.posts));
+  return [...L.map((r) => ({ id: `strip${r.id}`, kind: 'strip', old: r, cp: -1, side: old.sides[r.side] })), ...old.posts.filter((p) => p.state !== 'out' && (all || !full.has(p.id))).map((p) => ({ id: `pull${p.id}`, kind: 'pull', old: p, cp: -1, x: p.x, z: p.z }))];
+}
+/** How far a stretch is, 0 to 1: the first half rolls the mesh up from its beginning to its end, the second takes the rail down on the way back. */
+export const stripAt = (r) => (r.mesh.state === 'rolling' ? 0.5 * (1 - r.mesh.rolled / r.len) : r.mesh.state === 'none' ? 0.5 + 0.5 * r.rail.sticks.filter((s) => !s.home).length / max1(r.rail.sticks.length) : 0);
+export function strip(old, r, k) {
+  const M = r.mesh; if (k < 0.5) { for (const i of r.bays) old.bays[i].ties.fill(0); for (const i of r.posts) old.posts[i].ties = 0; Object.assign(M, { state: 'rolling', from: 1, rolled: r.len * (1 - 2 * k), rollD: 0, slack: 0 }); r.snipped = true; return; }
+  if (M.state !== 'none') { for (const i of r.bays) old.bays[i].ties.fill(0); Object.assign(M, { state: 'none', rolled: 0 }); r.rail.wire = 0; r.rolled = true; }
+  const to = r.len * 2 * (1 - k); for (const s of r.rail.sticks) if (s.home && (k >= 1 || (s.s0 + s.s1) / 2 > to)) s.home = false; if (k >= 1) { r.rail.to = 0; r.rail.fin = false; r.unrailed = true; }
+}
+export function pullOut(p, q) { Object.assign(p, { state: 'out', fill: 0, drop: 0, pull: null, lean: 0, cap: false, ties: 0, outQ: q }); Object.assign(p.hole, { depth: p.depth * 0.75, open: true, pile: 1.5, wide: 0.35 }); }
+const max1 = (n) => Math.max(1, n);
+
 /** The scrap still lying about on side i (or anywhere: i < 0). */
 export const lying = (old, i = -1) => old.scrap.filter((p) => p.st !== 'on' && (i < 0 || p.side === i));
 /** Is the old fence all down and loaded? */

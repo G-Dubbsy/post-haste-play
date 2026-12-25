@@ -15,8 +15,8 @@ const KEYS = { Space: 0, E: 3, Q: 2, R: 4, V: 7, Shift: 1, Enter: 9, H: 12, C: 1
 /** No button does these: they stay a key, and say so. Esc lets go of the mouse, and nobody with a controller holds one. M and G are on the small menu of Options (play/padcard.js). */
 const ONLY = { Esc: 'Esc key' };
 /** Keys that stand in the middle of a sentence. $: the words round them stay. In a list you go through, Q and R are the two buttons on top. */
-const SAID = [[/\bQ and R choose\b/, [4, ' and ', 5, ' choose']], [/\bE takes one\b/, [3, ' takes one']], [/\bClick the picture to look around with the mouse\b/, ['Look around with ', 'r:udlr']], [/\b(Press|press|Hold|hold|Tap|tap) (Space|Enter|Shift|E|Q|R|V|H|C|B|N|M|G)\b/, null], [/\bG sets it back\b/, [9, ' sets it back']]];
-const MAY = /\b(Space|Enter|Shift|the picture|(?:[Pp]ress|[Hh]old|[Tt]ap) [A-Z]|Q and R|E takes|G sets)\b/;
+const SAID = [[/\bQ and R choose\b/, [4, ' and ', 5, ' choose']], [/\bE takes one\b/, [3, ' takes one']], [/\bClick the picture to look around with the mouse\b/, ['Look around with ', 'r:udlr']], [/\b(Press|press|Hold|hold|Tap|tap) (Space|Enter|Shift|E|Q|R|V|H|C|B|N|M|G)\b/, null], [/\bG sets it back\b/, [9, ' sets it back']], [/\bSpace sets\b/, [0, ' sets']], [/\b(with|board,|her!|high:|low:) (Space|E|S|W|B)\b/, null]];
+const MAY = /\b(Space|Enter|Shift|the picture|(?:[Pp]ress|[Hh]old|[Tt]ap) [A-Z]|Q and R|E takes|G sets|(?:with|board,|her!|high:|low:) [ESWB])\b/;
 
 const CSS = `.pb{display:inline-block!important;min-width:0!important;padding:0!important;background:none!important;color:inherit!important;text-shadow:none;white-space:nowrap;vertical-align:baseline} .pb svg{display:inline-block;height:1.3em;width:auto;vertical-align:-.3em;overflow:visible}
 .pb u{display:inline-block;text-decoration:none;font-weight:800;font-size:.8em;line-height:1.35;padding:0 .5em;border-radius:.45em;background:#1c2126;color:#fff;box-shadow:0 0 0 1.5px rgba(255,255,255,.75);vertical-align:.08em} .pb s{text-decoration:none;margin-right:.35em}`;

@@ -9,7 +9,7 @@ import { projectAt } from './town.js';
 import { stream } from '../gen/rand.js';
 import { tidyTools } from './toolrules.js';
 import { billOf, MATERIAL } from './paid.js';
-import { FAME, WORD, ASK, RANKS, LONG, HARD, HILL, TALL } from './prices.js';
+import { FAME, WORD, ASK, RANKS, LONG, HARD, HILL, TALL, GATE, BENT } from './prices.js';
 import { wins, take, overnight } from './rival.js';
 import { tidySites, idleOn } from './site.js';
 import { tidyCrew } from './hire.js';
@@ -19,6 +19,7 @@ import { tidyStars, rankAt, review } from './stars.js';
 import { moodOf, MOODS } from './moods.js';
 import { lvlOf } from '../gen/places.js';
 import { lotSoil, soilWords } from '../fence/ground.js';
+import { BEND } from '../fence/bend.js';
 import { tidyOwn, tidyDay, newDay, book, closeDay, has, payLawn } from './spend.js';
 
 export const KEY = 'ph3d.career', V = 1;
@@ -39,8 +40,18 @@ export const hardOf = (J) => (digs(J) && HARD[J.soil]) || 0;
 export const hillOf = (J) => (J.shape === 'hill' ? HILL : 0);
 /** What hangs over the first height of a tall one, in dollars. */
 const over = (J) => (J.more || 0) * TALL.foot;
+/** What a slide gate adds, in dollars. */
+const gateOf = (J) => (J.slide ? GATE.base + J.slide * GATE.foot : 0);
+/** How many bends of a chain link line take a terminal post of their own: the same rule as the posts themselves (fence/bend.js bendsOf). The ball diamond's are in its own price. */
+export function bendsIn(J) {
+  const s = J.spec || {}, P = J.points || [], n = P.length; if (s.wood || s.temp || s.panel || s.farm || s.tall || n < 3) return 0; let k = 0;
+  for (let i = J.closed ? 0 : 1; i < (J.closed ? n : n - 1); i++) { const a = P[(i + n - 1) % n], b = P[i], c = P[(i + 1) % n], ux = b[0] - a[0], uz = b[1] - a[1], vx = c[0] - b[0], vz = c[1] - b[1], d = Math.abs(Math.atan2(ux * vz - uz * vx, ux * vx + uz * vz)) * 180 / Math.PI; if (d >= BEND.slight && Math.abs(d - 90) > BEND.square) k++; }
+  return k;
+}
+/** What the slide gate and the bends add to the price, and to the material. */
+const extra = (J) => gateOf(J) + bendsIn(J) * BENT.pays, extraMat = (J) => gateOf(J) * GATE.material + bendsIn(J) * BENT.material;
 /** The price of it, to the nearest $50. */
-export const pays = (J) => Math.round((J.feet * RATE[kindOf(J)] + over(J) + (J.old ? J.feet * RATE.tear : 0)) * (1 + hardOf(J) + hillOf(J)) / 50) * 50;
+export const pays = (J) => Math.round((J.feet * RATE[kindOf(J)] + over(J) + extra(J) + (J.old ? J.feet * RATE.tear : 0)) * (1 + hardOf(J) + hillOf(J)) / 50) * 50;
 /** How much of the going price they pay a company with this much of a name, 0 to 100: nobody knows a new one yet. */
 export const fame = (name) => FAME.start + (1 - FAME.start) * Math.min(1, Math.max(0, name) / FAME.full);
 /** Which level a Project takes before they ring for it (play/prices.js RANKS). */
@@ -48,7 +59,7 @@ export const needs = (J) => (J.big ? 4 : (J.shape === 'hill' && J.spec.farm ? 2 
 /** Every kind: for a check, and for a day that was begun before there were levels. */
 export const ALL = 9;
 /** What the material for it costs him, to the nearest $10. Taking the old fence down takes none. */
-export const material = (J) => Math.round((J.feet * RATE[kindOf(J)] * MATERIAL[kindOf(J)] + over(J) * TALL.material) / 10) * 10;
+export const material = (J) => Math.round((J.feet * RATE[kindOf(J)] * MATERIAL[kindOf(J)] + over(J) * TALL.material + extraMat(J)) / 10) * 10;
 /** Does it need post holes dug? Temp panels stand on feet. */
 export const digs = (J) => !J.spec?.temp && !(allIn(J) && !J.old);
 /** Every post driven: the ones on a deck are bolted down, so nothing here is dug. */
@@ -75,7 +86,7 @@ export function saveCompany(co, store) { try { store?.setItem(KEY, JSON.stringif
 /** old: a yard he began before there were slide gates and lines at an angle stays as it was (play/site.js sg). Of the works yards, the ones that want a slide gate. */
 const slidesAt = (seed, lot) => stream(seed, `slidegate/${lot.key}`).next() < 0.6;
 /** One call on the board: the address and what it is. A company that isn't known for that kind yet: the houses ask it for plain chain link, the farm, the storage yard, the park, the school and the ball diamond don't ring at all. From the top level on the farmer wants the whole field done. */
-export function callOf(S0, seed, lot, lvl = ALL, old = false) { let J = projectAt(S0, seed, lot, lot.field && lvl === RANKS.length - 1 ? { big: true } : lot.plan?.tall ? { shape: lvl >= lvlOf('tallstop') && lvl < ALL ? 'tallstop' : 'backstop' } : lot.works || lot.shop ? { shape: lvl >= lvlOf('slidegate') && lvl < ALL && !old && slidesAt(seed, lot) ? 'slidegate' : 'compound' } : old ? { square: true } : {}); if (J && needs(J) > lvl) J = lot.field || lot.works || lot.shop || lot.place ? null : projectAt(S0, seed, lot, { kind: 'chain', old: 'none' }); if (J) J.soil = lotSoil(seed, lot, J, S0.trees); return J && { at: lot.key, num: lot.num, street: S0.name, words: J.words, kind: kindWord(J), feet: Math.round(J.feet), pays: pays(J), mat: material(J), digs: digs(J), hard: hardOf(J), hill: hillOf(J), ground: digs(J) || J.spec?.driven ? soilWords(J.soil) : '', mood: moodOf(seed, lot), who: lot.who || '', J }; }
+export function callOf(S0, seed, lot, lvl = ALL, old = false) { let J = projectAt(S0, seed, lot, lot.field && lvl === RANKS.length - 1 ? { big: true } : lot.plan?.tall ? { shape: lvl >= lvlOf('tallstop') && lvl < ALL ? 'tallstop' : 'backstop' } : lot.works || lot.shop ? { shape: lvl >= lvlOf('slidegate') && lvl < ALL && !old && slidesAt(seed, lot) ? 'slidegate' : 'compound' } : old ? { square: true } : {}); if (J && needs(J) > lvl) J = lot.field || lot.works || lot.shop || lot.place ? null : projectAt(S0, seed, lot, { kind: 'chain', old: 'none' }); if (J) J.soil = lotSoil(seed, lot, J, S0.trees); return J && { at: lot.key, num: lot.num, street: S0.name, words: J.words, kind: kindWord(J), feet: Math.round(J.feet), pays: pays(J), mat: material(J), digs: digs(J), hard: hardOf(J), hill: hillOf(J), slide: J.slide || 0, bends: bendsIn(J), ground: digs(J) || J.spec?.driven ? soilWords(J.soil) : '', mood: moodOf(seed, lot), who: lot.who || '', J }; }
 /** The addresses still waiting for a fence, as calls. The shop is home, never a call. */
 export const openCalls = (S0, seed, done, lvl = ALL) => S0.sites.filter((l) => !l.shop && done[l.key] === undefined).map((l) => callOf(S0, seed, l, lvl)).filter(Boolean);
 /** Today's board: 3 to 5 of them, the same all day (a reload keeps it). */

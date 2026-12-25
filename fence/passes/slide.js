@@ -46,7 +46,7 @@ export function makeHang(ctx, run) {
     if (P.phase === 'walk') { player.pose = 'idle'; player.carry = null; if (goTo(P, ctx, player, p, dt, 2.7)) { P.phase = 'guide'; wait = 0.3; ph = -2.2; } return; }
     face(player, p); player.pose = 'set'; player.carry = null; if (wait > 0) { wait -= dt; return; } age += dt;
     // swaying past the rollers and back. Every pair of hands beside it takes some of it out, and so does a driver who had it lined up
-    P.hands = ctx.hands?.(p, SLIDE.near) || 0; const off = at ? Math.abs(at.side) : 0.4, wide = SWAY * (1 + 0.35 * off) / (1 + 0.55 * P.hands); ph += dt * (1.5 + 0.5 * off) / (1 + 0.25 * P.hands); P.err = Math.sin(ph) * wide; leaf.wob = P.err;
+    P.hands = ctx.hands?.(p, SLIDE.near) || 0; const off = at ? Math.abs(at.side) : 0.4, wide = SWAY * (0.4 + 0.6 * G.len / 36) * (1 + 0.35 * off) / (1 + 0.55 * P.hands); ph += dt * (1.5 + 0.5 * off) / (1 + 0.25 * P.hands); P.err = Math.sin(ph) * wide; leaf.wob = P.err;
     if (input.act?.pressed && age > EARLY) {
       const q = beatQ(P.err, 0.42); if (q < 0.3) { ctx.miss(0.6, 'missed the rollers'); ctx.kick(0.3); ctx.emit('railStep', { x: p.x, y: 3, z: p.z, q: 0.1 }); age = -0.4; return; }      // it bumped the post: have another go
       leaf.fx = Math.round(off * 10) / 10; leaf.hs = (leaf.hs || 0) + 1; worth(leaf, q); worth(leaf, q); ctx.emit('postDrop', { x: p.x, y: 3, z: p.z, q, gate: true }); ctx.kick(0.6); ctx.hit(q, PAY.hang, { x: p.x, y: H + 1.4, z: p.z }); P.progress = leaf.hs / 2; leaf.wob = 0; age = 0;

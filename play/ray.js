@@ -15,12 +15,12 @@ import { drags } from './gates.js';
 
 /** few: so many small things he lets go, and one more for every so many feet (per) of a long fence. most: he names no more than the worst so many. walk, again: seconds he needs, the first time and to look at what was put right. wait: never longer than this, also while he is still on his way (play/rayman.js). */
 export const RAY = { few: 3, per: 40, most: 8, walk: 7, again: 3, wait: 30 };
-const PUBLIC = new Set(['pool', 'park', 'playground', 'school', 'backstop', 'outfield']);
+const PUBLIC = new Set(['pool', 'park', 'playground', 'school', 'backstop', 'tallstop', 'outfield']);
 export const inspects = (J) => !!J && !J.spec?.temp && !J.spec?.farm && (PUBLIC.has(J.shape) || !!J.spec?.barb);
 
 const gateId = (r) => `gate${r.id}`;
 export function faults(fence, build) {
-  const gates = build.auto ? [] : fence.runs.filter((r) => r.gate && r.leaf && drags(r.leaf)).map((r) => { const s = fence.sides[r.side], k = r.s0 + r.len / 2; return { id: gateId(r), x: s.ax + s.ux * k, y: 5, z: s.az + s.uz * k, q: 0, say: 'This gate drags. Hang it again', redo: r.leaf.redo || 0 }; });
+  const gates = build.auto ? [] : fence.runs.filter((r) => r.gate && r.leaf && drags(r.leaf)).map((r) => { const s = fence.sides[r.side], k = r.s0 + r.len / 2; return { id: gateId(r), x: s.ax + s.ux * k, y: 5, z: s.az + s.uz * k, q: 0, say: r.leaf.slide ? 'This gate binds. Level it again' : 'This gate drags. Hang it again', redo: r.leaf.redo || 0 }; });
   const bad = build.foot ? fence.sides.flatMap((sd) => badOnes(fence, sd)).sort((a, b) => a.q - b.q) : [];      // only where he can point at one and do it again
   return { gates, bad, posts: fence.posts.filter((p) => p.state === 'set' && isBad(p.setQ)).length };
 }

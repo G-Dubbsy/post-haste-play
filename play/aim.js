@@ -87,7 +87,7 @@ export function makeAim({ scene, cam, me, y = () => 0, world, free, grabs, load,
   for (const k in SHAPE) { geo[k] = SHAPE[k](AIM.r[k]); pool[k] = []; }
   const ringOf = (k) => { const i = used[k] = (used[k] || 0) + 1; return pool[k][i - 1] || (pool[k][i - 1] = (() => { const m = new THREE.Mesh(geo[k], paper(AIM.color[k])); m.renderOrder = 5; root.add(m); return m; })()); };
   const c1 = new THREE.Mesh(flat(ring(1 - AIM.circle.line / AIM.size, 1)), paper(AIM.circle.color)), c2 = new THREE.Mesh(c1.geometry, paper(AIM.circle.color, { depthTest: false })); c1.renderOrder = 7; c2.renderOrder = 8; root.add(c1, c2);
-  const four = (color) => [0, 1, 2, 3].map(() => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-PI / 2), paper(color)); m.renderOrder = 5; root.add(m); return m; }), bars = four(AIM.color.material), down = four('#ffffff');
+  const four = (color) => [0, 1, 2, 3].map(() => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 6, 6).rotateX(-PI / 2), paper(color)); m.renderOrder = 5; root.add(m); return m; }), bars = four(AIM.color.material), down = four('#ffffff');
   /** The four sides of a box on the grass: middle, half its width and length, how it points, how wide the line is. */
   const frame = (list, x, z, h, a, b, line, k) => list.forEach((m, i) => { m.visible = k > 0; if (!m.visible) return; const c = cos(h), s = sin(h), u = i < 2 ? 0 : i === 2 ? a : -a, v = i < 2 ? (i ? b : -b) : 0, X = x + u * c + v * s, Z = z - u * s + v * c; m.position.set(X, y(X, Z) + 0.1, Z); m.rotation.y = h; m.scale.set(i < 2 ? a * 2 + line : line, 1, i < 2 ? line : b * 2 - line); m.material.opacity = k; });
   let beat = 0, cx = 0, cz = 0, fresh = true;

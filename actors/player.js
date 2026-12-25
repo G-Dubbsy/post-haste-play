@@ -129,7 +129,7 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
     if (on && !off) {
       on.obj.updateMatrixWorld(true); on.seat.getWorldPosition(seatAt); on.seat.getWorldQuaternion(seatQ); const s = on.state, act = on.act ? on.act(st) : { pose: on.pose, carry: 'none', steer: on.kind === 'truck' ? clamp(s.steer * 2.6, -1, 1) : s.steer, gas: s.gas || 0, shake: 0 };
       if (hop && person.going) { person.going.t = max(0, hop.t - dt); if (go(person, dt, { x: st.x, z: st.z, h: st.heading, act })) { wasIn = hop.dir > 0; if (!wasIn) { prev.x = st.x; prev.z = st.z; prev.heading = st.heading; } return; } off = hop.dir < 0; }
-      if (!off) { P.copy(seatAt); O.quaternion.copy(seatQ); if (on.glides) person.jump(P.x, P.z); person.update(dt, act); wasIn = true; return; }
+      if (!off) { if (on.kind === 'lift') act.aloft = s.floor; P.copy(seatAt); O.quaternion.copy(seatQ); if (on.glides) person.jump(P.x, P.z); person.update(dt, act); wasIn = true; return; }
     }
     if (wasIn) { wasIn = false; person.jump(st.x, st.z, st.heading); prev.x = st.x; prev.z = st.z; prev.heading = st.heading; }
     const px = lerp(prev.x, st.x, a), pz = lerp(prev.z, st.z, a), gy = world?.y ? world.y(px, pz) : 0; lift += (gy - lift) * min(1, dt * 14); const hh = prev.heading + wrap(st.heading - prev.heading) * a, bk = lerp(prev.back, st.back, a), want = stool(st.pose), act = { pose: st.pose || 'idle', carry: st.carry || st.prop, speed: st.speed, steer: st.steer || 0, gas: st.gas || 0 };

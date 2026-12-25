@@ -17,6 +17,8 @@ export const CAST_LOOK = {
   dot: { skin: '#c98d63', hair: '#2a1d14', top: '#2f7a4e', legs: '#3b3a44', stout: 1.05, tall: 0.94, style: 'curls', apron: '#e9dfc6', earrings: '#f2c94c', pencil: true },
   /** The inspector (play/rayman.js). */ ray: { skin: '#e9bd98', hair: '#8d8a84', top: '#eef0ee', legs: '#6b6a5c', shoes: '#2a2420', stout: 1.12, tall: 1.03, sleeves: false, glasses: '#1d1d1f', cap: true, capCol: '#1f3d63', tie: '#a3262e', stache: '#8d8a84', clip: true },
   /** The other company (play/rivaltown.js): the clothes are theirs, the face goes by the seed. */ picketly: { cap: true, capCol: '#ffffff', top: '#e2558f', legs: '#f1eef0', shoes: '#ffffff' },
+  /** The works yard (play/yardhands.js): the foreman, whoever counts the stock and whoever carries and sweeps. The face goes by the seed. */
+  foreman: { cap: true, capCol: '#f4f4f0', top: '#c9d72e', legs: '#3b4654', stout: 1.13, clip: true }, yardclerk: { top: '#e8641c', legs: '#5a5648', glasses: '#2a2a2c', clip: true }, yardhand: { cap: true, capCol: '#2f62a8', top: '#41627f', legs: '#41627f' },
   agnes: { skin: '#f0c9a4', hair: '#f4f1ea', top: '#9db7d8', legs: '#7d6f94', stout: 1.02, tall: 0.87, style: 'puff', glasses: '#8a3f6a', pearls: true, skirt: '#7d6f94', shoes: '#5a4a5e' },
 };
 export function look(seed, role, colours = {}) {
@@ -68,10 +70,13 @@ export function makePersonWith(mat) {
   return makePerson; function makePerson({ seed = 1, role = 'walker', colours = {} } = {}) {
     const L = look(seed, role, colours), key = JSON.stringify(L); let geo = looks.get(key); if (!geo) looks.set(key, geo = bodyGeo(L, key));
     const rig = makeRig(BODY, geo, mat, 5.4), B = rig.B, obj = new THREE.Group(); obj.add(rig.mesh); obj.scale.setScalar(L.tall); if (L.kid) B.head.scale.setScalar(1.24); const bag = makeBag(mat); bag.visible = false; if (L.cane) { const c = makeCane(mat); B.haL.add(c); c.position.set(0, -0.3, -0.04); } B.haR.add(bag); bag.position.set(0, -0.3, -0.04); const sign = L.clip ? { pass: makeSign(mat, true), fail: makeSign(mat, false) } : null; if (sign) { B.haL.add(makeClip(mat)); for (const k in sign) { sign[k].visible = false; sign[k].position.set(0, -0.25, 0); B.haR.add(sign[k]); } }
-    let ph = (seed % 97) / 97, t = seed % 13, V = 0, look_ = 0; const r = {}, now = {}; const ease = (k, v, rate, dt) => (now[k] = now[k] === undefined ? v : now[k] + (v - now[k]) * Math.min(1, rate * dt));
+    const prop = {}; let ph = (seed % 97) / 97, t = seed % 13, V = 0, look_ = 0; const r = {}, now = {}; const ease = (k, v, rate, dt) => (now[k] = now[k] === undefined ? v : now[k] + (v - now[k]) * Math.min(1, rate * dt));
     const arm = (q, x, z, el, tw = 0) => { const s = q === 'L' ? -1 : 1; B[`ua${q}`].rotation.set(x, tw * s, z * s, 'ZXY'); B[`fa${q}`].rotation.set(el, 0, 0); };
-    function update(dt, { speed = 0, pose = 'idle', carry = null, look: lk = 0, lookUp = 0, hips = 0, spin = 0, steer = 0, foot = 0 } = {}) {
-      t += dt; const s = speed / L.tall; V += (s - V) * Math.min(1, dt * 10); const run = clamp((V - 6) / 2.5, 0, 1), go = clamp(V / 1.4, 0, 1), stride = lerp(2.5 + V * 0.5, 3.2 + V * 0.52, run), duty = lerp(0.6, 0.36, run); if (pose !== 'bike') ph = (ph + V * dt / stride) % 1; else ph = (spin / 11) % 1; bag.visible = !!carry && !sign; if (sign) for (const k in sign) sign[k].visible = carry === k;
+    /** The broom goes through both hands and down to the ground. */
+    const hr = new THREE.Vector3(), hl = new THREE.Vector3(), DOWN = new THREE.Vector3(0, -1, 0), palm = (q, v) => obj.worldToLocal(B[`ha${q}`].localToWorld(v.set(0, -0.25, 0)));
+    function holdBroom() { obj.updateWorldMatrix(true, true); palm('R', hr); palm('L', hl).sub(hr).normalize(); if (hl.y > -0.5) hl.set(-0.1, -0.85, -0.5).normalize(); const m = prop.broom; m.position.copy(hr); m.quaternion.setFromUnitVectors(DOWN, hl); m.scale.y = clamp(hr.y / -hl.y / 4.12, 0.85, 1.25); }
+    function update(dt, { speed = 0, pose = 'idle', carry = null, look: lk = 0, lookUp = pose === 'pointup' ? 0.95 : 0, hips = 0, spin = 0, steer = 0, foot = 0 } = {}) {
+      t += dt; const s = speed / L.tall; V += (s - V) * Math.min(1, dt * 10); const run = clamp((V - 6) / 2.5, 0, 1), go = clamp(V / 1.4, 0, 1), stride = lerp(2.5 + V * 0.5, 3.2 + V * 0.52, run), duty = lerp(0.6, 0.36, run); if (pose !== 'bike') ph = (ph + V * dt / stride) % 1; else ph = (spin / 11) % 1; bag.visible = !!carry && !sign && !PROP[carry]; for (const k in PROP) { if (carry === k && !prop[k]) obj.add(prop[k] = PROP[k](mat)); if (prop[k]) prop[k].visible = carry === k; } const two = PROP[carry] ? carry : '', stroke = Math.sin(t * 3.4); if (sign) for (const k in sign) sign[k].visible = carry === k;
       const bike = pose === 'bike', mow = pose === 'mow', drive = pose === 'drive', seat = drive ? 1 : 0, a2 = ph * TAU, bob = go * (Math.sin(a2 * 2 + 0.6) * lerp(0.035, 0.1, run)), breath = Math.sin(t * 1.7) * 0.008, weight = (1 - go) * Math.sin(t * 0.42) * (bike ? 0 : 1);
       let hy = 3.1 - go * lerp(0.07, 0.2, run) + bob, hz = 0, lean = -go * lerp(0.03, 0.17, run); if (bike) { hy = lerp(3.3, 3.12, foot); hz = 0.5 - foot * 0.35; lean = lerp(-0.5, -0.12, foot); } if (mow) { lean = -0.2; } if (pose === 'pull') lean = -0.5 + Math.max(0, Math.sin(t * 7)) * 0.4; if (seat) hy = 2.2;
       B.root.position.set(weight * 0.05 + (bike ? foot * 0.22 : 0), hy, hz); B.root.rotation.set(lean * 0.4, go * Math.sin(a2) * 0.1 * (bike ? 0 : 1), weight * 0.03 + (bike ? 0 : go * Math.cos(a2) * 0.025)); B.spine.rotation.set(lean * 0.35 + breath, 0, -weight * 0.03); B.chest.rotation.set(lean * 0.25 - breath, -go * Math.sin(a2) * 0.2 * (bike ? 0 : 1), -weight * 0.02);
@@ -85,9 +90,10 @@ export function makePersonWith(mat) {
       if (bike) { const st = steer * 0.35; L_ = [0.95 - st, 0.1, 0.35, 0]; R_ = [lerp(0.95 + st, 0.35, foot), 0.1, lerp(0.35, 0.5, foot), 0]; } else if (mow) { L_ = R_ = [0.95, -0.12, 0.35, 0.1]; } else if (pose === 'pull') { R_ = [0.5 + Math.sin(t * 7) * 0.7, 0.1, 0.9, 0]; L_ = [0.9, 0, 0.3, 0]; } else if (drive) { L_ = R_ = [1.0, -0.1, 0.6, 0]; } else if (hips > 0.02 && go < 0.3) { L_ = [-0.12 * hips, lerp(0.1, 0.5, hips), lerp(0.2, 1.2, hips), hips * 1.4]; R_ = [...L_]; }
       if (L.cane && !drive) L_ = [0.12 + Math.max(0, -sw) * 0.5, 0.16, 0.1, 0];
       if (L.clip && !drive) L_ = [0.62, -0.18, 1.15, 0]; if (pose === 'board') R_ = [0.12, 2.78 + Math.sin(t * 2.2) * 0.05, 0.12, 0];
-      if (pose === 'point') R_ = [1.5, 0.12, 0.05, 0];
-      if (carry && !bike && !sign) R_ = [0.06 + sw * 0.2, 0.1, 0.12, 0]; if (pose === 'wave') R_ = [0.35, 2.35 + Math.sin(t * 9) * 0.08, 0.5 + Math.sin(t * 9) * 0.35, -0.5];
+      if (pose === 'point') R_ = [1.5, 0.12, 0.05, 0]; if (pose === 'pointup') R_ = [2.35, 0.12, 0.05, 0];
+      if (two === 'box') { L_ = R_ = [0.72, -0.16, 0.95, 0]; prop.box.position.y = bob; } else if (two === 'broom') { const s = pose === 'sweep' ? stroke : 0; L_ = [0.55 + s * 0.05, -0.35, 0.25, 0.4 + s * 0.12]; R_ = [0, -0.05, 1.7, 0.6]; } else if (carry && !bike && !sign) R_ = [0.06 + sw * 0.2, 0.1, 0.12, 0]; if (pose === 'wave') R_ = [0.35, 2.35 + Math.sin(t * 9) * 0.08, 0.5 + Math.sin(t * 9) * 0.35, -0.5];
       const rate = pose === 'wave' ? 9 : 12; for (const [q, A] of [['L', L_], ['R', R_]]) arm(q, ease(`${q}0`, A[0], go > 0.5 && !bike ? 30 : rate, dt), ease(`${q}1`, A[1], rate, dt), ease(`${q}2`, A[2], go > 0.5 ? 25 : rate, dt), ease(`${q}3`, A[3], rate, dt));
+      if (two === 'broom') holdBroom();
       look_ += (clamp(lk, -1.3, 1.3) - look_) * Math.min(1, dt * 4); const un = -(B.root.rotation.x + B.spine.rotation.x + B.chest.rotation.x); B.neck.rotation.set(un * 0.55, look_ * 0.35, 0); B.head.rotation.set(un * 0.4 + lookUp * 0.5 + Math.sin(t * 0.9) * 0.02, look_ * 0.65 + (1 - go) * Math.sin(t * 0.31) * 0.12, 0, 'YXZ');
     }
     update(0, {}); const at = new THREE.Vector3(); return { obj, update, hand(side = 1) { return B[side < 0 || side === 'left' || side === 'L' ? 'haL' : 'haR'].localToWorld(at.set(0, -0.25, 0)).clone(); }, look: L, B, height: L.tall };
@@ -101,6 +107,12 @@ const signGeo = {}; function makeSign(mat, yes) {
     for (const z of [-0.07, 0.07]) { const f = z < 0 ? 1 : -1; if (yes) { bar(-0.42 * f, 0.02, -0.12 * f, 0.36, z); bar(-0.12 * f, 0.36, 0.45 * f, -0.36, z); } else { bar(-0.38, -0.38, 0.38, 0.38, z); bar(-0.38, 0.38, 0.38, -0.38, z); } } signGeo[k] = S.geometry(); }
   const m = new THREE.Mesh(signGeo[k], mat); m.castShadow = true; return m;
 }
+/** What takes two hands: a wooden box held in front, and a yard broom. */
+const twoGeo = {}, two = (k, make) => (mat) => { if (!twoGeo[k]) { const S = new Shape(); make(S); twoGeo[k] = S.geometry(); } const m = new THREE.Mesh(twoGeo[k], mat); m.castShadow = true; return m; };
+const PROP = {
+  box: two('box', (S) => { S.set({ col: '#b98d5a', crease: 30 }).box(-0.6, 3.05, -1.75, 0.6, 3.95, -0.78); S.set({ col: '#94693a' }); for (const y of [3.02, 3.84]) S.box(-0.64, y, -1.79, 0.64, y + 0.14, -0.74); for (const s of [-1, 1]) S.box(s * 0.56 - 0.06, 3.1, -1.8, s * 0.56 + 0.06, 3.9, -0.73); }),
+  broom: two('broom', (S) => { S.set({ col: '#c9a066', crease: 50 }).limb([0, 0.55, 0], [0, -3.75, 0], 0.05, 0.05, { seg: 6, n: 1 }); S.set({ col: '#8c3b2e' }).box(-0.62, -3.86, -0.14, 0.62, -3.68, 0.14); S.set({ col: '#2f2a26' }).box(-0.6, -4.12, -0.16, 0.6, -3.86, 0.16); }),
+};
 let caneGeo; function makeCane(mat) { if (!caneGeo) { const S = new Shape(); S.set({ col: '#6b4526', crease: 40, gloss: 0.3 }).limb([0, 0.05, 0], [0, -2.3, -0.06], 0.045, 0.035, { seg: 6, n: 1 }).limb([0, 0.05, 0.12], [0, 0.05, -0.2], 0.05, 0.05, { seg: 6, n: 1 }).set({ col: '#1c1c1e' }).limb([0, -2.25, -0.06], [0, -2.36, -0.06], 0.05, 0.05, { seg: 6, n: 1 }); caneGeo = S.geometry(); } const m = new THREE.Mesh(caneGeo, mat); m.castShadow = true; return m; }
 let bagGeo; function makeBag(mat) { if (!bagGeo) { const S = new Shape(); S.set({ col: '#b98d5a', crease: 30 }).box(-0.28, -1.15, -0.45, 0.28, -0.25, 0.45); S.set({ col: '#5f8a3c' }).ball([0.05, -0.2, -0.15], [0.16, 0.16, 0.2], { seg: 6, rings: 4 }).set({ col: '#8a6a40' }).limb([0, -0.28, -0.2], [0, 0, -0.06], 0.02, 0.02, { seg: 4, n: 1 }).limb([0, -0.28, 0.2], [0, 0, 0.06], 0.02, 0.02, { seg: 4, n: 1 }); bagGeo = S.geometry(); } const m = new THREE.Mesh(bagGeo, mat); m.castShadow = true; return m; }
 

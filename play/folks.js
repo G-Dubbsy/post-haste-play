@@ -7,6 +7,7 @@
 //   the kid's ball  lands in an open hole. Throw it back before the concrete goes in: $10. Bury it: it costs you a new one
 //   a cow           on the farm: one that got out and stands on the line stops that stretch until somebody walks her off it (life/herd.js)
 //   Bernie, Dot and Agnes, and everybody whose fence you built (play/locals.js): on the street, at the door, as the neighbour who comes to talk, and as the customer with their own words
+//   the works yard  a foreman is the customer there, and a few people go about their work in it (play/yardhands.js)
 //   Picketly        the other company at work on a lot now and then: a pink van, two people in pink and a crooked fence (play/rivaltown.js)
 //   Inspector Ray   on a commercial or pool Project he drives up, walks the line and holds up a green or a red board (play/rayman.js)
 //   the big truck   somebody has something to say about it and about whoever drives it (play/roast.js): when it pulls up, now and then later, and at the shop while it is loaded
@@ -26,6 +27,7 @@ import { E } from '../shared/press.js';
 import { makeBring } from './bring.js';
 import { makeRoast, ROAST } from './roast.js';
 import { makeCrowd } from './crowd.js';
+import { makeYardHands } from './yardhands.js';
 import { makeGang, GANG_SAY } from './gang.js';
 import { makeOrders } from './orders.js';
 import { lift } from '../shared/rise.js';
@@ -66,7 +68,7 @@ export function makeFolks(X) {
   const orders = makeOrders((n) => gang.tap(n));
   const roast = makeRoast(X.seed), jest = { arrive: false, more: false, luck: [1, 1, 1], later: 1e9, up: false, driver: null, at: null, atT: 0, shop: 0, shopT: 0 };
   const home = () => { const h = T.homeOf(S.customer); return h?.ok ? h : null; }, street = () => !S.customer.field && !S.customer.works && !S.customer.place, crowd = makeCrowd({ S, life: life.state, seed: X.seed }), tips = {}; let boss2 = null, mood = null;      // mood: Career's (play/moods.js), null in Quick Build      // Career: the next Project's customer is somebody else
-  const customer = () => { const h = home(); if (!h || mood?.home === false) return null; if (h === T.customer) return A.customer; if (!boss2 || boss2.home0 !== h) { boss2 = A.hire('customer'); boss2.home0 = h; boss2.cast = h.lot.who; boss2.mode = 'inside'; boss2.hidden = true; } if (!A.people.includes(boss2)) A.people.push(boss2); return boss2; };
+  const customer = () => { const h = home(); if (!h || mood?.home === false) return null; if (h === T.customer) return A.customer; if (!boss2 || boss2.home0 !== h) { boss2 = A.hire('customer'); boss2.home0 = h; boss2.cast = h.lot.who || (h.lot.works ? 'foreman' : undefined); boss2.mode = 'inside'; boss2.hidden = true; } if (!A.people.includes(boss2)) A.people.push(boss2); return boss2; };
 
   /** Somebody goes through a list: { go: [x, z] } walk there, { do(p, dt, secs) } until it says true, { say }. Then home again. */
   function send(p, h, list, asked = false) {
@@ -87,6 +89,7 @@ export function makeFolks(X) {
   const locals = makeLocals({ S, life: life.state, seed: X.seed, send, openAt, nearest, say: (...a) => say(...a), quality: () => quality(), quiet: () => quiet(), get co() { return X.co; }, get fence() { return fence; }, get done() { return B().done; } });
   const rival = makeRival({ S, life: life.state, seed: X.seed, world: X.world, nearest, boss, say: (...a) => say(...a), quiet: () => quiet(), get co() { return X.co; } }), rivalView = makeRivalView({ scene, life: life.state, rival });      // Picketly, the other company, at work in town
   const rayman = boss && X.career ? makeRayman({ S, life: life.state, nearest, players, truck: X.truck, say: (...a) => say(...a), quiet: () => quiet(), get fence() { return X.fence; }, get build() { return X.build; }, get yard() { return X.yard; } }) : null;      // Inspector Ray in person
+  const hands = makeYardHands({ S, life: life.state, seed: X.seed, nearest, say: (...a) => say(...a), quiet: () => quiet(), get fence() { return X.fence; }, get spots() { return X.yard?.lay?.spots; } });      // the works yard: people about their work
   // ── The crew on a call of its own (Career, play/outplay.js) ──
   const out = makeOutMen({ S, life: life.state, world: X.world, nearest, players, boss, say: (...a) => say(...a), quiet: () => quiet(), truck: X.truck, get outs() { return X.outs; }, get co() { return X.co; } }), outView = makeOutView({ scene, y: X.y, out }), opt = life.state.opt; let ways = null;
   /** The cars of the town stop for their truck too: whoever else says what moves, theirs come on top. */
@@ -204,10 +207,10 @@ export function makeFolks(X) {
     if (ballAt && t > ballAt && !ball && P < 0.9) { if (balls >= FOLK.balls[rate()] || luck[1] >= FOLK.thrown[rate()]) ballAt = 1e9; else ballAt = t + (throwIn() ? R.range(110, 220) : 5); }
   }
   const F = {
-    tab, bring, gang, tips, locals, rival, rayman, out, /** Whoever is out on a call, drawn: for the tools in their hands. */ get outCrew() { return outView.crew; }, outView, get luck() { return luck; }, get tip() { return paid || 0; }, get walked() { return walked; }, /** They came out to walk the line, and nobody came along or showed them anything. */ get ignored() { return came && !walked && !shown; }, get looks() { return looks; }, get ball() { return ball; }, get talk() { return talk; }, crowd, jest, inWay, standing,
+    tab, bring, gang, tips, locals, rival, rayman, out, /** Whoever is out on a call, drawn: for the tools in their hands. */ get outCrew() { return outView.crew; }, outView, get luck() { return luck; }, get tip() { return paid || 0; }, get walked() { return walked; }, /** They came out to walk the line, and nobody came along or showed them anything. */ get ignored() { return came && !walked && !shown; }, get looks() { return looks; }, get ball() { return ball; }, get talk() { return talk; }, crowd, hands, jest, inWay, standing,
     /** For a check: bring one of them on now. */ now: (k) => (k === 'talk' ? visitor() : k === 'ball' ? throwIn() : 0),
     step(dt, input) {
-      if (X.fence !== fence) reset(); B().folk = inWay; if (boss) { crowd.step(life.state.opt.time); jest.atT -= dt; behindWheel(); shopTalk(dt); host(dt); locals.step(dt); rayman?.step(dt); } else listen(dt); rival.step(dt); if (X.outs) { alsoOurs(); out.step(dt); } bring.wish(input); bring.step(dt); gang.pointed(X.pick?.now?.key, input); gang.step(dt);
+      if (X.fence !== fence) reset(); B().folk = inWay; if (boss) { crowd.step(life.state.opt.time); hands.step(dt, life.state.opt.time); jest.atT -= dt; behindWheel(); shopTalk(dt); host(dt); locals.step(dt); rayman?.step(dt); } else listen(dt); rival.step(dt); if (X.outs) { alsoOurs(); out.step(dt); } bring.wish(input); bring.step(dt); gang.pointed(X.pick?.now?.key, input); gang.step(dt);
       if (ball) { ball.t += dt; if (ball.t > ball.f) { if (ball.s === 'in') { ball.s = 'lie'; emit('postDrop', { x: ball.bx, y: 0, z: ball.bz, q: 0.3, far: 1 }); if (dist(ball.bx, ball.bz) < 120) hud.say("The kid's ball is in one of your holes. Get it out before the concrete goes in", 5); } else if (ball.s === 'back') ball = null; } if (boss && ball?.s === 'lie' && !still(holeOf(ball))) { ball = null; say(A.kid, 'buried', 5); pay(-FOLK.buried, `The ball is in there for good. $${FOLK.buried} for a new one`); } }
       if (input?.use?.pressed && E.on && !E.point && String(E.key).startsWith('folk:')) { input.use.pressed = false; F.choices().find((c) => c.key === E.key)?.do(); }
     },

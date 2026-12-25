@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { AIM } from '../fence/look.js';
 import { plugAt } from '../fence/farm.js';
 import { lowOf } from '../fence/model.js';
+import { hasRise } from '../shared/rise.js';
 
 const { hypot, atan2, min, max } = Math, MOST = 480;
 /** What somebody has hold of, from its number (duo/points.js): a post, a bay by 1000 and its id, a brace by 2000, an old post by 3000. */
@@ -26,8 +27,10 @@ export function makeSections({ scene, y = () => 0 }) {
   const root = new THREE.Group(), K = AIM.section, box = new THREE.BoxGeometry(1, 1, 1), d = new THREE.Object3D(); root.name = 'sections'; scene.add(root);
   const layer = (opacity, order) => { const m = new THREE.InstancedMesh(box, new THREE.MeshBasicMaterial({ color: AIM.color.work, transparent: true, opacity, depthWrite: false, toneMapped: false, fog: false }), MOST); m.count = 0; m.frustumCulled = false; m.renderOrder = order; m.castShadow = m.receiveShadow = false; root.add(m); return m; };
   const mine = { line: layer(K.line, 7), tint: layer(K.tint, 6) }, theirs = { line: layer(K.friend, 7), tint: layer(K.friendTint, 6) }, rings = [], lay = (m, x, Y, z, a, b, c, h) => { if (m.count >= MOST) return; d.position.set(x, Y, z); d.rotation.set(0, h, 0); d.scale.set(a, b, c); d.updateMatrix(); m.setMatrixAt(m.count++, d.matrix); };
+  /** On a hill a straight line of ten feet cuts through the top of a bump: pieces of 2.5 ft at most, and each end of them goes up with the ground under it. */
+  const fine = (P) => { if (!hasRise()) return P; const O = [P[0]]; for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], n = Math.ceil(hypot(b[0] - a[0], b[1] - a[1]) / 2.5); for (let j = 1; j <= n; j++) O.push([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]); } return O; };
   function put(to, s, cam, tint) {      // as thin as it can be and still be a line from where he looks
-    const P = s.pts, n = P.length, w = (x, z) => min(K.most, max(K.least, hypot(cam.position.x - x, cam.position.z - z) * K.far)), low = P.map(([x, z]) => (y(x, z) || 0) + (s.low || 0) + 0.12);
+    const P = fine(s.pts), n = P.length, w = (x, z) => min(K.most, max(K.least, hypot(cam.position.x - x, cam.position.z - z) * K.far)), low = P.map(([x, z]) => (y(x, z) || 0) + (s.low || 0) + 0.12);
     for (let i = 0; i < n - 1; i++) { const [ax, az] = P[i], [bx, bz] = P[i + 1], L = hypot(bx - ax, bz - az), h = -atan2(bz - az, bx - ax), x = (ax + bx) / 2, z = (az + bz) / 2, g = (low[i] + low[i + 1]) / 2, t = w(x, z); lay(to.line, x, g, z, L, t, t, h); lay(to.line, x, g + s.h, z, L, t, t, h); if (tint) lay(to.tint, x, g + s.h / 2, z, L, s.h, 0.03, h); }
     for (const i of [0, n - 1]) { const [x, z] = P[i], t = w(x, z); lay(to.line, x, low[i] + s.h / 2, z, t, s.h + t, t, 0); }
   }

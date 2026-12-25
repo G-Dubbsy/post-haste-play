@@ -58,7 +58,7 @@ export const AIM = {
   /** slide: a wheelbarrow is taken by its grips. From this close to where he stands behind it he takes them at once, from anywhere else he steps round to them first. */
   slide: 2.6,
   /** catch: work on the fence is his from this far, when he roughly faces it and nothing lies under the circle. keep: feet another piece must be nearer before it takes over. */
-  catch: 5.5, keep: 1,
+  catch: 5.5, keep: 1, /** square: where two stretches meet, feet a stretch he looks along counts further off than one he looks square at. */ square: 1.5,
   /** section: the whole piece of fence he points at (play/section.js). line: how strong its edge is, busy: while he works on it, tint: the face of it. friend, friendTint: what the others are at. least, most: the edge in feet, far: how much it grows for each foot away. */
   section: { line: 0.8, busy: 0.3, tint: 0.07, friend: 0.26, friendTint: 0.03, least: 0.05, most: 0.16, far: 0.0032 },
   /** hose: how wide the line along a garden hose is, feet. */

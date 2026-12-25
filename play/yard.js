@@ -18,7 +18,7 @@ import { oldOn } from '../fence/old.js';
 import { stepFor } from '../fence/passes/drive.js';
 import { plugAt } from '../fence/farm.js';
 import { isUp as runUp, between } from '../fence/passes/down.js';
-import { isLong, cures } from './site.js';
+import { cures } from './site.js';
 import { makeFenceSync } from '../duo/fencesync.js';
 import { lowOf } from '../gen/slopelot.js';
 
@@ -38,7 +38,7 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
   const C = S.customer, at = (x, z) => lotToWorld(C, x, z), J = project || makeProject(S, seed, ask()), { points, inside } = J; void at;
   const trees = S.trees.filter((t) => hypot(t.x - inside[0], t.z - inside[1]) < 55 && t.near).map((t) => ({ x: t.x, z: t.z, r: 10 * t.s }));
   const ground = makeGround({ seed, along: points, trees, from: S.customer.from, kind: J.soil || askSoil() || 'easy', low: lowOf(S, J) }), fence = oldOn(makeFence({ points, ground, inside, gates: J.gates, closed: J.closed, pads: J.pads || [], spec: J.spec, house: J.house, gaps: J.gaps, pads: J.pads || [] }), J, { ground, inside, seed }), free = (x, z) => world.free(x, z, 1, (s) => /^yard|traffic/.test(s.tag || '')), st = me.state;
-  if (keep && isLong(J)) { fence.cure = cures(J); fence.book = makeFenceSync(fence, { boss: true }); }      // Career: one of several days (play/site.js)
+  if (keep) { fence.cure = cures(J); fence.book = makeFenceSync(fence, { boss: true }); if (fence.old) fence.old.book = makeFenceSync(fence.old, { boss: true }); }      // Career: any yard may have to stay as it stands: one of several days, or one a crew of his began (play/site.js staysOpen)
   S.cut = fence.posts.map((p) => [p.x, p.z]);      // where a post goes through the front path the path is sawn out (play/place.js)
   fence.freeAt = (x, z) => world.free(x, z, 0.8, (s) => /^yard|traffic|auger/.test(s.tag || ''));      // nobody pulls mesh from inside the house
   fence.wallTo = (ax, az, bx, bz) => !!world.cross?.(ax, az, bx, bz);      // somebody's fence, ours, or the house between two places

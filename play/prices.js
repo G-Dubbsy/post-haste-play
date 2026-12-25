@@ -38,7 +38,7 @@ export const EXTRAS = [
 ];
 /** A crew sent out on its own (play/out.js, play/outsim.js). men: no fewer than that. Seconds of the day: start: loading and the drive, trip: every load more than the first, fetch: a walk to the pile, gate: hanging one. gatePay: what a gate counts in the grades.
  *  gas: dollars for the truck, each time it goes out. late: done after sundown, their wages for it on top, as a part of the day's. slip: how often something goes wrong with a man who does not care at all: back: they have to go back the next day (fix: how long that takes), broke: something is broken, from and to: what that costs. lawn: feet of ruts for every foot of fence. */
-export const OUT = { men: 2, start: 90, trip: 75, fetch: 6, gate: 70, gatePay: 60, gas: 60, late: 0.5, fix: 240, back: 0.75, broke: 0.6, from: 60, to: 240, lawn: 0.8, most: 10800 };
+export const OUT = { men: 2, start: 90, trip: 75, fetch: 6, gate: 70, gatePay: 60, gas: 60, late: 0.5, fix: 240, back: 0.75, broke: 0.6, from: 60, to: 240, lawn: 0.8, most: 10800, day: 2160, tear: { foot: 1.1, post: 16, pays: 3, pull: 18 } };      // day: seconds in a man's day, for one who is called off: he is paid by the hour then. tear: an old fence, seconds a foot to strip it and to pull a post, for one middling man, and what that work counts for, as when you do it yourself
 /** Buying on payments (play/spend.js): trucks, trailers and machines from this price on. down: a part of the price today. days: how many day sheets it is on. more: what it all comes to on top of the cash price.
  *  fee: a payment missed costs this part of the payment, at least so many dollars. miss: so many missed in a row, and they come and take it back. most: no more things on payments at a time. own: something with its own terms. */
 export const PAY = { from: 5000, down: 0.1, days: 30, more: 0.12, fee: 0.15, feeMin: 25, miss: 3, most: 3, own: { rigpig: { days: 84, more: 0.28, say: '84 payments, just like it says on the back window.' } } };
@@ -78,6 +78,11 @@ export const DRIVE = { quick: 40, clean: 20 };
 export const HILL = 0.15;
 /** A tall fence: every foot of fence that hangs over the first height (J.more), dollars, and how much of that is material. The big posts, their concrete and the braces are in it. */
 export const TALL = { foot: 75, material: 0.47 };
+
+/** A cantilever slide gate (J.slide: 20 or 24, the opening in feet), on top of the yard by the foot. base: its three big posts, their concrete, the rollers and the catches. foot: every foot of opening, for the frame and its mesh. material: how much of that is material. */
+export const GATE = { base: 1400, foot: 95, material: 0.5 };
+/** A bend a line post can't do (fence/bend.js, from 15 degrees up): a terminal post, bent bands, a tension bar each way and swivel rail ends. pays: on top for each, material: how much more it costs him. */
+export const BENT = { pays: 60, material: 40 };
 
 /** Money that goes out whatever you buy. wage: a day for each helper who works beside you. shop: a day. rut: a foot of rutted lawn. rutMost: the most for one Project. armful: what the yard crew asks for every armful you leave them to load (play/shopload.js). fetch: for coming out to a finished Project for what was left there, and the armfuls on top. */
 export const COST = { wage: 140, shop: 60, rut: 0.5, rutMost: 250, armful: 5, fetch: 40 };

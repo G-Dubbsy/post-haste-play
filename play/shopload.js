@@ -55,7 +55,7 @@ export function makeShopLoad({ X, co, shop, homes, curb, inShopBox, site, room, 
     } return items;
   }
   /** What the Project still wants and nobody has: not on the truck, in a box, in anybody's arms or lying anywhere. */
-  function missing(L) { const n = {}; for (const k of KINDS) { const pal = L.pal?.(k)?.k; const want = L.spots.reduce((a, sp) => a + max(0, (sp.want[k] || 0) - (sp.used[k] || 0) - (sp.have[k] || 0)), 0); n[k] = max(0, want - (L.onTruck[k] || 0) - L.loose.reduce((a, q) => a + (q.k === k ? q.n : 0), 0) - (L.arm?.k === k ? L.arm.n : 0) - (pal === k ? ARM[k][0] : 0)); } return n; }
+  function missing(L) { const n = {}; for (const k of KINDS) { const want = L.spots.reduce((a, sp) => a + max(0, (sp.want[k] || 0) - (sp.used[k] || 0) - (sp.have[k] || 0)), 0); n[k] = max(0, want - (L.onTruck[k] || 0) - L.loose.reduce((a, q) => a + (q.k === k ? q.n : 0), 0) - (L.arm?.k === k ? L.arm.n : 0) - (L.held?.(k) || 0)); } return n; }
   function putOut(n, T = []) {
     const L = haul.load, was = new Map(lying().map((q) => [q.k, q])), items = [...KINDS.filter((k) => n[k] > 0 && !was.has(k)).map((k) => ({ k, n: n[k], size: X.fence.spec.temp && (k === 'panel' || k === 'gate') ? FLAT : SIZE[k] })), ...(T.length ? [{ T, size: [T.length * 2, 2.5] }] : [])];
     for (const k of KINDS) if (n[k] > 0 && was.has(k)) L.more(was.get(k), n[k]);
@@ -72,7 +72,7 @@ export function makeShopLoad({ X, co, shop, homes, curb, inShopBox, site, room, 
     first(L) {
       const all = { ...L.onTruck, ...(L.frame ? { gate: 0 } : null) }; for (const k of KINDS) L.onTruck[k] = 0; if (inShopBox()) { L.refresh(); on = true; putOut(all, [...(X.kit?.list.values() || [])].filter((t) => t.s === 'a' && !BIG[t.id].always)); sayT = 0.4; return; }
       // straight on from another Project: the crew brings a load out, and the rest waits at the shop
-      const f = more(all), left = {}; let n = 0; for (const k of KINDS) { L.onTruck[k] = f[k] || 0; left[k] = max(0, all[k] - L.onTruck[k]); n += ceil(L.onTruck[k] / ARM[k][0]); } L.refresh(); putOut(left); pay(n * COST.armful); hud.say(`The yard crew brought the load out: ${cash(n * COST.armful)}. At the shop you can load it yourself`, 6);
+      const f = more(all), left = {}; let n = 0; for (const k of KINDS) { L.onTruck[k] = f[k] || 0; left[k] = max(0, all[k] - L.onTruck[k]); n += ceil(L.onTruck[k] / ARM[k][0]); } L.refresh(); putOut(left); if (!n) return; pay(n * COST.armful); hud.say(`The yard crew brought the load out: ${cash(n * COST.armful)}. At the shop you can load it yourself`, 6);
     },
     visit() { const L = haul.load; if (!L || on || !inShopBox()) return; const n = missing(L); putOut(n); if (lying().length) { on = true; sayT = 0.4; } },
     crew() {
@@ -90,8 +90,8 @@ export function makeShopLoad({ X, co, shop, homes, curb, inShopBox, site, room, 
     /** On the right: every kind, how many of it are on the truck, then the tools and what the crew would ask. */
     list() {
       const L = haul.load; if (L && tidy()) { const A = about(); if ((costT -= 1) < 0) { costT = 20; cost = fetchFee(A); } const T = [...A.tools.map((t) => up(BIG[t.id].the.replace('the ', ''))), ...(A.carts.length ? [A.carts.length > 1 ? `${A.carts.length} wheelbarrows of concrete` : 'Wheelbarrow of concrete'] : []), ...KINDS.filter((k) => A.piles.some((q) => q.k === k)).map((k) => up(name(k)))]; return T.length ? ['Clean up: load the truck', ...T, `Leave it and the yard crew picks it up: ${cash(cost)}`] : ['All cleaned up']; }
-      if (!on || !L) return null; const n = rest(), pal = L.pal?.(), out = [], done = []; if ((costT -= 1) < 0) { costT = 20; cost = SL.fee; }
-      for (const k of KINDS) { const t = L.onTruck[k] || 0, a = (L.arm?.k === k ? L.arm.n : 0), all = t + a + n[k]; if (!all && pal?.k !== k) continue; if (n[k] || a) out.push(`${up(name(k))}: ${t} of ${all}`); else done.push(name(k)); }
+      if (!on || !L) return null; const n = rest(), out = [], done = []; if ((costT -= 1) < 0) { costT = 20; cost = SL.fee; }
+      for (const k of KINDS) { const t = L.onTruck[k] || 0, a = (L.arm?.k === k ? L.arm.n : 0) + (L.held?.(k) || 0), all = t + a + n[k]; if (!all) continue; if (n[k] || a) out.push(`${up(name(k))}: ${t} of ${all}`); else done.push(name(k)); }
       for (const t of tools()) out.push(up(BIG[t.id].the.replace('the ', ''))); const full = n && KINDS.every((k) => !n[k] || !space(k, 1)) && KINDS.some((k) => n[k]);
       return [full ? 'The truck is full. Drive off' : out.length ? 'Load the truck' : 'All loaded. Drive off', ...out, ...(done.length ? [`On the truck: ${done.join(', ')}`] : []), ...(out.length && cost ? [`Drive off and the crew loads the rest: ${cash(cost)}`] : [])];
     },
@@ -107,8 +107,8 @@ export function makeShopLoad({ X, co, shop, homes, curb, inShopBox, site, room, 
       const pal = L.pal?.()?.k, d = (q) => hypot(q.x - st.x, q.z - st.z), Q = [...lying().filter((q) => space(q.k, 1)).map((q) => ({ x: q.x, z: q.z, w: d(q) + (q.k === pal ? 40 : 0), t: up(name(q.k)) })), ...tools().map((t) => ({ x: t.x, z: t.z, w: d(t) + 6, t: up(BIG[t.id].the.replace('the ', '')) }))].sort((a, b) => a.w - b.w)[0];
       return Q ? { h: K('B', 'The shop and the yard crew'), mark: [Q.x, 3, Q.z, Q.t] } : { h: '', mark: to };
     },
-    /** Where the day begins: on foot between the truck and the piles. */
-    stand() { const [cx, cz] = lotToWorld(shop, 0, -14), T = truck.at(0, 7), a = atan2(cx - T.x, cz - T.z); for (const r of [13, 15, 17, 11]) for (const k of [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9]) { const x = T.x + sin(a + k) * r, z = T.z + cos(a + k) * r; if (world.free(x, z, 1.2) && !(duo?.mates || []).some((m) => m.state && hypot(m.state.x - x, m.state.z - z) < 3)) return [x, z, atan2(-(cx - x), -(cz - z))]; } return null; },
+    /** Where the day begins: on foot between the truck and the piles. Everybody gets there in the same moment and has not seen the others yet, so each takes the free place of his own number, 3 ft or more from the ones before it. */
+    stand() { const [cx, cz] = lotToWorld(shop, 0, -14), T = truck.at(0, 7), a = atan2(cx - T.x, cz - T.z), L = [], n = duo?.no || 0; for (const r of [13, 15, 17, 11]) for (const k of [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9]) { const x = T.x + sin(a + k) * r, z = T.z + cos(a + k) * r; if (!world.free(x, z, 1.2) || L.some((q) => hypot(q[0] - x, q[1] - z) < 3)) continue; L.push([x, z, atan2(-(cx - x), -(cz - z))]); if (L.length > n) return L[n]; } return L.at(-1) || null; },
   };
   function greet() { hud.say('Load the truck. What you leave behind, the yard crew charges for', 6); }
   return SL;

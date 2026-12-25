@@ -162,7 +162,7 @@ export function makeDuo(role) {
         case 'tool': P.build.kit?.remote(v, S.id); return;      // the big tools (play/tools.js)
         case 'hose': P.wrap?.apply(v, S.n); return;      // the number of who asks: the host is 0 (play/hoselay.js)
         case 'folk': P.folks?.act(v, S.n, S.id); return;      // the customer, the neighbours, the ball (play/folks.js)
-        case 'haul': P.haul?.remote(v); return;
+        case 'haul': P.haul?.remote(v, S.n); return;
       }
       if (S.rec && mh.act) { S.body.state.carry = S.held; mh.act(S.rec, m.w, m.w === 'pullOut' ? heardName(S, v) : v?.s ? { ...v, s: heardName(S, v.s) } : v); S.held = S.body.state.carry; } return;
     }

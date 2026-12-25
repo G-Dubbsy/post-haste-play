@@ -111,6 +111,7 @@ export function makeGang(X, { say, ask }) {
   function host(dt) {
     const owed = !B().pass; for (const g of men) {
       g.t += dt; if (X.away?.(g.man.id)) { if (!g.off) { drop(g); hand(g); g.order = null; g.off = true; g.c.give([wait(99)]); } g.c.state.x = OFF; g.c.state.z = OFF; continue; } if (g.off) { g.off = false; [g.c.state.x, g.c.state.z] = X.help.roam(1.6, 9); rest(g); }
+      if (!g.keen && X.keen?.has(g.man.id)) { g.keen = true; give(g, ['', -1]); }      // he was at it here before you came: he carries on
       if (owed) { for (const k in g.owed) B()[k] = (B()[k] || 0) + g.owed[k]; if (Object.keys(g.owed).length) g.owed = {}; }      // a player's own piece of work is paid by what comes in while he is at it, so this waits until he is done
       const p = rec(g); if (p) p.working = g.w === 1 && p.mode === 'free'; if (!g.order) continue; if (B().done) { drop(g); g.order = null; rest(g); continue; }
       if (!up(g) && !(g.u && byPlayer(g.u))) continue;      // he ducks, laughs or lies in the grass: he goes on with it, unless he landed too far from it (work)

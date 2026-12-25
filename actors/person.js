@@ -23,7 +23,7 @@ import { makeRng } from '../shared/rng.js';
 import { mats, blob } from './mats.js';
 import { makeProp } from './props.js';
 import { BONES, B, ARM, LEG, ANKLE, BALL, HEEL, dressUp, makeBody } from './body.js';
-import { K, NCH, SIDES, POSES, PROP_FOR, PERSON_POSES, locomotion, stool } from './poses.js';
+import { K, NCH, SIDES, POSES, PROP_FOR, PERSON_POSES, locomotion, stool, FENCE } from './poses.js';
 export { PERSON_POSES };
 
 const { PI, sin, cos, min, max, abs, hypot, exp } = Math;
@@ -123,8 +123,10 @@ export function makePerson({ seed = 1, role = 'crew', colours = {}, shadow = tru
 
   /** Once per drawn frame. steer, gas (-1..1) and shake (ft) only matter for drive, operate and bike. */
   let mounts = { f: 1, r: 0, d: 0, k: 1, low: 0, box: null }, step = null;      // the step stool, for a fence too tall to reach: made the first time it is wanted
-  function update(dt, { pose = 'idle', carry = null, speed = 0, steer = 0, gas = 0, shake = 0, mount = null } = {}) {
-    if (mount) mounts = mount; const box = pose === 'mount' && mounts.box, up = box ? box[0] : stool(pose); if (up && !step) { step = new THREE.Mesh(new THREE.BoxGeometry(1.5, up, 1.1), new THREE.MeshStandardMaterial({ color: '#d9a62e', roughness: 0.7 })); step.position.set(0, -up / 2, -0.2); obj.add(step); } if (step) { step.visible = !!up; if (box) step.position.set(0, box[1], box[2]); else step.position.set(0, -up / 2, -0.2); }
+  /** aloft: how high the floor he works from is, on the scissor lift. The rail is 5 ft over that floor at every stop: no step box, and his arms are not over his head. */
+  function update(dt, o = {}) { if (!o.aloft) return move(dt, o); const top = FENCE.top; FENCE.top = 5; move(dt, o); FENCE.top = top; }
+  function move(dt, { pose = 'idle', carry = null, speed = 0, steer = 0, gas = 0, shake = 0, mount = null, aloft = 0 } = {}) {
+    if (mount) mounts = mount; const box = pose === 'mount' && mounts.box, up = box ? box[0] : stool(pose); api.aloft = aloft; if (up && !step) { step = new THREE.Mesh(new THREE.BoxGeometry(1.5, up, 1.1), new THREE.MeshStandardMaterial({ color: '#d9a62e', roughness: 0.7 })); step.position.set(0, -up / 2, -0.2); obj.add(step); } if (step) { step.visible = !!up; if (box) step.position.set(0, box[1], box[2]); else step.position.set(0, -up / 2, -0.2); }
     dt = clamp(dt || 0, 1e-4, 0.1); m.clock += dt; walkFeet(dt);
     glanceIn -= dt; if (glanceIn < 0) { glanceIn = 1.6 + (m.clock * 7.31 % 1) * 3.4; glanceTo = (m.clock * 3.77 % 1) < 0.45 ? 0 : (m.clock * 5.13 % 1 - 0.5) * 1.4; } m.glance += (glanceTo - m.glance) * ease(dt, 4);
     if (pose === 'bike') crank = (crank + (speed || m.v) * dt / 2.6) % (PI * 2);

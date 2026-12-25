@@ -123,13 +123,13 @@ export function makeGrabs({ me, world, truck, trailer, rigs, yard, kit, load, ha
     /** How far it is from him: to the thing itself, not to its middle. */
     from: (o, x, z) => (o.area ? outside(o.area, x, z) : o.zone ? far(o.zone, x, z) : hypot(o.x - x, o.z - z)),
     /**
-     * Nothing under the circle: the piece of work he stands at and roughly faces. For a stretch that is anywhere from its end post to its ring. The one nearest to the circle, so at a corner the side he looks at, and the
+     * Nothing under the circle: the piece of work he stands at and roughly faces. For a stretch that is anywhere from its end post to its ring. The one nearest to the circle, and at a corner or a bend the side he looks square at, not the one he stands beside (AIM.square). The
      * one it was stays until another is clearly nearer or he turns away from it (AIM.catch, AIM.keep).
      */
     facing(L, x, z, h, was = null) {
       let b = null, bs = 1e9; const fx = -sin(h), fz = -cos(h); for (const o of L) {
         if (o.s !== 'job') continue; const kept = o.key === was, G = o.ends, ax = G ? G[0] : o.pt.x, az = G ? G[1] : o.pt.z, ux = (G ? G[2] : o.x) - ax, uz = (G ? G[3] : o.z) - az, n = ux * ux + uz * uz, k = n && !o.pt.r ? max(0, min(1, ((x - ax) * ux + (z - az) * uz) / n)) : 1, dx = ax + ux * k - x, dz = az + uz * k - z, d = hypot(dx, dz), mx = ax + ux * 0.5 - x, mz = az + uz * 0.5 - z, c = max(d ? (dx * fx + dz * fz) / d : 1, (mx * fx + mz * fz) / (hypot(mx, mz) || 1)), cx = x + fx * AIM.ahead, cz = z + fz * AIM.ahead, j = n && !o.pt.r ? max(0, min(1, ((cx - ax) * ux + (cz - az) * uz) / n)) : 1, off = hypot(ax + ux * j - cx, az + uz * j - cz);
-        if (d > AIM.catch + (kept ? 0.8 : 0) || (d > 1.2 && c < (kept ? 0.2 : 0.45))) continue; const v = off + d * 0.3 - (kept ? AIM.keep : 0); if (v < bs) { bs = v; b = o; }
+        if (d > AIM.catch + (kept ? 0.8 : 0) || (d > 1.2 && c < (kept ? 0.2 : 0.45))) continue; const v = off + d * 0.3 + (n ? AIM.square * abs(ux * fx + uz * fz) / Math.sqrt(n) : 0) - (kept ? AIM.keep : 0); if (v < bs) { bs = v; b = o; }
       } return b;
     },
     next(k, x, z) { let b = null, bd = AIM.pile; for (const o of last) if (o.k === k && o.e && !o.area) { const d = far(o.zone, x, z); if (d < bd) { bd = d; b = o; } } return b; },

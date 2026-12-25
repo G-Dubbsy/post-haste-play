@@ -44,7 +44,7 @@ export function mapHtml({ S, co, calls, truck = null, cash = (v) => `$${v}` }) {
 <div class="tmap"><svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg"><path d="${roads}" stroke="#9aa0a4" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M${IN} ${MID}H${W - 24}" stroke="#7f868b" stroke-width="9"/>${farm ? `<path d="M${FAR} ${MID}H${IN}" stroke="#7f868b" stroke-width="7" stroke-dasharray="9 6"/>` : ''}<path d="${homes}" fill="#b98f6c"/>${areas}<text x="${IN + 6}" y="${MID + 4}" class="street" style="fill:#fff">${S.name}</text>${shown.map(pin).join('')}${T}</svg></div>
 <div class="mapkey">${key}</div><p id="pinsay">${n('open') ? `${n('open')} ${n('open') === 1 ? 'address' : 'addresses'} in this part of town still to come.` : ''} Tap a pin to see what it is.</p>`;
 }
-/** A tap on a pin, or Enter on it. pins: pinsOf of the same town. */
+/** A tap on a pin, or Enter on it. With a controller it is enough to go to it (play/padcard.js). pins: pinsOf of the same town. */
 export function wireMap(el, { S, co, calls }) {
   const P = new Map(pinsOf({ S, co, calls }).map((p) => [p.at, p])), esc = (s) => String(s).replace(/[<>&]/g, (c) => `&#${c.charCodeAt(0)};`);
   for (const g of el.querySelectorAll('[data-pin]')) { const go = () => { for (const o of el.querySelectorAll('.pin.on')) o.classList.remove('on'); g.classList.add('on'); const p = P.get(g.dataset.pin); el.querySelector('#pinsay').innerHTML = p.k === 'shop' ? '<b>The shop</b>' : `<b>${p.num} ${S.name}</b>: ${esc(p.say)}`; }; g.addEventListener('click', go); g.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.stopPropagation(); go(); } }); }

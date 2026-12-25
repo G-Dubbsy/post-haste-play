@@ -99,7 +99,8 @@ function layout(S, shape, R, try_ = 0) {
       return { pts: [[x, zf], [cw, zf], [cw, zb], [x, zb]], gates: [{ side: 0, at: g, width: 20 }], gate: '20 ft double drive gate', house: true, drive: true, barb: 3, mid: [H.dock.x + 26, (zf + zb) / 2 - 2], start: [H.dock.x + 26, zf - 12] };
     }
     case 'slidegate': {                                 // the same yard, shut by a gate that rolls sideways on two big posts (fence/slide.js): the opening at the end by the building, the tail behind the fence beside it
-      if (H.layout !== 'shop') return null; const x = H.x1 + 0.45, zf = H.dock.front, zb = H.dock.back, g = H.dock.x - x, side = cw - x; for (const w of R.chance(0.5) ? [24, 20] : [20, 24]) { const tail = Math.ceil(w * SLIDE.tail), at = max(g, w / 2 + 2.5); if (at + w / 2 + tail > side - 2 || at + w * 1.5 + tail > side + 8) continue;
+      if (H.layout !== 'shop') return null; const x = H.x1 + 0.45, zf = H.dock.front, zb = H.dock.back, g = H.dock.x - x, side = cw - x; const two = R.chance(0.5) ? [24, 20] : [20, 24]; for (const w of side > SLIDE.long ? [30, ...two] : two) { const tail = Math.ceil(w * SLIDE.tail), at = max(g, w / 2 + 4.6); if (at + w / 2 + tail > side - 2 || at + w * 1.5 + tail > side) continue;      // open, all of it stays short of the corner
+       
         return { pts: [[x, zf], [cw, zf], [cw, zb], [x, zb]], gates: [{ side: 0, at, width: w, slide: 1, tail }], gate: `${w} ft cantilever slide gate`, slide: w, house: true, drive: true, barb: 3, mid: [H.dock.x + 26, (zf + zb) / 2 - 2], start: [H.dock.x + 26, zf - 12] }; }
       return null;
     }

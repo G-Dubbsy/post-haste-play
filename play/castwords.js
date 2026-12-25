@@ -55,11 +55,12 @@ CAST.picketly = {
     street: ['The app says it\'s straight', 'Straight is an extra. It\'s in the menu', 'We don\'t dig deep. We dig fast', 'What\'s a level? Is that the premium plan?', 'Our string line is on back order', 'Four stars! It was meant to be out of a hundred', 'It leans so the wind has less to do', 'You use concrete? Like, every time?', 'I started today. I\'m the senior one', 'They asked for chain link. The app only has this one', 'The app says we were done an hour ago', 'If it falls over, there\'s a button for that', 'Nice truck. Ours has a charger for phones'],
   },
 };
-/** Inspector Ray (play/rayman.js). hello, waiting: he stands by the fence. see_: at a place on the line: a gate that drags, a bad one, a fine one, something that was put right. fail, pass, pass_first, pass_posts (some posts stand crooked): what he makes of it. */
+/** Inspector Ray (play/rayman.js). hello, waiting: he stands by the fence. see_: at a place on the line: a slide gate that rolls (roll) or binds (bind), the top of a tall fence, a gate that drags, a bad one, a fine one, something that was put right. fail, pass, pass_first, pass_posts (some posts stand crooked): what he makes of it. */
 CAST.ray = {
   name: 'Inspector Ray', note: 'from the town. Has a clipboard, and a clipboard for the clipboard', mood: 'picky', pace: 7,
   say: {
     hello: ['Ray. From the town. Don\'t mind me. Everybody minds me', 'Take your time. I have eleven forms to fill in', 'I\'ll be here. With the clipboard. We come as a pair'], waiting: ['I\'m not in a hurry. The town pays by the hour', 'I measured my lunch while you worked. It passed', 'My wife says I can\'t turn it off. I gave her a 7 for that'],
+    see_roll: ['Open. Shut. I could do this all day. I did, once', 'It rolls. Quietly. I don\'t trust quiet', 'Nothing under it. I looked. Twice'], see_bind: ['Hear that? That\'s a gate asking for help', 'It binds. A gate this size should roll with one finger'], see_tall: ['Twenty-four feet. I brought my long tape and my good neck', 'That\'s a lot of fence between a ball and a window'],
     see_gate: ['This gate drags. I heard it from the car', 'A gate should swing. This one is plowing'], see_bad: ['No. Not this one', 'Hm. I\'m writing that down', 'Somebody did this one with their eyes closed', 'This one goes on page two'], see_fine: ['Hm. Fine', 'I have nothing to write. I don\'t like that', 'Straight. Annoyingly straight'], see_again: ['Better', 'Now that I can sign', 'Was that so hard?'],
     fail: ['Red. Fix what I pointed at, then we talk', 'Not today. It\'s all on the form. In triplicate', 'I can\'t sign this. I tried. The pen refused'], pass: ['Green. Signed, stamped, dated. My favourite part', 'It passes. I\'m as surprised as you are'],
     pass_first: ['Green, first time. I\'ll have to sit down in the car', 'First time! I brought the red one for nothing'], pass_posts: ['Green. I saw the posts, though. I wrote them down', 'It passes. The posts and I will never be friends'],
@@ -106,6 +107,25 @@ export const STORY = {
     { top: 3, card: 'Ray gave your company its own tab in his binder. Dot says only two others ever had one, and one of those was a bridge.', say: ['You have a tab now. Blue. I don\'t hand out blue'] },
     { top: 4, card: 'Ray was seen smiling at one of your gates. Three people saw it. He has asked for their names.', say: ['It was the sun. I was squinting. Put that away', 'It latched. By itself. I went back at night to see it again'] },
   ],
+};
+/** The foreman of a works yard, the customer there (play/folks.js). */
+CAST.foreman = {
+  name: 'The foreman', note: 'runs the works yard, and three radios', mood: 'rush', pace: 5,
+  say: {
+    hello: ['You the fence? Good. Walk with me, I\'ve got a truck at nine', 'Finally. Things walk out of this yard. Pallets don\'t have legs. Come on'],
+    way: ['Along here. Mind the drums. I don\'t know what\'s in them either', 'Straight down here. Straight like a fence, not straight like my crew says it', 'Right on this line. Nobody parks on it. I told them. They parked on it'],
+    gate: ['Gate here. A truck has to fit. A truck and a driver who thinks he fits', 'And this is the gate. It gets opened forty times a day and closed twice'],
+    end: ['That\'s the lot. Questions? Good. I\'ve got a phone ringing somewhere', 'That\'s it. Eight feet, barbed wire, and a gate that shuts. I ask for so little'], alone: ['Walk it yourself, then. I\'ve got a forklift to find'],
+    good: ['Now that keeps pallets in', 'Straight. I\'d hire you, but then who\'d build the fence', 'Look at that. I\'m going to make them all look at that'], fair: ['It\'ll hold. Tidy up the next one', 'All right. I\'ve signed for worse. This morning, in fact'], poor: ['My forklift driver parks straighter than that. He doesn\'t park straight', 'Is that the plan or is that the accident?'],
+    nice: ['Somebody film that', 'That\'s how it\'s done! Did you all see how it\'s done?'], ouch: ['I didn\'t see that. The insurance form has too many pages', 'And that\'s why we wear the hats'], bare: ['Holes I can make myself. Call me when there\'s steel in the air'],
+    tip: ['Done and I didn\'t have to phone you once. Here', 'For the crew. Coffee. The real kind, not ours'], none: ['It shuts. That\'s what I paid for'],
+  },
+};
+/** The people at work in a works yard (play/yardhands.js), to whoever walks up. */
+export const YARDS = {
+  count: ['Forty-one. Forty-two. Hello. One. Two', 'The list says eleven. The shelf says nine. The shelf always wins', 'I count it every day. It\'s never the same yard', 'If you see a yellow drum, don\'t. Just tell me where'],
+  carry: ['This goes there. Yesterday it went back', 'Heavy? No. Awkward? Also my middle name', 'It says this side up. It doesn\'t say which this', 'Ask me what\'s in it. No, really, do you know?'],
+  sweep: ['Dust comes in by the gate. So, thank you', 'I had this clean once. A Tuesday', 'Will it keep the leaves out? Ask him if it keeps the leaves out', 'Mind the pile. That\'s the morning\'s work'],
 };
 /** The hired crew on a call of its own (play/outmen.js), when you come by. work: while they are at it. fix: back to put something right. done: on their way to the truck. */
 export const OUTS = {

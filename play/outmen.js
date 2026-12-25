@@ -37,7 +37,8 @@ export function makeOutMen(X) {
   const blocked = (r, out = false) => { const { dir, s } = r.spot, K = X.truck?.state; return [...X.players(), K].some((o) => { if (!o || o.x === undefined) return false; const big = o === K || o.mode === 'truck', d = (o.x - r.x) * dir, end = out ? 1e9 : r.d; return d > 0 && d < min(22 + r.v * r.v / 20, end + 11) + (big ? 10 : 1) && abs(o.z - T.bend(o.x) - across(s, max(0, r.d + (out ? d : -d)))) < (big ? 6.4 : 5.2); }); };
   /** The two spots where a man who came back has something to put right: at a gate first, or along the front. */
   function fixAt(r, L) {
-    const f = unpack(X.co?.done?.[L.at] || ''), S = []; if (f?.sides?.length) { const g = f.runs?.find((q) => q.gate), add = (s, k) => S.push([s.ax + s.ux * k + s.nx * 2.2, s.az + s.uz * k + s.nz * 2.2, atan2(s.nx, s.nz)]); if (g) add(f.sides[g.side], g.s0 + g.len / 2); add(f.sides[0], f.sides[0].len * 0.35); add(f.sides.at(-1), f.sides.at(-1).len * 0.6); }
+    const f = unpack(X.co?.done?.[L.at] || '') || X.outs?.sims?.get?.(L.at)?.fence, S = [];      /* a friend's page has no fence in its book for what was built today: the one it worked out itself is the same */
+    if (f?.sides?.length) { const g = f.runs?.find((q) => q.gate), add = (s, k) => S.push([s.ax + s.ux * k + s.nx * 2.2, s.az + s.uz * k + s.nz * 2.2, atan2(s.nx, s.nz)]); if (g) add(f.sides[g.side], g.s0 + g.len / 2); add(f.sides[0], f.sides[0].len * 0.35); add(f.sides.at(-1), f.sides.at(-1).len * 0.6); }
     else { const l = lineOf(L.lot), z = (l.front ?? 0) - 4; for (const x of [0, l.cw * 0.5]) S.push([...lotToWorld(L.lot, x, z), 0]); } return S.slice(0, 2);
   }
   const still = (r) => { return [r.x - r.spot.dir * 2, r.z + r.spot.s * 5.4]; };
@@ -61,6 +62,7 @@ export function makeOutMen(X) {
   }
   /** They are done: back to the truck, and off. */
   function leave(r, dt) {
+    if (!r.with && X.co?.today?.offs?.some((o) => o.at === r.at && o.j) && X.co.done?.[r.at] === undefined) { r.with = true; r.men = []; }      // he came to help: the men stay in the yard (play/gang.js), only the truck goes
     if (!r.on || !r.spot || nearest(r.spot.x, r.spot.s * 10).d > 640) { gone(r); return; } r.out += dt;
     if (!r.go) { r.v = 0; if (r.d > 0.3) { place(r, r.d = max(0, r.d - OUTMEN.v * dt)); return; } let all1 = true; for (const m of r.men) { if (m.in) continue; if (!m.own) { m.own = true; m.st = person(m.st.x, m.st.z, m.st.heading); } if (walk(m, still(r), dt) || r.out > OUTMEN.wait) m.in = true; else all1 = false; } if (!all1) return; r.go = true; r.d = 0; stand(r, false); }
     r.stands = false; r.v = blocked(r, true) ? max(0, r.v - 22 * dt) : min(OUTMEN.v, r.v + 7 * dt); r.d += r.v * dt; r.odo += r.v * dt; place(r, r.d, true); if (r.d > OUTMEN.from) gone(r);

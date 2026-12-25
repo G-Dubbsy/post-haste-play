@@ -34,7 +34,7 @@ export function makeBody({ person, x = 0, z = 0, heading = 0, y = null }) {
       if (B.riding && !rode) { rode = B.riding; person.going = person.obj.visible && far(rode, P.x, P.z) < 16 ? boarding(rode, here(), 1, y, { seat: passengerOf(rode, B.place), pose: 'drive' }) : null; }
       if (m) {
         if (person.going && go(person, dt, { x: P.x, z: P.z, h: O.rotation.y, act: sits() })) { wasIn = true; return; }
-        m.obj.updateMatrixWorld(true); m.seat.getWorldPosition(P); O.quaternion.copy(m.seat.getWorldQuaternion(B.q ||= O.quaternion.clone())); if (m.glides) person.jump(P.x, P.z); person.update(dt, sits()); wasIn = true; return;
+        m.obj.updateMatrixWorld(true); m.seat.getWorldPosition(P); O.quaternion.copy(m.seat.getWorldQuaternion(B.q ||= O.quaternion.clone())); if (m.glides) person.jump(P.x, P.z); person.update(dt, m.kind === 'lift' ? { ...sits(), aloft: m.state.floor } : sits()); wasIn = true; return;
       }
       const px = lerp(prev.x, st.x, a), pz = lerp(prev.z, st.z, a), hh = prev.heading + wrap(st.heading - prev.heading) * a, g = y ? y(px, pz) : 0, want = stool(st.pose), act = { pose: st.pose || 'idle', carry: st.carry || st.prop, speed: st.speed, steer: B.steer || 0, gas: st.gas || 0 };
       if (!B.riding && (seat || rode)) {                                         // off it: his own computer has him on the grass at once, and the way there comes in over a few frames

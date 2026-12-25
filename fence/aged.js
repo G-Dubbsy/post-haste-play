@@ -29,7 +29,7 @@ export function agedBy(f, nights) {
   }
   for (const r of f.runs) {
     const sd = f.sides[r.side], M = r.mesh;
-    if (r.gate) { if (r.leaf) r.leaf.sag = num(r.leaf.sag, 0) + loose(r.leaf.q) * t * AGED.gate; continue; }
+    if (r.gate) { if (r.leaf) r.leaf.sag = num(r.leaf.sag, 0) + (r.leaf.slide && r.leaf.sag < 0 ? -1 : 1) * loose(r.leaf.q) * t * AGED.gate; continue; }
     // the mesh was pulled while the concrete at the end was still wet: the pull brings that post over, a little more every night, and the mesh goes slack with it
     let let0 = 0; for (const [p, k] of greenEnds(f, r)) { over(p, AGED.end * g, sd.ux * k, sd.uz * k); let0 += 0.12 * g; }
     const mq = r.bays.reduce((a, i) => a + num(f.bays[i].meshQ, 1), 0) / r.bays.length;

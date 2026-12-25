@@ -17,11 +17,12 @@ import { isTall } from './model.js';
 
 /**
  * Every number a guess, for him to check.
+ * widths: of the opening, feet (gen/project.js). long: how long the front has to be before the 30 ft one fits. A longer frame sways more on the forks (fence/passes/slide.js).
  * tail: how much of the opening the tail is long. off: feet from the line to the frame. low, top: feet over the ground of its bottom, and under the fence's height of its top.
  * tie: feet between the ties on its mesh. feet per second: roll, how fast it is pushed, stop, how fast it slows down by itself, soft: how fast it may meet the stop. run: how fast it opens by E.
  * out, side, square: how far the forks may be from the outline, toward it, sideways, and turned (radians). near: feet at which somebody beside a roller post steadies it.
  */
-export const SLIDE = { widths: [20, 24], tail: 0.5, off: 0.92, low: 0.4, top: 0.25, tie: 4, roll: 6, stop: 2.6, soft: 1.5, run: 5, out: 3.2, side: 2.6, square: 0.3, near: 12, fork: 2.9 };
+export const SLIDE = { widths: [20, 24, 30], long: 79, tail: 0.5, off: 0.92, low: 0.4, top: 0.25, tie: 4, roll: 6, stop: 2.6, soft: 1.5, run: 5, out: 3.2, side: 2.6, square: 0.3, near: 12, fork: 2.9 };
 export const KINDS = new Set(['sroll', 'shang', 'scatch', 'smesh']);
 export const S_WORDS = { sroll: 'Bolt the rollers on', shang: 'Guide the gate onto the rollers', scatch: 'Bolt the catches and the stop on', smesh: 'Tie the mesh on the gate' };
 export const S_THE = { sroll: 'the rollers', shang: 'the gate frame', scatch: 'the catches', smesh: 'the mesh of the gate' };

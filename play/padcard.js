@@ -8,8 +8,10 @@
 // Right stick: a long card up and down. A button that is still held down when a card comes up does nothing on it. A page has one controller and one player, however many play.
 import { padGlyph, padKind, padStyle } from './keys.js';
 
-const ALL = 'button,a[href],input,textarea,select', FIRST = 0.36, NEXT = 0.13, { abs, max, min, hypot } = Math;
+const ALL = 'button,a[href],input,textarea,select,[data-pin]', FIRST = 0.36, NEXT = 0.13, { abs, max, min, hypot } = Math;
 const seen = (e) => !e.disabled && e.offsetParent !== null, listOf = (c) => [...c.querySelectorAll(ALL)].filter(seen);
+/** A pin of the map (play/townmap.js) is a part of a picture, and those have no click() of their own. */
+const press = (e) => (e.click ? e.click() : e.dispatchEvent(new MouseEvent('click', { bubbles: true })));
 /** The way out of a card, wherever it is on it. */
 const backOf = (c) => [...c.querySelectorAll('.stay,#close,[data-back]')].find(seen) || null;
 /** The nearest one that way: straight on counts more than off to the side. dx, dy: -1, 0 or 1. */
@@ -21,9 +23,9 @@ export function nextOf(from, L, dx, dy) {
 
 export function makePadCard({ up, other = () => false }) {
   let was = null, at = null, box = null, prev = [], way = '', wait = 0, mine = false, kind = '', bar = null, said = '';
-  const lit = (e) => { if (at && at !== e) at.classList.remove('padon'); at = e; if (e) { e.classList.add('padon'); e.focus({ focusVisible: true, preventScroll: true }); e.scrollIntoView({ block: 'nearest' }); box = e.getBoundingClientRect(); } };
+  const lit = (e) => { if (at && at !== e) at.classList.remove('padon'); at = e; if (e) { e.classList.add('padon'); e.focus({ focusVisible: true, preventScroll: true }); e.scrollIntoView({ block: 'nearest' }); box = e.getBoundingClientRect(); if (e.dataset.pin) press(e); } };
   const off = () => { mine = false; at?.classList.remove('padon'); show(''); }; addEventListener('keydown', off, true); addEventListener('mousedown', off, true);
-  function show(html) { if (html === said) return; said = html; if (!bar) { padStyle(); const s = document.createElement('style'); s.textContent = '#padbar{position:fixed;right:14px;bottom:12px;z-index:60;display:flex;gap:16px;padding:7px 16px;border-radius:12px;background:rgba(16,20,24,.82);color:#fff;font:600 15px/1.4 "Segoe UI",system-ui,sans-serif;pointer-events:none;white-space:nowrap} #padbar:empty{display:none} .padon{outline:4px solid #ffb02e!important;outline-offset:2px}'; document.head.append(s); bar = document.createElement('div'); bar.id = 'padbar'; document.body.append(bar); } bar.innerHTML = html; }
+  function show(html) { if (html === said) return; said = html; if (!bar) { padStyle(); const s = document.createElement('style'); s.textContent = '#padbar{position:fixed;right:14px;bottom:12px;z-index:60;display:flex;gap:16px;padding:7px 16px;border-radius:12px;background:rgba(16,20,24,.82);color:#fff;font:600 15px/1.4 "Segoe UI",system-ui,sans-serif;pointer-events:none;white-space:nowrap} #padbar:empty{display:none} .padon{outline:4px solid #ffb02e!important;outline-offset:2px} g.padon{outline:none!important} g.padon rect{stroke:#ffb02e!important;stroke-width:5!important}'; document.head.append(s); bar = document.createElement('div'); bar.id = 'padbar'; document.body.append(bar); } bar.innerHTML = html; }
   /** What is lit: what he chose, or after the card was drawn again the same one or whatever is in its place. Nothing yet: the big button. */
   function current(c, L) {
     const a = document.activeElement; if (a && a !== at && L.includes(a)) lit(a); if (at && L.includes(at)) return at; if (!L.length) return null; let e = null;
@@ -43,7 +45,7 @@ export function makePadCard({ up, other = () => false }) {
     if (go && e) { const n = nextOf(e.getBoundingClientRect(), L.filter((o) => o !== e).map((o) => ({ o, r: o.getBoundingClientRect() })), dy ? 0 : dx, dy); if (n) lit(n.o); else if (dy) scroll(c, dy * 90); }
     if (abs(ax(3)) > 0.2) scroll(c, ax(3) * 900 * dt);
     const by = hit(5) ? 1 : hit(4) ? -1 : 0; if (by) { const T = tabs.length ? tabs : L, i = T.indexOf(tabs.length ? T.find((t) => t.classList.contains('on')) : e), t = T[(i + by + T.length) % T.length]; if (t) { lit(t); if (tabs.length) t.click(); } }
-    else if (hit(0)) { if (e && !e.matches('input,textarea')) { box = e.getBoundingClientRect(); e.click(); } } else if (hit(1) || hit(8)) out?.click();
+    else if (hit(0)) { if (e && !e.matches('input,textarea')) { box = e.getBoundingClientRect(); press(e); } } else if (hit(1) || hit(8)) out?.click();
     const g = (b) => `<b class="pb">${padGlyph(b, kind)}</b>`; show(up() === c ? `<span>${g(0)} Choose</span>${out ? `<span>${g(1)} ${out.textContent.trim().length < 14 ? out.textContent.trim() : 'Close'}</span>` : ''}${tabs.length ? `<span>${g(4)} ${g(5)} Tabs</span>` : ''}` : ''); return done(true);
   };
 }

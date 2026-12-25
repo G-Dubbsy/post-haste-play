@@ -6,7 +6,7 @@
 import { insideBy, mixOf } from '../fence/model.js';
 import { stock } from '../shared/stock.js';
 import { offLine } from './room.js';
-import { tempNeeds } from '../fence/temp.js';
+import { tempNeeds, ownerOf, bagJoints, clampJoints, braced } from '../fence/temp.js';
 import { farmNeeds } from '../fence/farm.js';
 import { frameLen, isSlide } from '../fence/slide.js';
 
@@ -28,6 +28,16 @@ export function needs(fence) {
     for (const k of s.runs) { const r = fence.runs[k], more = (have, size) => max(0, ceil((r.len - have) / size - 0.1)), n = runNeed[k] = wood ? { pipe: r.gate ? 0 : r.bays.length * fence.spec.rows, mesh: 0, gate: r.gate ? 1 : 0, panel: r.gate ? 0 : r.bays.length } : pan ? { pipe: 0, mesh: 0, gate: r.gate ? 1 : 0, panel: r.gate ? 0 : r.bays.length } : { pipe: r.gate ? 0 : more(rail, stock.rail), mesh: r.gate ? 0 : more(wire, 50), gate: r.gate ? 1 : 0 }; if (isSlide(r)) { n.gate = 0; n.mesh = ceil(frameLen(fence, r) / 50 - 0.1); }      /* a slide gate: its frame goes on the forks, never through a box (play/load.js), and it takes a roll of mesh */ if (!r.gate && !pan && !wood) { rail = max(0, rail + n.pipe * stock.rail - r.len); wire = max(0, wire + n.mesh * 50 - r.len); } for (const q in n) need[i][q] += n[q]; }
   });
   return { need, runNeed, padN, drvN, total: Object.fromEntries(KINDS.map((k) => [k, need.reduce((a, n) => a + n[k], 0)])) };
+}
+
+/** What is in the fence already, per side, as needs() counts it: a yard a crew left half done (play/site.js). Only what is finished; for a piece that is begun the material still lies there. */
+export function usedUp(fence) {
+  const { need, runNeed } = needs(fence), out = fence.sides.map(none), seen = new Set(), S = fence.spec; if (S.farm) return out;
+  if (S.temp) { const o = ownerOf(fence); fence.sides.forEach((s, i) => { const u = out[i]; for (const id of new Set(s.posts)) if (o[id] === i && fence.posts[id].state === 'set') u.posts++; for (const p of bagJoints(fence, s, true)) if (p.bag === 1 || p.br === 1) u[braced(p) ? 'pipe' : 'concrete']++; const J = clampJoints(fence, s, true); if (J.length && J.every((p) => p.cl === 1)) u.mesh = need[i].mesh; for (const k of s.runs) { const r = fence.runs[k]; if (r.gate) u.gate += r.leaf.state === 'shut' || r.leaf.state === 'hung' ? 1 : 0; else u.panel += r.bays.filter((b) => fence.bays[b].pan === 1).length; } }); return out; }
+  fence.sides.forEach((s, i) => {
+    const u = out[i]; for (const id of s.posts) if (!seen.has(id)) { seen.add(id); const p = fence.posts[id]; if (p.state === 'set') { u.posts++; if (!p.plate && !p.driven) u.concrete += mixOf(p); } }
+    for (const k of s.runs) { const r = fence.runs[k], n = runNeed[k]; if (r.gate) u.gate += r.leaf.state === 'shut' ? n.gate : 0; else if (S.wood) for (const b of r.bays) { const q = fence.bays[b]; if ((q.ws?.length || 0) >= S.rows) u.pipe += S.rows; if (r.wood.bd || (q.wb?.length && !q.wb.includes(99))) u.panel++; } else if (S.panel) u.panel += r.bays.filter((b) => fence.bays[b].pan === 2).length; else { if (r.rail.fin) u.pipe += n.pipe; if (r.mesh.state === 'tight') u.mesh += n.mesh; } }
+  }); return out;
 }
 
 /** One box for every 75 to 115 ft of fence: short returns share the neighbour's, and a tight yard (play/room.js) gets one, off to the

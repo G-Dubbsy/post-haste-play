@@ -35,6 +35,7 @@ export const AREAS = {
   works: {
     wide: 5,                              // how much wider each side of the road is
     site: 118,                            // the lot out here that wants a storage yard fenced: as wide as the shop's own
+    big: [132, 0.4],                      // in this share of the towns it is this wide: room for a 30 ft slide gate to roll back behind the fence
     mouth: 34,                            // the wide part starts this far from a corner
     parcel: [185, 270],                   // width of a big lot
     small: [104, 170],                    // width of a small one
@@ -128,7 +129,7 @@ function ring(lot, open) {
 }
 
 function industry(S, dim) {
-  const K = AREAS.works, [m0, m1] = S.areas.mixed, [w0, w1] = S.areas.works, W = dim.walk1 - dim.road; let num = 0; const last = S.blocks.filter((b) => b.inner && b.u0 === w0 + dim.road), tanks = stream(S.seed, 'works/tanks').pick(last), WR = stream(S.seed, 'works/site'), wants = WR.pick(last.filter((b) => b.v0 === dim.road || b.v1 === -dim.road));      // one block with big round tanks, never more
+  const K = AREAS.works, [m0, m1] = S.areas.mixed, [w0, w1] = S.areas.works, W = dim.walk1 - dim.road; const SITE = stream(S.seed, 'works/big').next() < K.big[1] ? K.big[0] : K.site; let num = 0; const last = S.blocks.filter((b) => b.inner && b.u0 === w0 + dim.road), tanks = stream(S.seed, 'works/tanks').pick(last), WR = stream(S.seed, 'works/site'), wants = WR.pick(last.filter((b) => b.v0 === dim.road || b.v1 === -dim.road));      // one block with big round tanks, never more
   const clear = (x0, x1, z0, z1) => { const on = (x, z) => x > x0 && x < x1 && z > z0 && z < z1; S.trees = S.trees.filter((t) => !on(t.x, t.z)); S.bushes = S.bushes.filter((t) => !on(t.x, t.z)); };
   /** One lot of industry in a block, from u = a to c, facing the street on `side`. */
   const put = (B, side, a, c, deep, kind, R, open) => {
@@ -144,21 +145,21 @@ function industry(S, dim) {
   // ── The last column of blocks: all industry, wide streets ──
   for (const B of last) {
     const R = stream(S.seed, `works/${B.row}`), L0 = B.u0 + W, L1 = B.u1 - W, deep = B.v1 - B.v0 - 2 * W, big = R.shuffle(['dock', 'yard', 'dock', 'yard']); drop(B, B.lots); B.spans.a = []; B.spans.b = []; B.works = true; clear(B.u0 + 22, B.u1 - 22, B.v0 - 1, B.v1 + 1);
-    const main = B.v0 === dim.road ? 1 : B.v1 === -dim.road ? -1 : 0, site = B === wants, xs = cut(R, L0, L1 - (site ? K.site : 0), K.parcel); let n = 0; if (B === tanks) big[1] = 'tank';
+    const main = B.v0 === dim.road ? 1 : B.v1 === -dim.road ? -1 : 0, site = B === wants, xs = cut(R, L0, L1 - (site ? SITE : 0), K.parcel); let n = 0; if (B === tanks) big[1] = 'tank';
     for (let i = 0; i < xs.length - 1; i++) {
       const a = xs[i], c = xs[i + 1], ends = (s) => (i ? (s > 0 ? 'l' : 'r') : '');
       if (R.chance(K.deep) || (main && i === 0)) put(B, main || R.pick([1, -1]), a, c, deep, big[n++ % 4], R, ends); else for (const sd of [1, -1]) put(B, sd, a, c, deep / 2, R.pick(['unit', 'unit', 'yard', 'unit']), R, (s) => ends(s) + (sd > 0 ? '' : 'b'));
     }
     if (site) {                                            // at the far end: a shop like ours that wants its yard fenced, small units behind it
-      const v = main > 0 ? B.v0 + W : B.v1 - W, u = L1 - K.site / 2, lot = { u, v, x: u, z: v, y: 0, rot: main > 0 ? PI : 0, w: K.site, depth: dim.depth, side: main, row: B.row, col: B.col, i: 58, core: false, first: false, inner: true, near: true, onMain: true, corner: false, shop: false, works: true, customer: true, key: 'w1', detail: 2, num: 700 + (S.seed % 89) * 2 + (main > 0 ? 1 : 0), house: makeShop(WR, K.site), fences: [], beds: [], lawn: { tint: -0.03, dry: 0.8, stripes: -1 } };
-      makeYard(WR, lot, { mainFeature: () => null, season: S.season, treeSize: 1, S }); lot.fences.push({ kind: 'wood', a: [-K.site / 2, -dim.depth - 1.6], b: [K.site / 2, -dim.depth - 1.6], age: 0.6, rear: true });
-      const d = lot.house.drive, p = main > 0 ? -1 : 1, q = [u + p * d.x0, u + p * d.x1].sort((x, y) => x - y); B.spans[main > 0 ? 'a' : 'b'].push([...q, d.mat]); clear(L1 - K.site - 14, L1 + 14, min(v + main * -12, v + main * (dim.depth + 14)), max(v + main * -12, v + main * (dim.depth + 14))); B.lots.push(lot); S.lots.push(lot); S.sites.push(lot);
-      const nb = B.lots.filter((l) => l.unit && abs(l.u + l.w / 2 - (L1 - K.site)) < 1 && l.side === main); for (const l of nb) { for (const o of l.house.pads) if (p > 0) o.x1 = min(o.x1, l.w / 2 - 15); else o.x0 = max(o.x0, 15 - l.w / 2);
+      const v = main > 0 ? B.v0 + W : B.v1 - W, u = L1 - SITE / 2, lot = { u, v, x: u, z: v, y: 0, rot: main > 0 ? PI : 0, w: SITE, depth: dim.depth, side: main, row: B.row, col: B.col, i: 58, core: false, first: false, inner: true, near: true, onMain: true, corner: false, shop: false, works: true, customer: true, key: 'w1', detail: 2, num: 700 + (S.seed % 89) * 2 + (main > 0 ? 1 : 0), house: makeShop(WR, SITE), fences: [], beds: [], lawn: { tint: -0.03, dry: 0.8, stripes: -1 } };
+      makeYard(WR, lot, { mainFeature: () => null, season: S.season, treeSize: 1, S }); lot.fences.push({ kind: 'wood', a: [-SITE / 2, -dim.depth - 1.6], b: [SITE / 2, -dim.depth - 1.6], age: 0.6, rear: true });
+      const d = lot.house.drive, p = main > 0 ? -1 : 1, q = [u + p * d.x0, u + p * d.x1].sort((x, y) => x - y); B.spans[main > 0 ? 'a' : 'b'].push([...q, d.mat]); clear(L1 - SITE - 14, L1 + 14, min(v + main * -12, v + main * (dim.depth + 14)), max(v + main * -12, v + main * (dim.depth + 14))); B.lots.push(lot); S.lots.push(lot); S.sites.push(lot);
+      const nb = B.lots.filter((l) => l.unit && abs(l.u + l.w / 2 - (L1 - SITE)) < 1 && l.side === main); for (const l of nb) { for (const o of l.house.pads) if (p > 0) o.x1 = min(o.x1, l.w / 2 - 15); else o.x0 = max(o.x0, 15 - l.w / 2);
         l.items = l.items.filter((o) => { if (!o.solid) return true; const [a, c = a] = o.solid, r = abs(Math.cos(o.rot || 0)) * a + abs(Math.sin(o.rot || 0)) * c; return p * o.x + r < l.w / 2 - 16; }); }      // nothing leaning on the line he is to build
-      put(B, -main, L1 - K.site, L1, deep / 2 - 4, 'unit', R, (s) => 'b' + (s > 0 ? 'l' : 'r'));
+      put(B, -main, L1 - SITE, L1, deep / 2 - 4, 'unit', R, (s) => 'b' + (s > 0 ? 'l' : 'r'));
     }
     for (const [face, z] of [['a', B.v0], ['b', B.v1]]) if (abs(face === 'a' ? z - dim.road : z + dim.road) < abs(S.inner.v0) - 1) {      // not along the last street, where the other side is not a street
-      const s = face === 'a' ? 1 : -1, q = { x0: B.u0 + K.mouth - 15, x1: B.u1 - K.mouth + 15, z0: min(z, z + s * K.wide), z1: max(z, z + s * K.wide), side: s, v: z }; if (site && s === main) q.x1 = L1 - K.site - 6; S.wide.push(q); (B.wide ||= {})[face] = q;
+      const s = face === 'a' ? 1 : -1, q = { x0: B.u0 + K.mouth - 15, x1: B.u1 - K.mouth + 15, z0: min(z, z + s * K.wide), z1: max(z, z + s * K.wide), side: s, v: z }; if (site && s === main) q.x1 = L1 - SITE - 6; S.wide.push(q); (B.wide ||= {})[face] = q;
       S.cars = S.cars.filter((k) => !(k.u > B.u0 && k.u < B.u1 && abs(k.v - (z - s * 3.7)) < 2));
       for (const p of S.poles) if (p.u > B.u0 && p.u < B.u1 && abs(p.v - (z + s * 3.2)) < 1.5) { p.v = z + s * 11.9; const hit = () => B.spans[face].find(([a, c]) => p.u > a - 4 && p.u < c + 7); for (let k = 0, h; k < 6 && (h = hit()); k++) p.u = p.u - h[0] < h[1] - p.u ? h[0] - 4.5 : h[1] + 7.5; }
       for (const l of B.lots) if (l.side === s && l.w > 160 && R.chance(K.street)) { const sp = B.spans[face].map(([a, c]) => [(a - l.u) * -s, (c - l.u) * -s].sort((p, q) => p - q)), len = 34, ok = (x) => abs(l.u + -s * x - (B.u0 + B.u1) / 2) < (B.u1 - B.u0) / 2 - K.mouth - len - 8 && sp.every(([a, c]) => x + len < a - 4 || x - len > c + 4); for (let t = 0; t < 12; t++) { const x = R.range(-l.w / 2 + len, l.w / 2 - len); if (!ok(x)) continue; l.items.push({ t: 'rig', x, z: 10.4, rot: PI / 2, solid: [4.3, 33.5], r: R.next(), y: -0.45, col: R.pick(['#e9e9e4', '#c9ccd0', '#2f4a63']), cab: R.pick(BAND) }); break; } }

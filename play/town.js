@@ -35,7 +35,8 @@ const short = (k, v) => (typeof v === 'function' || k === 'sd' || k === 'phys' ?
 /** up: when it was finished: the day in Career, how many were built before it in Quick Build. */
 export const pack = (f, J = null, up = 0) => JSON.stringify({ up, dress: J ? { things: J.things, fences: J.fences } : null, spec: f.spec, posts: f.posts, bays: f.bays, runs: f.runs, sides: f.sides, braces: f.braces, closed: f.closed, house: f.house, points: f.points, gapSegs: f.gapSegs, strays: f.strays, hard: f.hard, done: true }, short);
 /** now: the same count today. The nights in between do to it what its grades deserve (fence/aged.js). Without it: as it was built. One from before that was kept: three nights. */
-export function unpack(text, now = null) { try { const f = JSON.parse(text); f.under = () => f.posts[0].ground; if (!f.posts?.length) return null; return now === null ? f : agedBy(f, f.up === undefined ? 3 : now - f.up); } catch { return null; } }
+export function unpack(text, now = null) { try { const f = JSON.parse(text); f.under = () => f.posts[0].ground; if (!f.posts?.length) return null; const g = f.runs.find((r) => r.leaf?.slide), t = Math.max(1, ...f.runs.map((r) => r.tiers || 1)); if (g) f.slide = g.id; if (t > 1) f.tall = t;      // these two are not written down: how it has a slide gate, and how many heights
+  return now === null ? f : agedBy(f, f.up === undefined ? 3 : now - f.up); } catch { return null; } }
 
 export function fenceUp(S, key, f) {
   const lot = S.sites.find((l) => l.key === key), dx = lot?.from?.[0];

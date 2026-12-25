@@ -97,7 +97,7 @@ export const bulk = (n, w) => ORDER.reduce((a, k) => a + (n[k] || 0) * w[k], 0);
 /** What today will still cost at the end of it: wages for whoever worked beside him, and the shop. */
 export const due = (co) => ({ wages: wages(co).sum, shop: COST.shop, loans: payments(co) });
 /** The end of the day: wages, the shop and the payments. Gives back what was taken back because the payments stopped. */
-export function closeDay(co) { const d = due(co), W = wages(co), n = W.day; for (const m of W.men) pay(co, 'wages', `${m.name}, a day`, m.wage); if (n) pay(co, 'wages', `${n} ${n === 1 ? 'helper' : 'helpers'} for the day, $${COST.wage} each`, n * COST.wage); pay(co, 'shop', 'The shop, a day', d.shop); return payLoans(co); }
+export function closeDay(co) { const d = due(co), W = wages(co), n = W.day; for (const m of W.men) pay(co, 'wages', `${m.name}, ${m.h ? `${m.h} ${m.h === 1 ? 'hour' : 'hours'}` : 'a day'}`, m.wage); if (n) pay(co, 'wages', `${n} ${n === 1 ? 'helper' : 'helpers'} for the day, $${COST.wage} each`, n * COST.wage); pay(co, 'shop', 'The shop, a day', d.shop); return payLoans(co); }
 /** What fixing the lawn costs for this many feet of ruts. */
 export const lawnBill = (feet) => min(COST.rutMost, round(max(0, feet) * COST.rut));
 /** The lawn is put right after a Project. Gives back what it cost. */
