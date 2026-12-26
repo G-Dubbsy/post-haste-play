@@ -301,7 +301,7 @@ export function makeCareer(X) {
   /** The truck leaves the shop with the shop's card still up (a friend at the wheel): the card goes. */
   let parked = false; const gone = () => { if (haul.drive.on || duo?.now.dv === 1) bare = X.build.progress; const p = phase === 'work' && inShopBox(); if (parked && !p && phase === 'work') hud.hideCard(); parked = p; };
   /** Too far from the truck to walk to it. */
-  const behind = () => !!duo && phase === 'work' && !me.on && !haul.ride && hypot(me.state.x - truck.state.x, me.state.z - truck.state.z) > 450;
+  const behind = () => !!duo && phase === 'work' && !me.on && !haul.ride && hypot(me.state.x - truck.state.x, me.state.z - truck.state.z) > 250;      // the shop can be 400 ft from the Project: far enough to be left behind there
   const catchUp = () => { if (haul.hopIn()) hud.hideCard(); else hud.say('Put that down first', 2.5); };
   /** What the company has on payments, for a friend: the shop is the host's to open. */
   const loanLines = () => (co.loans?.length ? `<p><b>On payments:</b> ${co.loans.map((l) => `${low(goodOf(l.id).name)}, ${l.left} ${l.left === 1 ? 'day' : 'days'} left at ${cash(l.day)} a day`).join('; ')}.</p>` : '');

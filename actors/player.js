@@ -73,6 +73,14 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
     if (kind === 'mixbarrow') { lean(b, { sp: max(0, b.v), turn: wrap(st.heading - was) / dt, wet: 0.6, level: 0.6, time: clock }, dt); b.tilt = clamp(b.tilt, -0.42, 0.42); st.steer = clamp(b.tilt / 0.65, -1, 1); }      // the mix in it is dry: it leans and wobbles, but it stays on its wheel
     if (b.hit > 4) emit('clang', { what: 'barrow', x: st.x - sin(st.heading) * b.L, y: 1.2, z: st.z - cos(st.heading) * b.L, q: clamp(b.hit / 28, 0.12, 0.5) });
   }
+  /** On the machine with the post pounder (pose 'ride': fence/passes/drive.js, play/rigride.js). It goes the way the skid steer does: W and S along its own nose, A and D turn it, wherever the camera looks. */
+  let turnV = 0; const seated = () => st.pose === 'ride';
+  function roll(dt, input) {
+    const s0 = sin(st.heading), c0 = cos(st.heading), v0 = -(st.vx * s0 + st.vz * c0), top = (st.top || 9) * (1 - 0.3 * abs(input.mx)), want = input.my > 0 ? input.my * top : input.my * top * 0.7, v = near(v0, want, dt * (abs(want) < abs(v0) || want * v0 < 0 ? 24 : 13)), tw = -input.mx * lerp(1.9, 1.25, min(1, abs(v) / 12));
+    turnV = near(turnV, tw, dt * (abs(tw) < abs(turnV) ? 14 : 8)); st.heading = wrap(st.heading + turnV * dt); const s = sin(st.heading), c = cos(st.heading); st.vx = -s * v; st.vz = -c * v; let nx = st.x + st.vx * dt, nz = st.z + st.vz * dt;
+    if (world) { const r = world.slide(nx, nz, BODY); if (r.hit) { nx = r.x; nz = r.z; const into = st.vx * r.nx + st.vz * r.nz; if (into < 0) { st.vx -= into * r.nx; st.vz -= into * r.nz; } } if (world.crosses(st.x, st.z, nx, nz)) { nx = st.x; nz = st.z; st.vx = st.vz = 0; } }
+    st.x = nx; st.z = nz; st.speed = -(st.vx * s + st.vz * c); spinV = 0;
+  }
   function follow(dt, input) {                                                  // beside the line
     const p = st.path, L = hypot(p.bx - p.ax, p.bz - p.az) || 1, ux = (p.bx - p.ax) / L, uz = (p.bz - p.az) / L, rx = -uz, rz = ux, want = (p.auto ? 1 : input.my > 0 ? input.my : input.my * 0.6) * p.max * st.slow;
     let s = (st.x - p.ax) * ux + (st.z - p.az) * uz, r = (st.x - p.ax) * rx + (st.z - p.az) * rz, v = st.vx * ux + st.vz * uz;
@@ -112,8 +120,8 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
       if (input.use.pressed) { if (on.state.up > 0.3 && !on.state.settling && !on.leaving) on.say?.('Down first, then off'); on.leaving = true; } if (on.leaving && on.ready) { on.leaving = false; getOut(); } if (on) drive = input;
     } else if (on) { if (input.use.pressed && !st.path && abs(on.state.speed) < 14) { if (on.bit?.depth > 0) later = 1.5; else if (abs(on.state.speed) < 2) getOut(); else leaving = true; } else if (later > 0) { later -= dt; if (!st.path && !(on.bit?.depth > 0)) { later = 0; getOut(); } } if (on) drive = input; }
     else {
-      const cart = st.path ? null : wheeled(st); if (!cart && st.bar) st.bar.on = null; if (st.path) follow(dt, input); else if (cart) wheel(dt, input, cart); else if (!leap.pre(dt, input)) walk(dt, input, yaw); if (st.path) leap.stop(); else leap.post(dt);      // a piece of work that moves him comes first
-      const n = st.path ? null : nearest(); st.near = n ? n.m.kind : null; if (n && input.use.pressed && !leap.up) { const c = EP.on ? doors().find((q) => myE('in:' + q.m.kind)) : n; if (c) getIn(c.m, c.d); }
+      const cart = st.path ? null : wheeled(st); if (!cart && st.bar) st.bar.on = null; if (st.path) follow(dt, input); else if (cart) wheel(dt, input, cart); else if (seated()) roll(dt, input); else if (!leap.pre(dt, input)) walk(dt, input, yaw); if (!seated()) turnV = 0; if (st.path || seated()) leap.stop(); else leap.post(dt);      // a piece of work that moves him comes first
+      const n = st.path || seated() ? null : nearest(); st.near = n ? n.m.kind : null; if (n && input.use.pressed && !leap.up) { const c = EP.on ? doors().find((q) => myE('in:' + q.m.kind)) : n; if (c) getIn(c.m, c.d); }
       if (st.pose === 'drive' || st.pose === 'operate') st.pose = 'idle';           // off the machine any way at all (E, hopped, knocked, walked out): never seated on foot
       if (AUTO.has(st.pose) || (st.pose === 'barrow' && !st.carry)) st.pose = st.carry ? 'carry' : st.prop && CARRIED[st.prop] ? CARRIED[st.prop] : st.speed > 11 ? 'run' : st.speed > 0.6 ? 'walk' : 'idle';
     }

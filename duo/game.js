@@ -105,7 +105,7 @@ export function makeDuo(role) {
   D.begin = (m, y, lv) => {
     mh = m; you = y; level = lv; for (const S of seats) if (S.body) S.rec = mh.pal(S.body, S.local); turning = Math.max(0, turning - 1); playing = !turning; teller = boss ? makeTeller({ mh, crew: P.help.crew, life: P.life, pals: () => [one, ...seats.slice(1).filter((S) => S.pal.on)].map((S) => S.body.state), me: P.me }) : null;
     if (mh.M) { mh.M.two = true; mh.M.spare = boss ? (p, by) => !!p.working && by !== 'pull' && (by === p.id || !/^(you|pal\d?)$/.test(by || '')) : () => true; }          // at work you only go down to each other. On Calm there is no mayhem, and the friend is still told to start
-    if (boss) for (const S of linked) { if (S.link.open) S.send({ t: 'go', level: up.yard.level, call: D.career?.call }); if (S.ready) hello(S); } if (!boss && told2 && !turning) { told2 = false; send({ t: 'ready' }); }
+    if (boss) for (const S of linked) { if (S.link.open) S.send({ t: 'go', level: up.yard.level, call: D.career?.call }); if (S.ready) hello(S); } if (!boss && told2 && !turning) { told2 = false; send({ t: 'ready' }); } if (boss) up.begun?.();
   };
   let teller = null, stood = null;
   /** Where he stands. Getting onto something his own place jumps there at once, and the word that he is on it goes another way and comes later: until it is there, the place he started from. */
@@ -127,7 +127,7 @@ export function makeDuo(role) {
   /** One friend as the others get him: what he says of himself, his name, what he is at. */
   const tellMate = (S, o) => { const st = S.body.state, l = S.body.pipe(); if (!S.rec?.mode || S.rec.mode === 'free') { if (!S.body.machine) o.track(`p${S.id}`, [...sayBody(st), 0, ...['fly', 'tip', 'gas', 'up', 'back'].map((k) => round((st[k] || 0) * 100) / 100)]); if (l) o.track(`l${S.id}`, sayPipe(l)); } return { ...S.me(), nm: S.pal.name, k: S.k || {} }; };
   function pack(S, all = false, W = boss ? world(all || tick % 2 === 0) : null) {
-    const { link } = S, st = P.me.state, B = P.build, tr = {}, meta = {}, o = { meta, track(k, a) { if (all || !same(S.sent[k], a)) tr[k] = S.sent[k] = a; } }, w = B.working ? 1 : 0, long = !w && you?.pipe && st.carry;
+    const { link } = S, st = P.me.state, B = P.build, tr = {}, meta = {}, o = { meta, track(k, a) { if (all || !same(S.sent[k], a)) tr[k] = S.sent[k] = a; } }, w = B.working || B.riding ? 1 : 0, long = !w && you?.pipe && st.carry;
     meta.me = { m: st.mode, p: st.pose || 'idle', c: st.carry || '', t: st.prop || '', n: P.haul?.load?.arm?.n, w, l: long ? 1 : 0, d: round(B.money), b: round(B.best), h: B.hits || 0, q: round((B.sumQ || 0) * 100) / 100, u: stat.pulls, v: stat.holes, x: gradesOf(B), ...(st.mode === 'ride' && P.haul?.place > 1 ? { o: P.haul.place } : null) }; o.track(`p${me0}`, [...standing(st), boss ? round((you?.y || 0) * 100) / 100 : 0, round((st.fly || 0) * 100) / 100, round((st.tip || 0) * 100) / 100, round((st.gas || 0) * 100) / 100, round((st.up || 0) * 100) / 100, round((st.back || 0) * 100) / 100]); if (long) o.track(`l${me0}`, sayPipe(you.pipe));
     for (const m of P.machines) if (boss ? S.body.machine !== m : P.me.on === m) o.track(road(m), sayMachine(m));
     if (boss) { Object.assign(meta, W.meta); meta.gr = S.grab; meta.lo = S.held || ''; for (const [k, a] of W.tr) o.track(k, a); const L = here().filter((Q) => Q !== S && Q.me()); if (L.length) meta.o = Object.fromEntries(L.map((Q) => [Q.n, tellMate(Q, o)])); } else { meta.g = S.ack; if (D.career) meta.fz = D.career.fined; }
@@ -195,7 +195,7 @@ export function makeDuo(role) {
   // ── The fence ──
   D.work = (fence, me, auger, free, ex = null) => {
     const digs = (m) => !!m?.digs; let lastRig = auger; void ex;
-    const hand = { st: me.state, get onAuger() { return digs(me.on); }, /** The lift he stands on (actors/lift.js), for the higher parts of a tall fence. */ lift: () => me.lift?.() || null, rig: () => (digs(me.on) ? (lastRig = me.on) : digs(D.body?.machine) ? (lastRig = D.body.machine) : digs(seats.find((S) => digs(S.body?.machine))?.body.machine) ? (lastRig = seats.find((S) => digs(S.body?.machine)).body.machine) : digs(lastRig) ? lastRig : auger), get hopping() { return me.hopping; }, get full() { return !B.pass && !!me.state.carry; } };
+    const hand = { st: me.state, get onAuger() { return digs(me.on); }, /** The lift he stands on (actors/lift.js), for the higher parts of a tall fence. */ lift: () => me.lift?.() || null, rig: () => (digs(me.on) ? (lastRig = me.on) : digs(D.body?.machine) ? (lastRig = D.body.machine) : digs(seats.find((S) => digs(S.body?.machine))?.body.machine) ? (lastRig = seats.find((S) => digs(S.body?.machine)).body.machine) : digs(lastRig) ? lastRig : auger), get hopping() { return me.hopping; }, get full() { return !B.pass && (!!me.state.carry || !!B.riding); } };
     const B = makeWork({ fence, hand, auger, pal: partner, no, others: () => { const L = here(); return L.length > 1 ? L.filter((S) => S !== mate).map((S) => S.pal) : NONE; }, boss, shout: emit, free });
     for (const S of linked) { S.sync = makeFenceSync(fence, { boss, like: S === one ? null : one.sync }); S.tsync = makeTearSync(fence, { boss, who: no, from: S.n, like: S === one ? null : one.tsync }); } D.sync = one.sync; D.tsync = one.tsync; B.settle = () => { D.sync.settle(); D.tsync?.settle(); }; B.ctx.who = no; return B;
   };

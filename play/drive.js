@@ -7,6 +7,7 @@
 // Hold Enter to skip it (parked at the curb, no tip). Stuck for 12 s: it says so.
 import * as THREE from 'three';
 import { emit } from '../shared/bus.js';
+import { thePad } from '../shared/pads.js';
 
 const { hypot, sin, cos, abs, max, min, round } = Math;
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
@@ -41,7 +42,7 @@ export function makeDrive({ S, route, truck, trailer, me, build, scene, most = {
       if (wp < p.length - 1 && hypot(p[wp][0] - s.x, p[wp][1] - s.z) < 34) wp++;
       { const rest = (k) => { let d = hypot(p[k][0] - s.x, p[k][1] - s.z); for (let j = k; j < p.length - 1; j++) d += hypot(p[j + 1][0] - p[j][0], p[j + 1][1] - p[j][1]); return d; }; for (let k = p.length - 1; k > wp; k--) if (rest(k) < rest(wp) - 20) { wp = k; break; } }      // took a short cut: the arrow follows
       const d = left(); if (d < best - 5) { best = d; still = 0; } else still += dt;
-      const pad = !!navigator.getGamepads?.().some((q) => q && q.buttons[9]?.pressed); if (pad && !padHeld) held = 1e-6; else if (!pad && padHeld) held = 0; padHeld = pad;
+      const pad = !!thePad()?.buttons[9]?.pressed; if (pad && !padHeld) held = 1e-6; else if (!pad && padHeld) held = 0; padHeld = pad;
       if (held > 0) { held += dt; if (held > 0.9) { D.skip(); return; } }
       if (abs(s.speed) < 1.5 && (inBox(s.x, s.z) || onLot(s.x, s.z)) && hypot(s.x - T.x, s.z - T.z) < 90) D.end(false);
       mat.opacity = 0.18 + 0.1 * (0.5 + 0.5 * sin(t * 4));

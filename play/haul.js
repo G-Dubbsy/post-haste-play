@@ -133,7 +133,7 @@ export function makeHaul({ S, place: lay = null, truck, auger, loader = null, ex
       if (canFork()) return { h: K('E', 'Ride the forks'), loud: true }; const gh = gear?.hint(K); if (gh) return gh;
       if (loader && !me.on && st.near === 'loader' && !st.carry && !st.busy && !drive.on) return { h: K('E', 'Drive the skid steer'), loud: true };
       if (ex && !me.on && st.near === 'ex' && !st.carry && !st.busy && !drive.on) return { h: K('E', 'Get on the mini excavator'), loud: true };
-      if (ride) return { h: abs(truck.state.speed) < 4 ? K('E', 'Get out') : `Riding along. ${driverName()} is driving`, mark: drive.on ? drive.hint(K)?.mark : duo.now?.dv === 1 ? [S.truck.x, 4, S.truck.z, S.name] : undefined, loud: false };
+      if (ride) return { h: abs(truck.state.speed) < 4 ? K('E', truck.taken ? `Get out. ${driverName()} is at the wheel` : 'Get out') : `Riding along. ${driverName()} is driving`, mark: drive.on ? drive.hint(K)?.mark : duo.now?.dv === 1 ? [S.truck.x, 4, S.truck.z, S.name] : undefined, loud: false };
       if (canRide()) return { h: K('E', 'Ride along'), loud: true }; if (H.winch?.can()) return { h: K('E', 'Winch the truck back to the road'), loud: true };
       if (guest && me.on === truck && duo.now.dv === 1) return { h: 'Park in the orange box', mark: [S.truck.x, 4, S.truck.z, S.name] };
       const sh = H.shed?.hint(K); if (sh?.h) return sh; if (drive.on) { const d = drive.hint(K); return sh && d && !me.on ? { ...d, mark: sh.mark } : d; } const fh = loader && me.on === loader && !(career && onDeck(loader)) && H.load?.forkHint(K); if (fh) return fh; const lh = !chained && (!riding || H.load?.arm) && !(career && me.on && me.on === cargo && onDeck(cargo)) && H.load?.hint(K); if (lh) return lh;

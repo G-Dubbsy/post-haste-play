@@ -1,6 +1,6 @@
 // play/driveview.js: driven posts of any kind (fence/driven.js), what you see and hear of it. The gas post pounder or the hand driver on the top end of the post, his
 // hands on its handles, the step ladder he is up on while the post is still tall, the orange ring painted where the post meets the grass, and
-// the exhaust, dust and dirt. The machine with the post pounder on it is play/mastrig.js. For you and for everybody else on the Project. It only looks: the work is fence/passes/drive.js.
+// the exhaust, and the dirt that jumps at every blow. The weight is lifted and comes down with the same blow that moves the post (strokeOf, swingOf there). The machine with the post pounder on it is play/mastrig.js. For you and for everybody else on the Project. It only looks: the work is fence/passes/drive.js.
 //
 //   const dv = makeDriveView({ scene, me, duo, air, place, soil });
 //   dv.aim({ fence, pass, others })            before the people are drawn: where everybody's hands go
@@ -15,7 +15,7 @@ import { POSES, K, SIDES, rungs } from '../actors/poses.js';
 import { kitHere, whole, bits, spot } from '../shared/kit.js';
 import { postPoint } from '../fence/shape.js';
 import { makeOf, tallOf, anyDriven } from '../fence/driven.js';
-import { stepFor, ladderHigh, stepOut, LADDER } from '../fence/passes/drive.js';
+import { stepFor, ladderHigh, stepOut, LADDER, DRIVE, strokeOf, swingOf } from '../fence/passes/drive.js';
 import { Shape } from '../actors/shape.js';
 import { makeMastRig } from './mastrig.js';
 import { hue } from '../view/fxpool.js';
@@ -23,7 +23,8 @@ import { hue } from '../view/fxpool.js';
 const V3 = THREE.Vector3, { sin, cos, abs, min, max, hypot, random, PI } = Math, UP = new V3(0, 1, 0), clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v), smooth = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 const ON = new Set(['stand', 'climb', 'hold', 'pound', 'deep']), DRIVES = new Set(['drive', 'drivem']);
 // how far down over the post each one sits, and where its handles are. How high he likes them is LADDER in fence/passes/drive.js
-const GAS = { m: 'post-pounder', in: 0.62, grip: 1.17, wide: 0.72 }, HAND = { m: 'post-driver', in: 1.86, grip: 1.04, wide: 0.38, lift: 1.15 };
+const GAS = { m: 'post-pounder', in: 0.62, grip: 1.17, wide: 0.72, lift: 0.42 }, HAND = { m: 'post-driver', in: 1.86, grip: 1.04, wide: 0.38, lift: 1.15 };
+const REACH = 6.95;      // how high over his boots he gets with both hands: up there the gas pounder is lifted less
 const SMOKE = hue('#9a9791'), DARK = hue('#4a4742'), REV = { grow: 2.4, rise: 1.2, drag: 1.9, drop: 0 }, LOW = { grow: 2.2, rise: 0.1, drag: 2.2, drop: 0 };
 
 /** Both hands up on the handles, feet apart. The hands themselves are led to the handles (dv.aim). gas: the post is still on its way up. */
@@ -46,10 +47,10 @@ function ladderOf(high) {
   const g = S.geometry(); ladders.set(high, g); return g;
 }
 
-export function makeDriveView({ scene, me, duo = null, air = null, place = null, soil = null, world = null }) {
+export function makeDriveView({ scene, me, duo = null, crew = () => [], air = null, place = null, soil = null, world = null }) {
   const root = new THREE.Group(); root.name = 'post driving'; scene.add(root); const recs = new Map(), q = new THREE.Quaternion(), qy = new THREE.Quaternion(), v = new V3(), w = new V3(), ax = new V3(); let t = 0;
   const paints = new Map(), paint = (c) => { if (!paints.has(c)) paints.set(c, new THREE.MeshBasicMaterial({ color: c, toneMapped: false })); return paints.get(c); }, ringG = new THREE.CylinderGeometry(1, 1, 0.13, 14, 1, true), mast = makeMastRig({ scene, world, place });
-  const rec = (key, person) => { let h = recs.get(key); if (!h || h.person !== person) { h?.g.removeFromParent(); recs.set(key, h = { person, key, g: new THREE.Group(), held: false, r: new V3(), l: new V3(), bar: new V3(), lad4: null, st: 0, ex: 0, du: 0, at: new V3(), axis: new V3(0, 1, 0), yaw: 0, live: false }); root.add(h.g); } return h; };
+  const rec = (key, person) => { let h = recs.get(key); if (!h || h.person !== person) { h?.g.removeFromParent(); recs.set(key, h = { person, key, g: new THREE.Group(), held: false, r: new V3(), l: new V3(), bar: new V3(), lad4: null, ex: 0, at: new V3(), axis: new V3(0, 1, 0), yaw: 0, live: false }); root.add(h.g); } return h; };
   function build(h) {
     const lv = lookOf('pounder') || 0, now = kitHere() && `kit ${lv}`; if (h.kit === now) return; h.kit = now; h.g.clear(); const skin = lv || null, fin = SKINS[lv].mat, a = kitHere() && whole(GAS.m, { not: ['barrel'], key: 'drive', skin }), b = kitHere() && bits(GAS.m, ['barrel'], { skin }), d = kitHere() && whole(HAND.m);
     h.gas = new THREE.Group(); h.gas.add(mesh(a || plain(0.3, 1.9), fin)); h.barrel = b ? mesh(b, fin) : null; if (h.barrel) h.gas.add(h.barrel); h.tube = mesh(d || plain(0.15, 2)); h.ring = new THREE.Mesh(ringG);
@@ -57,14 +58,12 @@ export function makeDriveView({ scene, me, duo = null, air = null, place = null,
     h.g.add(h.gas, h.tube, h.ring, h.lad);
   }
   let fenceOf = null; const postOf = (f, pass) => (typeof pass.post === 'number' ? f.posts[pass.post] : pass.post) || null;
-  /** 0..1: how high the hand driver is lifted, s through its stroke. Up, a breath, and down hard. */
-  const stroke = (s) => smooth(0, 0.5, s) * (1 - clamp((s - 0.6) / 0.12) ** 2);
 
   /** Where the driver sits, for this frame. true: this person is at it. */
   function seat(h, st, pass, f) {
     const p = DRIVES.has(pass?.kind) ? postOf(f, pass) : null; h.live = false; h.mach = pass?.kind === 'drivem'; if (!p || !p.driven || !(p.state === 'post' || (p.state === 'set' && pass.phase !== 'walk')) || !(ON.has(pass.phase) || (pass.phase === 'walk' && p.state === 'post'))) return false;
     const T = pass.byHand ? HAND : GAS, Y = makeOf(f, p), H = tallOf(f, p) + p.high / 12, a = postPoint(f, p, 0), b = postPoint(f, p, H); h.T = T; h.p = p; h.fat = Y.fat; h.mark = Y.ring; h.live = true; h.low = pass.phase === 'deep'; ax.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize(); h.axis.copy(ax); let y = -T.in;
-    if (T === HAND) { const s = pass.swing ?? h.st; y += HAND.lift * (pass.phase === 'pound' ? stroke(s) : 0); } else if (pass.phase === 'pound') y += abs(sin(t * 46)) * (pass.rock ? 0.12 : 0.05);
+    if (pass.phase === 'pound' || pass.swing > 0) y += (T === HAND ? T.lift : clamp(REACH + (st.up || 0) - (H + T.grip - T.in), 0.2, T.lift)) * strokeOf(pass.swing ?? swingOf(f, p, T === HAND ? DRIVE.stroke : DRIVE.beat));
     h.at.set(b[0], b[1], b[2]).addScaledVector(ax, y); h.yaw = Math.atan2(-(p.x - st.x), -(p.z - st.z)); if (hypot(p.x - st.x, p.z - st.z) < 0.2) h.yaw = st.heading; return true;
   }
   function hands(h, st, pass) {
@@ -90,16 +89,14 @@ export function makeDriveView({ scene, me, duo = null, air = null, place = null,
       const u = h.person.prop, bb = u.geometry && (u.geometry.boundingBox || (u.geometry.computeBoundingBox(), u.geometry.boundingBox)); if (bb) { const m = pass.byHand ? D : G, T = pass.byHand ? HAND : GAS; u.updateWorldMatrix(true, false); ax.set(0, 0, 1).transformDirection(u.matrixWorld).negate(); v.set((bb.min.x + bb.max.x) / 2, (bb.min.y + bb.max.y) / 2, bb.min.z).applyMatrix4(u.matrixWorld).addScaledVector(ax, -T.in); m.visible = true; m.position.copy(v); m.quaternion.setFromUnitVectors(UP, ax); } }
     // the step ladder: under his boots, in his hands while he stands it up, or on the grass where he left it
     { const setting = own && pass?.phase === 'lset', A = own ? null : st.lad, L = own ? (f.lad && (f.t || 0) - (f.lad.up ?? -9) < 0.25 ? null : f.lad) : A ? { x: A[0], z: A[1], h: A[2], at: A[3] || null, rock: 0 } : null, his = !own && A === undefined && on1 && !h.mach && pass.phase !== 'walk' && (h.lad4 === h.p || stepFor(f, h.p, h.T === HAND) > 0), lad = h.lad; h.lad4 = his ? h.p : null; lad.visible = (setting || his || !!L) && !(own && pass?.lad && !setting); if (lad.visible) { lad.geometry = ladderOf(ladderHigh(f)); const at = setting || his ? st : L, hd = setting || his ? st.heading : L.h, in1 = setting || his || L.at != null || L.on ? LADDER.on : 0, x = at.x - sin(hd) * in1, z = at.z - cos(hd) * in1, r = setting ? pass.tiltL * 0.7 : L?.at != null && st.up > 0.5 ? L.rock * sin(t * 5) * 0.03 : 0; lad.position.set(x, place?.y?.(x, z) ?? 0, z); lad.rotation.set(0, hd, r); } }
-    if (!on1) { h.st = 0; return; } const p = h.p, gas = h.T === GAS, hot = pass.phase === 'pound';
-    if (!own && pass.phase === 'pound') h.st = (h.st + dt / 0.66) % 1; else if (pass.phase !== 'pound') h.st = 0;
-    if (gas && !h.mach && pass.phase !== 'walk') emit('engine', { who: makeOf(f, p).wood ? 'pounderWood' : 'pounder', x: p.x, z: p.z, y: h.at.y, rate: (hot ? 1 : 0.2) * (SKINS[lookOf('pounder') ?? -1]?.tone || 1), load: hot ? 1 : 0 });
+    if (!on1) return; const p = h.p, gas = h.T === GAS, hot = pass.phase === 'pound';
+    if (gas && !h.mach && pass.phase !== 'walk') emit('engine', { who: makeOf(f, p).wood ? 'pounderWood' : 'pounder', x: p.x, z: p.z, y: h.at.y, rate: (hot ? 1 : 0.2) * (SKINS[lookOf('pounder') ?? -1]?.tone || 1), load: 0 });      // only its motor: load is the hammer in that sound, on a clock of its own. Every blow is heard when it lands ('blow')
     if (!air || !gas) return; const py = place?.y?.(p.x, p.z) ?? 0, dirt = hue(soil?.(p.x, p.z) || p.ground?.dirt || '#6b4a2c'), much = air.much ?? 1;
     if (h.mach) h.ex = 0; else h.ex += dt * (hot ? 11 : 3.5) * much; while (h.ex >= 1) { h.ex--; const e = spot(GAS.m, 'exhaust') || [-0.1, 1.7, -0.4]; w.set(...e).applyQuaternion(q).add(h.at); v.set(-0.2, 0.25, -1).applyQuaternion(q); const s = 1.5 + random() * 2.5; air.haze(w.x, w.y, w.z, v.x * s + random() - 0.5, v.y * s + 0.7, v.z * s + random() - 0.5, 0.7 + random() * 0.7, hot ? 0.42 : 0.28, hot && random() < 0.35 ? DARK : SMOKE, hot ? 0.36 : 0.2, REV); }
-    if (hot) { h.du += dt * 22 * much; while (h.du >= 1) { h.du--; const a = random() * PI * 2, c = cos(a), n = sin(a), s = 0.6 + random() * 2; air.lump(p.x + c * 0.16, py + 0.06, p.z + n * 0.16, c * s, 1.2 + random() * 2.6, n * s, 3 + random() * 9, 0.035 + random() * 0.06, dirt, py); if (random() < 0.36) air.haze(p.x + c * 0.2, py + 0.12, p.z + n * 0.2, c * 1.5, 0.35, n * 1.5, 0.8 + random() * 0.6, 0.55, dirt, 0.24, LOW); } }
   }
-  // the hand driver lands: the friend's stroke falls in with it, and the dirt round the post jumps
-  const off = [on('blow', (d) => { for (const h of recs.values()) if (h.key !== 'me' && h.live && h.p && hypot(h.p.x - d.x, h.p.z - d.z) < 1) h.st = 0.72; if (!air) return; const x = d.x, z = d.z, y = place?.y?.(x, z) ?? 0, c = hue(soil?.(x, z) || '#6b4a2c'); air.clods({ x, y, z }, 4, 3, 1.8, soil?.(x, z) || '#6b4a2c'); for (let i = 0; i < 2; i++) air.haze(x, y + 0.15, z, (random() - 0.5) * 3, 0.4, (random() - 0.5) * 3, 0.9, 0.6, c, 0.24, LOW); })];
-  const each = (fn, { pass }) => { fn(rec('me', me.person), me.state, pass, true); duo?.each((key, person, s, q) => fn(rec(key, person), s, q, false)); };
+  // a blow lands: the dirt round the post jumps
+  const off = [on('blow', (d) => { if (!air) return; const x = d.x, z = d.z, y = place?.y?.(x, z) ?? 0, c = hue(soil?.(x, z) || '#6b4a2c'); air.clods({ x, y, z }, 4, 3, 1.8, soil?.(x, z) || '#6b4a2c'); for (let i = 0; i < 2; i++) air.haze(x, y + 0.15, z, (random() - 0.5) * 3, 0.4, (random() - 0.5) * 3, 0.9, 0.6, c, 0.24, LOW); })];
+  const each = (fn, { pass }) => { fn(rec('me', me.person), me.state, pass, true); duo?.each((key, person, s, q) => fn(rec(key, person), s, q, false)); for (const c of crew()) fn(rec(c.key, c.person), c.state, c.pass, false); };
   const dv = {
     root, recs,
     mast, aim(o) { if (!o.fence || !anyDriven(o.fence)) return; fenceOf = o.fence; each((h, st, pass) => { seat(h, st, pass, o.fence); hands(h, st, pass); }, o); },

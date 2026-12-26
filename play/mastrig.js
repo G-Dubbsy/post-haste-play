@@ -14,7 +14,7 @@ import { POSES } from '../actors/poses.js';
 import { boarding, go } from '../actors/aboard.js';
 import { postPoint } from '../fence/shape.js';
 import { makeOf, tallOf, driveDepth, byMachine } from '../fence/driven.js';
-import { MACH, parkRig } from '../fence/passes/drive.js';
+import { MACH, parkRig, strokeOf, swingOf } from '../fence/passes/drive.js';
 
 const { sin, cos, min, max, hypot, atan2, abs } = Math, wrap = (a) => atan2(sin(a), cos(a)), clamp = (v, a = 0, b = 1) => max(a, min(b, v));
 /** In the seat, both hands on the sticks: the way he sits in every machine. */
@@ -54,8 +54,8 @@ export function makeMastRig({ scene, world = null, place = null }) {
       const hang = mast.g.parent; mast.g.position.set(0, -hang.position.y + 0.06, R.kind === 'ex' ? 0 : -MACH.loader.reach - hang.position.z);
       // the block: up on the mast while he drives about, down on the end of the post while he works, and up and down with every blow
       const P = w?.pass, p = P && P.post != null ? (typeof P.post === 'number' ? f.posts[P.post] : P.post) : null, at = p && p.driven && p.state === 'post' && P.kind === 'drivem' && P.phase !== 'walk'; let y = high * 0.6, lean = 0;
-      if (at) { const top = tallOf(f, p) + p.high / 12, a = postPoint(f, p, 0), b = postPoint(f, p, top), s = (f.t - (p.jolt ?? -9)) / MACH.beat, ax = b[0] - a[0], az = b[2] - a[2]; y = b[1]; if (P.phase === 'stand') y = tallOf(f, p) + driveDepth(f) + 0.5; else if (s < 1) y += LIFT * (s < 0.8 ? s / 0.8 : 1 - ((s - 0.8) / 0.2) ** 2); lean = -atan2(ax * cos(S.h) - az * sin(S.h), max(1, b[1] - a[1])); if (P.phase === 'stand') lean = 0; }
-      S.y += (y - S.y) * min(1, dt * (at && P.phase !== 'stand' ? 40 : 5)); mast.block.position.y = S.y; mast.g.rotation.z += (lean - mast.g.rotation.z) * min(1, dt * 14);
+      if (at) { const top = tallOf(f, p) + p.high / 12, a = postPoint(f, p, 0), b = postPoint(f, p, top), ax = b[0] - a[0], az = b[2] - a[2]; y = b[1]; if (P.phase === 'stand') y = tallOf(f, p) + driveDepth(f) + 0.5; else if (P.phase === 'pound' || P.swing > 0) y += LIFT * strokeOf(P.swing ?? swingOf(f, p, MACH.beat)); lean = -atan2(ax * cos(S.h) - az * sin(S.h), max(1, b[1] - a[1])); if (P.phase === 'stand') lean = 0; }
+      S.y = at && P.phase !== 'stand' && y < S.y && S.y - y < LIFT * 1.6 ? y : S.y + (y - S.y) * min(1, dt * (at && P.phase !== 'stand' ? 40 : 5));      // down in the same moment as the post mast.block.position.y = S.y; mast.g.rotation.z += (lean - mast.g.rotation.z) * min(1, dt * 14);
       // on it: up from where he stood, then in the seat. Off it: down to where he stands now. The friend's place comes in a moment after the news, so he sits until it does
       const inSeat = (p) => { m.obj.updateMatrixWorld(true); m.seat.getWorldPosition(seat); m.seat.getWorldQuaternion(q); p.obj.position.copy(seat); p.obj.quaternion.copy(q); };
       if (up) { const from = last.get(w.person); w.person.going = from && hypot(from.x - S.x, from.z - S.z) < 12 ? boarding(m, from, 1, ground) : null; if (w.person.going) go(w.person, 0); }

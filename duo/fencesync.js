@@ -7,7 +7,7 @@ const POST = ['state', 'x', 'z', 'depth', 'lean', 'leanDir', 'high', 'sh', 'off'
 const MESH = ['state', 'from', 'rolled', 'rollD', 'slack', 'T', 'front', 'tremble', 'gap', 'up', 'tied', 'off', 'over', 'lift', 'way'], BRACE = ['state', 'lift', 'sp', 'sq', 'tw', 'q', 'back'], RAIL = ['to', 'wire', 'held', 'rev', 'fin'], LEAF = ['state', 'lift', 'drop', 'swing', 'q', 'sag', 'pins', 'py0', 'py1', 'from', 'redo', 'tens', 'lv', 'tst', 'tg', 'hq', 'wq', 'cq', 'chain', 'rb', 'cb', 'sq', 'sn', 'hs', 'fx', 'gm', 'wob'], STICK = ['s0', 's1', 'gap', 'home', 'q', 'over'];
 const STRAY = ['x', 'z', 'depth', 'lean', 'wide', 'pile', 'open', 'part', 'pl', 'ml', 'bites', 'spot', 'soil', 'filled'];
 const r3 = (v) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : v), pick = (o, ks) => { const r = {}; for (const k of ks) if (o[k] !== undefined && o[k] !== null) r[k] = r3(o[k]); return r; }, list = (a) => a.map(r3);
-// these arrive in steps and are eased into
+// these arrive in steps and are eased into. Not how high a driven post still stands: that drops with the blow (fence/passes/drive.js), and the blow comes in the same packet
 const EASE = new Set(['high', 'depth', 'lean', 'fill', 'drop', 'rolled', 'rollD', 'T', 'front', 'gap', 'wire', 'lift', 'swing', 'mesh', 'rail', 'deg', 'tremble', 'py0', 'py1', 'sag', 'ptilt', 'slide', 'tens', 'tip', 'up', 'off', 'tw']);      // firm lay tip fast fq, mesh up tied off over lift, braces: farm fence (fence/farm.js)
 
 /** like: another one of these for the same fence. The host has one for each friend: what one of them sends changes the fence, and the others hear of it as the host's own changes. */
@@ -28,7 +28,7 @@ export function makeFenceSync(f, { boss, like = null }) {
   const stamp = (d, at) => { for (const k in d) { const v = d[k], p = `${at}/${k}`; if (v !== null && typeof v === 'object' && !Array.isArray(v)) stamp(v, p); else mine.set(p, clock); } };
   const rings = () => { const out = []; bells.forEach((q, i) => { const v = q.o[q.k]; if (v !== undefined && v !== q.was) { q.was = v; if (f.t - v < 1) out.push(i); } }); return out; };
   /** Put one value where it lives. Numbers that move are eased, so the picture does not step. */
-  const set = (o, k, v) => { const key = eases.get(o); if (EASE.has(k) && typeof v === 'number' && typeof o[k] === 'number' && Math.abs(o[k] - v) > 1e-6) { (key || eases.set(o, new Map()).get(o)).set(k, v); return; } key?.delete(k); o[k] = v; };
+  const set = (o, k, v) => { const key = eases.get(o); if (EASE.has(k) && typeof v === 'number' && typeof o[k] === 'number' && !(k === 'high' && o.driven) && Math.abs(o[k] - v) > 1e-6) { (key || eases.set(o, new Map()).get(o)).set(k, v); return; } key?.delete(k); o[k] = v; };
   const S = {
     bare, eases,
     /** What changed here since the last time. undefined: nothing. */

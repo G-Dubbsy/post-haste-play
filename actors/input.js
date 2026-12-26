@@ -19,6 +19,8 @@
 //   leap: jump or climb (V, on a pad RT while he is on foot: input.foot, set by play/main.js, says so. Driving, RT is the gas).
 // Pad: left stick, right stick, A act, X alt, Y use, B or L3 or RB run, RT gas, LT brake, d-pad up honk.
 
+import { thePad } from '../shared/pads.js';      // the controller he uses, wherever it is in the browser's list
+
 const BTN = ['act', 'alt', 'use', 'honk', 'swap', 'leap'];
 const MOVE = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
 const typing = (e) => { const t = e.target; return !!t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || '') || t.isContentEditable); };
@@ -122,7 +124,7 @@ export function createInput(el, opts = {}) {
   // ── Gamepad ──
   const PADB = { 0: 'act', 2: 'alt', 3: 'use', 4: 'swap', 12: 'honk' }, curve = (v) => { const a = Math.abs(v); return a < 0.14 ? 0 : Math.sign(v) * ((a - 0.14) / 0.86) ** 1.5; };
   function readPad(dt) {
-    const g = [...(navigator.getGamepads?.() || [])].find((p) => p && p.connected); if (!g) { padEye = false; return null; }
+    const g = thePad(); if (!g) { padEye = false; return null; }
     const isDown = (i) => !!g.buttons[i]?.pressed, some = () => g.buttons.some((b, i) => b.pressed && i !== 6 && i !== 7);
     const x = curve(g.axes[0] || 0), y = -curve(g.axes[1] || 0), rx = curve(g.axes[2] || 0), ry = -curve(g.axes[3] || 0);
     const foot = !!api.foot?.(), rt = Math.max(g.buttons[7]?.value || 0, isDown(7) ? 1 : 0), gas = (foot ? 0 : g.buttons[7]?.value || 0) - (g.buttons[6]?.value || 0), leapt = rt > 0.45 && !rtWas; rtWas = rt > (rtWas ? 0.25 : 0.45);

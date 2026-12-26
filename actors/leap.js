@@ -4,6 +4,7 @@
 //   leap.decks      what he can stand on that is not simply the top of a solid: [{ kind, at(x, z) -> height or null, state: { x, z, heading, speed }, owns(solid), front }]
 //   leap.may()      may he now (play/main.js)       leap.onNo()  his hands are full      leap.onSay(what)  'splash', 'tumble', 'high'
 //   leap.up         he is off the ground: nothing else works until he is down            leap.hint     { kind, say } or null: what the button would do here
+//   leap.down()     up on something: he climbs down beside it, facing it (E or Space, play/main.js). false: there is no room, or it is moving
 //   leap.stop()     put him on the ground now (knocked down, set somewhere else, into a machine)
 // Feet over the grass are st.fly, which the other computers get already. Nobody is ever hurt: a landing from high up that he did not time is a roll, and he laughs about it.
 const { sin, cos, abs, min, max, hypot, PI } = Math, clamp = (v, a = 0, b = 1) => max(a, min(b, v)), smooth = (t) => { t = clamp(t); return t * t * (3 - 2 * t); }, wrap = (a) => Math.atan2(sin(a), cos(a));
@@ -59,16 +60,23 @@ export function makeLeap({ st, world, emit, surface = () => 'grass' }) {
     if (speed > LEAP.hard && timed > LEAP.roll) { const v = hypot(st.vx, st.vz), k = v > 1 ? 1 / v : 0; mode = 'roll'; job = { t: 0, ux: k ? st.vx * k : -sin(st.heading), uz: k ? st.vz * k : -cos(st.heading) }; emit('thud', { what: 'body', x: st.x, y: 1, z: st.z, q: 0.6 }); L.onSay?.('tumble'); return; }
     st.pose = 'idle'; emit('step', { surface: f ? 'concrete' : surface(st.x, st.z), x: st.x, y, z: st.z, q: clamp(speed / 22, 0.3, 1) });
   }
+  /** The nearest free grass round what he stands on: beside him first, never the other side of a fence when there is another way. */
+  function beside() {
+    const mine = (s) => s === on?.s || !!on?.deck?.owns?.(s) || high(s) <= y + LEAP.step; for (const strict of [true, false]) for (let r = 1; r < 16; r += 0.5) for (let i = 0; i < 16; i++) {
+      const a = st.heading + (i % 2 ? 1 : -1) * ((i + 1) >> 1) * PI / 8, x = st.x - sin(a) * r, z = st.z - cos(a) * r; if (world && !world.free(x, z, LEAP.body + 0.05)) continue; if (floor(x, z, 99) || (strict && world?.crosses(st.x, st.z, x, z, mine))) continue; return [x, z];
+    } return null;
+  }
   function move(dx, dz) { const nx = st.x + dx, nz = st.z + dz, r = world ? world.slide(nx, nz, LEAP.body, skip) : { x: nx, z: nz }, x = r.x, z = r.z; if (world?.crosses(st.x, st.z, x, z, skip)) return; st.x = x; st.z = z; }
 
   const L = {
     decks: [], may: null, onNo: null, onSay: null, used, get up() { return mode !== null; }, get y() { return y; }, get mode() { return mode; }, get on() { return on; }, get hint() { return hint; }, ahead,
+    down() { if (mode !== 'on' || abs(on?.deck?.state.speed || 0) > 3) return false; const p = beside(); if (!p) return false; job = { down: true, x: p[0], z: p[1], x0: st.x, z0: st.z, y0: y, h: 0, t: 0, T: 0.35 + 0.05 * y }; st.heading = Math.atan2(p[0] - st.x, p[1] - st.z); mode = 'climb'; hint = null; loc = null; st.vx = st.vz = 0; return true; },
     /** For walk(): what he passes over. null on the ground. */ get skip() { return mode || inside.size ? skip : null; },
     stop() { if (mode || inside.size) { mode = null; y = vy = 0; on = base = job = loc = hint = null; inside.clear(); over.clear(); st.fly = 0; st.tip = 0; if (['hop', 'climb', 'windmill', 'riseFront', 'duck', 'laugh'].includes(st.pose)) st.pose = 'idle'; } },
     /** Before he walks. True: he does not walk this step, this moves him. */
     pre(dt, input) {
       t += dt; L.ride(); const go = !!input.leap?.pressed; if (go) tap = t;
-      if (mode === 'climb') { const J = job; J.t += dt; const k = J.t / J.T, m = k < 0.62 ? 0 : smooth((k - 0.62) / 0.38); y = J.y0 + (J.h - J.y0) * smooth(k / 0.78); st.x = J.x0 + (J.x - J.x0) * m; st.z = J.z0 + (J.z - J.z0) * m; st.vx = st.vz = 0; st.speed = 0; st.pose = 'climb'; st.gas = y; st.fly = y; if (k >= 1) { st.gas = 0; st.pose = 'idle'; if (TOP[J.s?.tag]?.bounce) { mode = 'air'; vy = v0 = LEAP.rest; } else { mode = 'on'; loc = null; } } return true; }
+      if (mode === 'climb') { const J = job; J.t += dt; const k = J.t / J.T, m = J.down ? smooth(k / 0.6) : k < 0.62 ? 0 : smooth((k - 0.62) / 0.38); y = J.y0 + (J.h - J.y0) * smooth(J.down ? (k - 0.3) / 0.7 : k / 0.78); st.x = J.x0 + (J.x - J.x0) * m; st.z = J.z0 + (J.z - J.z0) * m; st.vx = st.vz = 0; st.speed = 0; st.pose = 'climb'; st.gas = y; st.fly = y; if (k >= 1) { st.gas = 0; st.pose = 'idle'; if (J.down) land(null, 6); else if (TOP[J.s?.tag]?.bounce) { mode = 'air'; vy = v0 = LEAP.rest; } else { mode = 'on'; loc = null; } } return true; }
       if (mode === 'roll') {
         const J = job; J.t += dt; st.vx = st.vz = 0; st.speed = 0;
         if (J.t < 0.45) { const v = 13 * (1 - J.t / 0.45); move(J.ux * v * dt, J.uz * v * dt); st.pose = 'windmill'; st.tip = -1.1 * sin(PI * 0.5 * J.t / 0.45); st.gas = 0; }

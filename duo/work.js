@@ -216,7 +216,7 @@ export function makeWork({ fence, hand, auger: auger0, pal, boss, shout, free = 
   /** He has it in mind but hasn't started, and you are standing at it while he is nowhere near: it's yours. */
   const far = (q, o) => { const [x, z] = spot(q); return hypot(x - o.x, z - o.z); }, loose = (q) => theirs(q) && !pal.w && q.kind !== 'dig' && q.kind !== 'set' && far(q, st) < NEAR + 2 && far(q, pal) > far(q, st) + 12;
   const armful = () => foot() && !!B.armful?.();      // material in his arms: it goes down on the grass beside him when he starts (play/load.js)
-  const idle = () => !B.pass && !B.done && !B.help && !hand.hopping && (!hand.full || armful()) && (st.mode === 'walk' || !!aloft()), NONE = { go: [], stuck: [], at: null };
+  const idle = () => !B.pass && !B.riding && !B.done && !B.help && !hand.hopping && (!hand.full || armful()) && (st.mode === 'walk' || !!aloft()), NONE = { go: [], stuck: [], at: null };
   /**
    * Nothing starts by itself. Everything that could be done where you stand, on whatever side that is. go: E starts it. stuck: it could
    * be, but the machine sits on the line or its materials are not there yet. at: the one the label is on (play/pick.js), else the suggested
@@ -280,6 +280,8 @@ export function makeWork({ fence, hand, auger: auger0, pal, boss, shout, free = 
   function nextRide(q, than = 1e9) { let b = null, bd = than - 4; for (const k of tasks) if (k.kind === 'drivem' && k !== q && ready(k)) for (const p of posts(k.side.posts)) if (undriven(p) && byMachine(fence, p)) { const d = hypot(p.mx - st.x, p.mz - st.z); if (d < bd) { bd = d; b = k; } } return b; }
   /** He stays on it and carries on with another side. */
   function swap(k, q) { const a = bank(B.pass); B.pass = null; if (done(q)) { sum.delete(q); const old = a.best < 0.5, g = old ? 1 : min(1, max(0, a.money / max(1, a.best))); if (!old) B.log.push({ kind: q.kind, side: q.side.i, secs: a.secs, money: a.money, q: g }); shout('passDone', { x: st.x, y: 3, z: st.z, kind: q.kind, q: g }); } ctx.riding = true; B.plan = k; begin(k, { id: 'rig', x: st.x, z: st.z, rev: false }); ctx.riding = false; }
+  /** He sits on the machine with the post pounder (play/rigride.js): the work of the nearest post it has left. False: it has none. */
+  B.takeRig = () => { if (B.done || B.pass || B.help || !foot()) return false; const k = nextRide(null); if (!k) return false; ctx.riding = true; B.plan = k; begin(k, { id: 'rig', x: st.x, z: st.z, rev: false }); ctx.riding = false; return true; };
   function end(q, whole) {
     if (B.pass?.kind === 'drivem' && B.pass.foot && B.pass.on) { const k = nextRide(q); if (k) return swap(k, q); B.pass.getOff(); }
     if (B.pass?.foot) { const P = B.pass, a = bank(P); hush = 0.3; B.pass = null; B.plan = null; again = 0; tidy(); if (!done(q)) return; sum.delete(q); const old = a.best < 0.5, g = old ? 1 : min(1, max(0, a.money / max(1, a.best))); if (!old) B.log.push({ kind: P.kind, side: P.side.i, secs: a.secs, money: a.money, q: g }); if (P.kind !== 'down' && P.kind !== 'fix') shout('passDone', { x: st.x, y: 3, z: st.z, kind: P.kind, q: g }); return; }

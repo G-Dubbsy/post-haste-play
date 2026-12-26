@@ -165,6 +165,8 @@ export function makeGang(X, { say, ask }) {
     },
     /** Who pushes a wheelbarrow of concrete, on every page: its look (play/toolview.js) and what its wheel does to the lawn (view/marks.js). deep: a careless man takes it full tilt over the wet grass. */
     get carts() { return men.map((g, i) => { const s = g.body.state, q = B()?.hired?.[i], push = s.carry === 'mixbarrow'; return { key: `gang${i}`, person: g.c.person, state: s, push, on: push || !!q?.c?.startsWith('set'), deep: GANG.rut[0] + (GANG.rut[1] - GANG.rut[0]) * (1 - clamp(q?.ca ?? g.man.care)) }; }); },
+    /** Who drives a post, on every page: the pounder in his hands goes by it (play/driveview.js). He never has a ladder of his own: the one on the host's page is shown to everybody. */
+    get drives() { return men.map((g, i) => { const s = g.body.state, q = B()?.hired?.[i], p = q?.w && q.c?.startsWith('drive') && q.cp >= 0 ? f().posts[q.cp] : null, up1 = p?.state === 'post'; s.lad = 0; return { key: `gang${i}`, person: g.c.person, state: s, pass: p ? { kind: 'drive', post: q.cp, side: f().sides[p.sd ?? 0], byHand: false, phase: !up1 ? 'walk' : s.pose === 'climb' ? 'climb' : s.pose !== 'pound' ? 'walk' : p.drop > 0.01 ? 'stand' : (f().t || 0) - (p.jolt ?? -99) < 1.2 ? 'pound' : 'hold' } : null }; }); },
     pack: () => men.map((g) => ({ ...sayAt(g), on: 1, hired: 1 })), unpack(l) { heard = Array.isArray(l) ? l : null; },
   };
   void round; return G;
