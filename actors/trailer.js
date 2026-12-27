@@ -95,7 +95,7 @@ export function makeTrailer({ truck, world = null, surface = () => 'road', id = 
   function hookUp() { const h = hitch(), s = sin(truck.state.heading), c = cos(truck.state.heading); st.heading = prev.heading = truck.state.heading; st.x = prev.x = h.x + s * P.tongue; st.z = prev.z = h.z + c * P.tongue; hitchP = h; st.angle = 0; sit(); }
   /** The other player has the truck: stand the way it stands on his screen. */
   function aim(h) { const d = wrap(h - st.heading), k = abs(d) > 0.5 ? 1 : 0.25, p = hitch(); if (abs(d) < 0.002) return; st.heading = wrap(st.heading + d * k); st.x = p.x + sin(st.heading) * P.tongue; st.z = p.z + cos(st.heading) * P.tongue; st.angle = wrap(truck.state.heading - st.heading); if (k === 1) { prev.x = st.x; prev.z = st.z; prev.heading = st.heading; } hitchP = p; sit(); }
-  const past = (s) => s.tow || s === truck.solid || s.light || s.tag === 'auger' || (s.tag === 'loader' || s.tag === 'ex') && api.lift(s.x, s.z) != null;      // its own load
+  const past = (s) => s.tow || s === truck.solid || s.light || s.tag === 'yardleaf' || s.tag === 'auger' || (s.tag === 'loader' || s.tag === 'ex') && api.lift(s.x, s.z) != null;      // its own load
   const deaf = on('bump', (d) => { const mine = d.who === 'trailer'; if (!mine && (d.tag !== 'trailer' || d.who === 'truck')) return; let { lx, lz } = d; if (!mine || lx === undefined) ({ lx, lz } = local(d.x, d.z)); wear.hit(lx, lz, d.v * (mine ? 0.8 : 1.7), d.tag); });      // dents: actors/wear.js
   function step(dt) {
     wear.tick(dt); for (const k of [-P.wx, P.wx]) { const p = world2(k, 0); wear.roll(st.speed * dt / 2, surface(p.x, p.z)); }      // what is under each side, as the ruts have it

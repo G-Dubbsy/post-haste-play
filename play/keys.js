@@ -10,8 +10,8 @@
 
 const PS = ['Cross', 'Circle', 'Square', 'Triangle', 'L1', 'R1', 'L2', 'R2', 'Share', 'Options', 'L3', 'R3', 'D-pad up', 'D-pad down', 'D-pad left', 'D-pad right'];
 const XB = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'LS', 'RS', ...PS.slice(12)];
-/** The number of the button, or a stick (l, r) and the ways it is pushed. */
-const KEYS = { Space: 0, E: 3, Q: 2, R: 4, V: 7, Shift: 1, Enter: 9, H: 12, C: 11, B: 8, N: 8, M: 9, G: 9, wheel: 15, WASD: 'l:udlr', mouse: 'r:udlr', 'A D': 'l:lr', 'A/D': 'l:lr', 'W S': 'l:ud', A: 'l:l', D: 'l:r', W: 'l:u', S: 'l:d' };
+/** The number of the button, or a stick (l, r) and the ways it is pushed, or two buttons one after the other (b). */
+const KEYS = { Space: 0, E: 3, Q: 2, R: 4, V: 7, Shift: 1, Enter: 9, H: 12, C: 11, B: 8, N: 8, M: 9, G: 9, wheel: 15, WASD: 'l:udlr', mouse: 'r:udlr', 'A D': 'l:lr', 'A/D': 'l:lr', 'A, D': 'b:45', 'W S': 'l:ud', A: 'l:l', D: 'l:r', W: 'l:u', S: 'l:d' };
 /** No button does these: they stay a key, and say so. Esc lets go of the mouse, and nobody with a controller holds one. M and G are on the small menu of Options (play/padcard.js). */
 const ONLY = { Esc: 'Esc key' };
 /** Keys that stand in the middle of a sentence. $: the words round them stay. In a list you go through, Q and R are the two buttons on top. */
@@ -32,8 +32,8 @@ const WAYS = { u: 'up', d: 'down', l: 'left', r: 'right' };
 let IN = null, now = '', eye = null;      // now: 'ps', 'xb', or '' for the keys
 /** Which names go with this controller: by what the browser calls it. */
 export const padKind = (id = '') => (/054c|DualShock|DualSense|Wireless Controller/i.test(id) && !/xbox/i.test(id) ? 'ps' : 'xb');
-const nameOf = (b, k) => (typeof b === 'number' ? (k === 'ps' ? PS : XB)[b] : `${b[0] === 'l' ? 'Left' : 'Right'} stick${b.length > 5 ? '' : ` ${[...b.slice(2)].map((w) => WAYS[w]).join(' or ')}`}`);
-const draw = (b, k) => (typeof b === 'string' ? stick(b[0], b.slice(2)) : b < 4 ? disc(k === 'ps' ? FACE[b] : letter(...ABXY[b])) : b > 11 ? cross('udlr'[b - 12]) : `<u>${nameOf(b, k)}</u>`);
+const nameOf = (b, k) => (b[0] === 'b' ? [...b.slice(2)].map((n) => nameOf(+n, k)).join(' then ') : typeof b === 'number' ? (k === 'ps' ? PS : XB)[b] : `${b[0] === 'l' ? 'Left' : 'Right'} stick${b.length > 5 ? '' : ` ${[...b.slice(2)].map((w) => WAYS[w]).join(' or ')}`}`);
+const draw = (b, k) => (b[0] === 'b' ? [...b.slice(2)].map((n) => draw(+n, k)).join(' ') : typeof b === 'string' ? stick(b[0], b.slice(2)) : b < 4 ? disc(k === 'ps' ? FACE[b] : letter(...ABXY[b])) : b > 11 ? cross('udlr'[b - 12]) : `<u>${nameOf(b, k)}</u>`);
 /** One button by its number, drawn as it looks on a ps or an xb controller, inside a <b class="pb">. padStyle(): its looks, on a page that has no watchKeys. */
 export const padGlyph = (b, k) => draw(b, k);
 let styled = false; export function padStyle() { if (styled) return; styled = true; const s = document.createElement('style'); s.textContent = CSS; document.head.append(s); }

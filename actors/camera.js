@@ -93,9 +93,9 @@ export function makeCamera(cam, { world = null, yaw = 0, crowns = [], poles = []
     if (mW > 0.002) { px = lerp(px, p.x + ms.x, mW); py = lerp(py, p.y + ms.y, mW); pz = lerp(pz, p.z + ms.z, mW); dist = lerp(dist, ms.dist * api.zoom * (tall ? 1.15 : 1), mW); pit = lerp(pit, ms.pitch, mW); }
     // ── Back off until something's in the way, but never the machine he is on or is just getting off ──
     if (M) mSolid = M.solid; const mine = on?.solid || (mW > 0.02 && mSolid) || null, skip = past(mine);
-    if (world) { const a = world.ray(p.x, py, p.z, px, py, pz, 0.5, skip); if (a < 1) { px = lerp(p.x, px, a); pz = lerp(p.z, pz, a); } }
+    if (world) { const a = world.ray(p.x, py, p.z, px, py, pz, 0.62, skip); if (a < 1) { px = lerp(p.x, px, a); pz = lerp(p.z, pz, a); } }
     const cp = cos(pit), bx = sy * cp, by = -sin(pit), bz = cy * cp; let want = dist; if (by < 0) want = min(want, (py - p.y - 0.75) / -by); if (world) want = min(want, dist * world.ray(px, py, pz, px + bx * dist, py + by * dist, pz + bz * dist, 0.55 + 1.45 * haulW, skip));
-    want = max(want, 1.2); reach = first ? want : want < reach ? lerp(reach, want, ease(dt, 26)) : lerp(reach, want, ease(dt, 4.2)); if (reach > want * 1.02 && want < dist * 0.98) reach = min(reach, want * 1.02 + 0.2);
+    want = max(want, 0.5); reach = first ? want : want < reach ? lerp(reach, want, ease(dt, 26)) : lerp(reach, want, ease(dt, 4.2)); if (reach > want * 1.02 && want < dist * 0.98) reach = min(reach, want * 1.02 + 0.2);
     tight = first ? 1 : lerp(tight, clamp((reach - 2) / max(1, dist * 0.6 - 2), 0.15, 1), ease(dt, 2.5));      // squeezed against a wall it stays behind him, not past him
     eye.set(px + bx * reach, max(0.7 + high(px + bx * reach, pz + bz * reach), py + by * reach), pz + bz * reach); look.set(px - bx * 10, py - by * 10, pz - bz * 10);
     // on foot and in the machines it ducks under the leaves (low > 0); raised, it goes over them (low < 0) and tips down to keep looking at the truck

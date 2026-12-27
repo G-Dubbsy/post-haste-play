@@ -15,6 +15,7 @@ import { mats, blob } from './mats.js';
 import { emit } from '../shared/bus.js';
 import { leanSeen } from '../fence/look.js';
 
+import { KNOCKED } from './collide.js';
 const { sin, cos, abs, min, max, hypot, PI, exp } = Math;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, near = (v, to, s) => v < to ? min(to, v + s) : max(to, v - s), lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => Math.atan2(sin(a), cos(a)), ease = (dt, k) => 1 - exp(-dt * k);
 export const REACH = 5.5;
@@ -81,7 +82,7 @@ export function makeAuger({ x = 0, z = 0, heading = 0, world = null, surface = (
   let t = 0, spin = 0, shown = -0.6, leanS = 0, rock = 0, rockV = 0, tilt = 0, tiltV = 0, bob = 0; const bp = { x: 0, z: 0 };
   let go = 0, goT = 0, dest = null, destT = 0, gy = 0; const follow = () => { bit.x = st.x - sin(st.heading) * REACH; bit.z = st.z - cos(st.heading) * REACH; }; follow(); bp.x = bit.x; bp.z = bit.z;
 
-  const past = (s) => s === solid || s.light || !!api.over?.(s), touch = new Map(); let tock = 0;     // light things don't stop it, and leaning on something is one bump
+  const past = (s) => s === solid || s.light || KNOCKED.test(s.tag || '') || !!api.over?.(s), touch = new Map(); let tock = 0;     // light things don't stop it, and leaning on something is one bump
   function update(dt, input, player = null) {
     Object.assign(prev, st); bp.x = bit.x; bp.z = bit.z; let alone = false;
     const r = !input && api.ride?.(); if (r) { st.x = r.x; st.z = r.z; st.heading = r.heading; st.speed = r.speed || 0; st.turn = 0; st.on = false; st.hit = 0; follow(); if (world && (st.x !== solid.x || st.z !== solid.z || st.heading !== solid.rot)) { world.remove(solid); solid.x = st.x; solid.z = st.z; solid.rot = st.heading; world.add(solid); } return; }      // chained down on the trailer: goes where it goes

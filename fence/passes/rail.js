@@ -4,8 +4,9 @@
 // about 10' apart, so the beat is cap, joint, cap, joint, and the gap between the two opens up as you go.
 // Hit ACT as your hands reach each one. The first and last go into the rail ends on the terminal posts,
 // and the last stick is cut to fit: it runs past the last post, you hold ACT and the saw goes through it, then it drops into the rail end.
+// Since 2026-12-26 (fence/vary.js) the blade pulls off the cut line and A / D keep it there: the grade is the worse of how straight he cut and where he let go. In the groove it keeps to the line by itself.
 // The bottom tension wire pays out behind you.
-import { clamp, lane, brake, jumps, stride, tapped, wentBy, handOn } from './common.js'; import { standOn } from '../route.js'; import { bent, highOf } from '../model.js'; import { railStop } from '../cure.js'; import { beatQ, firstQ, beatBands, note, tighten, inBands, row, zone, PERFECT } from '../grade.js';
+import { clamp, lane, brake, jumps, wob, stride, tapped, wentBy, handOn } from './common.js'; import { standOn } from '../route.js'; import { bent, highOf } from '../model.js'; import { railStop } from '../cure.js'; import { beatQ, firstQ, beatBands, note, tighten, inBands, row, zone, PERFECT, GRADES, stepOf } from '../grade.js'; import { VARY, how as way, count } from '../vary.js';
 
 const LANE = 2.1, HAND = 1.1, CUT = { bandsaw: 1.5, hacksaw: 2 }, LONG = 1.7;
 
@@ -53,7 +54,7 @@ export function makeRail(ctx, run, rev = false) {
     const bay = f.bays[run.bays[bayOf(Math.max(0, b.s - 0.02))]]; (bay.railHits ||= []).push(q);
     for (const id of run.bays) { const y = f.bays[id]; if (y.railHits) { const m = y.railHits.reduce((a, c) => a + c, 0) / y.railHits.length; y.railQ = m; y.sag = (1 - m) * 2.6 * (y.i % 2 ? 1 : -0.6) - bent(f, run, id); } }
     ctx.kick(b.kind === 'cap' ? 0.1 : good ? 0.26 : 0.4); P.shove = 1;
-    ctx.hit(q, b.kind === 'cap' ? 9 : 13, { x, y: y + 1.1, z }, how === 'late' ? 'late' : how === 'by');
+    ctx.hit(q, b.kind === 'cap' ? 9 : 13, { x, y: y + 1.1, z }, how === 'late' ? 'late' : how === 'by'); if (how === 'hit' || how === 'cut') count(ctx, 'rail', q);
   };
 
   P.update = (dt, { input, player }) => {
@@ -61,17 +62,18 @@ export function makeRail(ctx, run, rev = false) {
     P.t += dt; P.shove = Math.max(0, P.shove - dt * 5);
     const s = L.along(player); if (!foot) P.hand = s + HAND; P.slow = Math.max(0, P.slow - dt);
     if (cut) {                                                   // through the end of the last stick
-      player.mode = 'walk'; player.pose = 'tie'; player.carry = tool(); player.path = L.path(0.9, L.len - 0.9, L.st * LANE, 0); P.err = null; const HD = handOn(ctx, 'rail'), saw = tighten(SAW, HD.spot);
-      if (input.act?.down) { cut.on = true; cut.k = Math.min(MOST, cut.k + dt / CUT[tool()] * (ctx.pace?.('rail') ?? 1)); if ((cut.t -= dt) <= 0) { cut.t = tool() === 'bandsaw' ? 0.3 : 0.42; const [x, z] = L.at(L.len + 0.15, L.st * 0.2); ctx.emit(tool() === 'bandsaw' ? 'bandSaw' : 'hackSaw', { x, y: H, z, q: 0.7 }); ctx.kick(0.05); } }
+      player.mode = 'walk'; player.pose = 'tie'; player.carry = tool(); player.path = L.path(0.9, L.len - 0.9, L.st * LANE, 0); P.err = null; const HD = handOn(ctx, 'rail'), D = VARY.cut, line = cut.how === 'full', saw = tighten(SAW, HD.spot * (cut.how === 'old' ? 1 : D.spot));
+      if (input.act?.down) { cut.on = true; cut.k = Math.min(MOST, cut.k + dt / CUT[tool()] * (ctx.pace?.('rail') ?? 1) * (cut.how !== 'old' && cut.k > 1 ? D.ease : 1));
+        if (line && cut.k < 1) { cut.x = clamp(cut.x + (wob(run.id + 57, cut.at + P.t * 0.9) * D.drift * (1 + D.jump * HD.jump) + (input.mx || 0) * D.push) * dt, -1.3, 1.3); cut.off += Math.abs(cut.x) * dt; cut.sec += dt; } if ((cut.t -= dt) <= 0) { cut.t = tool() === 'bandsaw' ? 0.3 : 0.42; const [x, z] = L.at(L.len + 0.15, L.st * 0.2); ctx.emit(tool() === 'bandsaw' ? 'bandSaw' : 'hackSaw', { x, y: H, z, q: 0.7 }); ctx.kick(0.05); } }
       P.saw = cut.v = Math.max(0, cut.k + (cut.on ? 0.05 * HD.jump * jumps(run.id + 41, cut.k * 6) * clamp(cut.k * 3) : 0)); cut.bands = saw;      // a rusty saw jumps about in the cut
-      if (cut.k >= MOST || (!input.act?.down && cut.v >= LEAST)) { const c = cut; cut = null; P.phase = 'walk'; tail.over = 0; note(zone(c.v - 1, saw) === PERFECT ? '' : c.v < 1 ? 'left too long' : 'cut too short'); land(P.beat, sawQ(c.v, saw), 'cut'); if (!P.beat) fin(); } return;
+      if (cut.k >= MOST || (!input.act?.down && cut.v >= LEAST)) { const c = cut; cut = null; P.phase = 'walk'; tail.over = 0; const stop = sawQ(c.v, saw), str = c.how === 'full' ? GRADES[zone(c.off / Math.max(0.01, c.sec), D.bands)].q : 1; note(stepOf(str) < stepOf(stop) ? 'crooked cut' : zone(c.v - 1, saw) === PERFECT ? '' : c.v < 1 ? 'left too long' : 'cut too short'); land(P.beat, Math.min(stop, str), 'cut'); if (!P.beat) fin(); } return;
     }
     player.mode = 'walk'; player.pose = 'rail'; player.carry = P.i ? 'rail' : 'sticks';
     const v = (4.7 + 2.5 * ctx.flow()) * (P.slow > 0 ? 0.3 : 1) * (P.shove > 0.4 ? 0.75 : 1);
     if (foot) P.hand = stride(P, L, player, v, HAND, P.beat.s, beats[P.i - 1]?.s); else player.path = L.path(0.9, L.len - 0.9, L.st * LANE, P.i > i0 ? v : brake(from + 0.05 - P.hand, 8));      // the first one waits for you
     if (!foot && P.i === i0 && P.hand > from + (from < 1.5 ? (P.back ? 2.4 : 4) : P.back ? 0.8 : 1)) { P.back = true; player.path = { ...L.path(L.len + 2, 0.9, -L.st * LANE, 9), auto: true }; return; }        // started past it: walk back to the first post
     if (foot) for (let n = 0; n < 2 && wentBy(P, input, P.beat.w); n++) land(P.beat, 0.12, 'by');      // he went by it: the rail sits crooked there
-    const b = P.beat, hit = (q, how) => { if (b.kind === 'end' && tail.over > 0) { cut = { k: 0, v: 0, t: 0 }; P.saw = 0; P.phase = 'cut'; } else land(b, q, how); };
+    const b = P.beat, hit = (q, how) => { if (b.kind === 'end' && tail.over > 0) { cut = { k: 0, v: 0, t: 0, x: 0, off: 0, sec: 0, at: P.t % 50, how: way(ctx, 'rail') }; P.cutting = cut; P.saw = 0; P.phase = 'cut'; } else land(b, q, how); };
     if (b) {
       b.s1 = b.s + (b.slop > 0.25 ? Math.sin(P.t * 5.5) * b.slop * 0.5 : 0);     // a crooked post won't hold its cap still
       const err = P.hand - b.s1; P.err = err;
@@ -87,7 +89,7 @@ export function makeRail(ctx, run, rev = false) {
   };
   const fin = () => { R.held = -1; for (const id of run.bays) f.bays[id].rail = 1; R.to = R.wire = run.len; R.fin = true; P.done = true; P.progress = 1; };
   P.guide = () => {
-    const b = P.beat; if (!b) return { x: 0, z: 0, label: '' }; if (cut) { const [x, z] = L.at(L.len + 0.15, L.st * 0.2); return { x, z, y: H + 0.09 - 0.19 * clamp(cut.k), on: true, live: [row('Cut', cut.v - 1, cut.bands || SAW, { fill: true })], ...(cut.v > 0.97 ? { label: 'Let go!' } : { key: ['Space', `hold to cut the last rail, with the ${tool() === 'hacksaw' ? 'hacksaw' : 'band saw'}`] }) }; } const [x, z] = L.at(b.s1 ?? b.s); return { x, z, y: H, label: b.kind === 'joint' ? 'Slap the joint' : b.kind === 'cap' ? 'Tap the cap' : b.kind === 'end' && tail.over > 0 ? 'Cut it to fit' : b.post?.slight ? 'Slight bend: into the loop cap' : b.post?.bend ? 'Swivel rail end' : 'Rail end', close: clamp(1 - Math.abs(P.err ?? 9) / 5), err: P.err, bands: beatBands(b.w), ring: true, on: true }; };
+    const b = P.beat; if (!b) return { x: 0, z: 0, label: '' }; if (cut) { const [x, z] = L.at(L.len + 0.15, L.st * 0.2); return { x, z, y: H + 0.09 - 0.19 * clamp(cut.k), on: true, live: [row('Cut', cut.v - 1, cut.bands || SAW, { fill: true }), ...(cut.how === 'full' ? [row('On the line', cut.x, VARY.cut.bands, { calm: true })] : [])], ...(cut.how === 'old' ? null : { vary: { k: 'cut', v: cut.v, x: cut.x, line: cut.how === 'full', bands: cut.bands || SAW } }), ...(cut.v > (cut.how === 'old' ? 0.97 : 1 - (cut.bands || SAW)[0][0]) ? { label: 'Let go!' } : { key: ['Space', `hold to cut the last rail, with the ${tool() === 'hacksaw' ? 'hacksaw' : 'band saw'}`], ...(cut.how === 'full' ? { or: ['A D', 'keep it on the line'] } : null) }) }; } const [x, z] = L.at(b.s1 ?? b.s); return { x, z, y: H, label: b.kind === 'joint' ? 'Slap the joint' : b.kind === 'cap' ? 'Tap the cap' : b.kind === 'end' && tail.over > 0 ? 'Cut it to fit' : b.post?.slight ? 'Slight bend: into the loop cap' : b.post?.bend ? 'Swivel rail end' : 'Rail end', close: clamp(1 - Math.abs(P.err ?? 9) / 5), err: P.err, bands: beatBands(b.w), ring: true, on: true }; };
   P.cam = () => ({ dist: 10.5, height: H + 2, yaw: -0.52 * L.st, look: { x: L.at(P.hand + 2.5)[0], y: H - 0.9, z: L.at(P.hand + 2.5)[1] }, k: 2.6 });
   Object.defineProperty(P, 'waits', { get: () => P.i === i0 });       // the one that waits for you
   P.lane = L;

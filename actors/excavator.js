@@ -18,6 +18,7 @@ import { emit } from '../shared/bus.js';
 import { buildBit } from './auger.js';
 import { leanSeen } from '../fence/look.js';
 
+import { KNOCKED } from './collide.js';
 const { sin, cos, abs, min, max, hypot, PI, exp, acos } = Math;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, near = (v, to, s) => v < to ? min(to, v + s) : max(to, v - s), lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => Math.atan2(sin(a), cos(a)), ease = (dt, k) => 1 - exp(-dt * k);
 const WHITE = '#e6e3da', ORANGE = '#e2601a', BLACK = '#1d1f20', STEEL = '#a7afb3', GREY = '#4a5054', DARK = '#2b2e30';
@@ -86,7 +87,7 @@ export function makeExcavator({ x = 0, z = 0, heading = 0, world = null, surface
   const bit = { x: 0, z: 0, depth: -0.6, spin: 0, lean: 0, load: 0 }, solid = { x, z, hx: EX.hx, hz: EX.hz, rot: heading, top: 8, tag: 'ex' }; if (world) world.add(solid);
   let t = 0, spin = 0, shown = -0.6, leanS = 0, rock = 0, rockV = 0, tilt = 0, tiltV = 0, bob = 0, gy = 0, want = 0, reachWant = EX.rPark, go = 0, goT = 0, dest = null, destT = 0, tock = 0; const bp = { x: 0, z: 0 }, wv = { x: 0, z: 0 }, touch = new Map();
   const follow = () => { const f = st.heading + st.swing, s = sin(f), c = cos(f); bit.x = st.x - s * st.reach + c * FOOT[0]; bit.z = st.z - c * st.reach - s * FOOT[0]; }; follow(); bp.x = bit.x; bp.z = bit.z;
-  const past = (s) => s === solid || s.light || !!api.over?.(s);
+  const past = (s) => s === solid || s.light || KNOCKED.test(s.tag || '') || !!api.over?.(s);
   const moved = () => { if (world && (st.x !== solid.x || st.z !== solid.z || st.heading !== solid.rot)) { world.remove(solid); solid.x = st.x; solid.z = st.z; solid.rot = st.heading; world.add(solid); } };
 
   function update(dt, input) {

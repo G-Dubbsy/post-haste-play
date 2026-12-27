@@ -13,7 +13,7 @@ const { sin, cos, abs, min, max, hypot, PI } = Math, clamp = (v, a = 0, b = 1) =
 export const LEAP = { g: 32.2, jump: 18.8, rest: 9, more: 5.5, most: 26, keep: 0.72, early: 0.24, late: 0.12, hard: 25, roll: 0.35, step: 0.35, ease: 9, body: 0.85 };
 /** The real heights of things the street only knows as solid. rise: a roof, that much higher along the middle. wet: nothing to stand on. */
 const TOP = { trampoline: { h: 2.95, bounce: true, say: 'Get on the trampoline' }, shed: { h: 6.4, rise: 2.5, say: 'Climb onto the shed' }, workshop: { h: 9, rise: 3.4, say: 'Climb onto the roof' }, pool: { h: 0.5, wet: true }, roundPool: { h: 3.8, wet: true } };
-const SAY = { truck: 'Climb onto the truck', bed: 'Climb into the truck bed', trailer: 'Climb onto the trailer', deck: 'Climb onto the deck', fence: 'Jump over' };
+const SAY = { truck: 'Climb onto the truck', bed: 'Climb into the truck bed', trailer: 'Climb onto the trailer', deck: 'Climb onto the deck', porch: 'Climb onto the porch', fence: 'Jump over' };
 const SMALL = new Set(['none', 'bag', 'bucket', 'toolbox', 'shovel', 'pliers', 'ties', 'hammer', 'tape', 'paint', 'ratchet', 'hogrings', 'twister']), HEAVY = new Set(['mixbarrow', 'pounder', 'driver']);
 
 export function makeLeap({ st, world, emit, surface = () => 'grass' }) {
@@ -21,7 +21,7 @@ export function makeLeap({ st, world, emit, surface = () => 'grass' }) {
   const thick = (s) => (s.r != null ? s.r >= 1 : min(s.hx, s.hz) >= 0.6);
   /** How high he has to be to pass over it. */
   const high = (s) => { const d = L.decks.find((q) => q.owns?.(s)); return d ? d.over : s.tall ?? TOP[s.tag]?.h ?? (!thick(s) || s.tag === 'deck' || (s.top ?? 9) < 5.4 ? s.top ?? 9 : 20); };
-  const stands = (s) => (TOP[s.tag] && !TOP[s.tag].wet) || s.tag === 'deck';
+  const stands = (s) => (TOP[s.tag] && !TOP[s.tag].wet) || s.tag === 'deck' || !!s.up;
   const within = (s, x, z, pad) => { const dx = x - s.x, dz = z - s.z; if (s.r != null) return hypot(dx, dz) < s.r + pad; const c = cos(s.rot || 0), n = sin(s.rot || 0); return abs(dx * c - dz * n) < s.hx + pad && abs(dx * n + dz * c) < s.hz + pad; };
   const roof = (s, x, z) => { const T = TOP[s.tag]; if (!T?.rise) return high(s); const dx = x - s.x, dz = z - s.z, lz = dx * sin(s.rot || 0) + dz * cos(s.rot || 0); return T.h + T.rise * (1 - min(1, abs(lz) / s.hz)); };
   const near = (x, z) => { list.length = 0; world?.slide(x, z, 0.1, (s) => { list.push(s); return true; }); return list; };
@@ -39,10 +39,10 @@ export function makeLeap({ st, world, emit, surface = () => 'grass' }) {
   function ahead() {
     const ux = -sin(st.heading), uz = -cos(st.heading); let fence = null;
     for (let d = 1.1; d < 3; d += 0.35) {
-      const x = st.x + ux * d, z = st.z + uz * d, put = (k, h, o, more) => { const tx = st.x + ux * (d + more), tz = st.z + uz * (d + more), mine = (s) => s === o.s || !!o.deck?.owns?.(s) || high(s) <= y + LEAP.step; return world?.crosses(st.x, st.z, tx, tz, mine) || !world.free(tx, tz, 0.7, mine) ? null : { kind: k, h, x: tx, z: tz, T: TOP[o.s?.tag] || {}, ...o }; };
+      const x = st.x + ux * d, z = st.z + uz * d, put = (k, h, o, more) => { const tx = st.x + ux * (d + more), tz = st.z + uz * (d + more), mine = (s) => s === o.s || !!o.deck?.owns?.(s) || high(s) <= y + LEAP.step; return world?.crosses(st.x, st.z, tx, tz, (s) => !!s.rail || mine(s)) || !world.free(tx, tz, 0.7, mine) ? null : { kind: k, h, x: tx, z: tz, T: TOP[o.s?.tag] || {}, ...o }; };
       for (const D of L.decks) { if (abs(D.state.speed || 0) > 3) continue; let more = 0.9, h = D.at(x + ux * more, z + uz * more); if (h == null || h - y < 0.6 || h - y > 9.8) continue; const g = put(D.kind, h, { deck: D }, more); if (g) return g; }
       for (const s of near(x, z)) {
-        if (!within(s, x, z, 0)) continue; if (stands(s)) { const more = TOP[s.tag]?.bounce ? 1.8 : 0.9, h = roof(s, x + ux * more, z + uz * more), g = h - y > 0.6 && h - y < 9.8 && put(TOP[s.tag] ? s.tag : 'deck', h, { s }, more); if (g) return g; }
+        if (!within(s, x, z, 0)) continue; if (stands(s)) { const more = TOP[s.tag]?.bounce ? 1.8 : 0.9, h = roof(s, x + ux * more, z + uz * more), g = h - y > 0.6 && h - y < 9.8 && put(TOP[s.tag] ? s.tag : s.tag === 'porch' ? 'porch' : 'deck', h, { s }, more); if (g) return g; }
         else if (!thick(s) || s.tag === 'fence') fence ||= /fence|gate|old/i.test(s.tag || '') ? { kind: 'fence', h: high(s), s } : null;
       }
     } return fence;
@@ -63,10 +63,10 @@ export function makeLeap({ st, world, emit, surface = () => 'grass' }) {
   /** The nearest free grass round what he stands on: beside him first, never the other side of a fence when there is another way. */
   function beside() {
     const mine = (s) => s === on?.s || !!on?.deck?.owns?.(s) || high(s) <= y + LEAP.step; for (const strict of [true, false]) for (let r = 1; r < 16; r += 0.5) for (let i = 0; i < 16; i++) {
-      const a = st.heading + (i % 2 ? 1 : -1) * ((i + 1) >> 1) * PI / 8, x = st.x - sin(a) * r, z = st.z - cos(a) * r; if (world && !world.free(x, z, LEAP.body + 0.05)) continue; if (floor(x, z, 99) || (strict && world?.crosses(st.x, st.z, x, z, mine))) continue; return [x, z];
+      const a = st.heading + (i % 2 ? 1 : -1) * ((i + 1) >> 1) * PI / 8, x = st.x - sin(a) * r, z = st.z - cos(a) * r; if (world && !world.free(x, z, LEAP.body + 0.05)) continue; if (floor(x, z, 99) || (strict && world?.crosses(st.x, st.z, x, z, (s) => !!s.rail || mine(s)))) continue; return [x, z];
     } return null;
   }
-  function move(dx, dz) { const nx = st.x + dx, nz = st.z + dz, r = world ? world.slide(nx, nz, LEAP.body, skip) : { x: nx, z: nz }, x = r.x, z = r.z; if (world?.crosses(st.x, st.z, x, z, skip)) return; st.x = x; st.z = z; }
+  function move(dx, dz) { const nx = st.x + dx, nz = st.z + dz, r = world ? world.slide(nx, nz, LEAP.body, skip) : { x: nx, z: nz }, x = r.x, z = r.z; if (world?.crosses(st.x, st.z, x, z, skip, true)) return; st.x = x; st.z = z; }
 
   const L = {
     decks: [], may: null, onNo: null, onSay: null, used, get up() { return mode !== null; }, get y() { return y; }, get mode() { return mode; }, get on() { return on; }, get hint() { return hint; }, ahead,

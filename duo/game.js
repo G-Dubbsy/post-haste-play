@@ -14,6 +14,7 @@ import { diff, merge, makeClock } from './tree.js';
 import { makeFenceSync } from './fencesync.js';
 import { makeTearSync } from './tearsync.js';
 import { makeWork } from './work.js';
+import { VARY } from '../fence/vary.js';
 import { asks } from './asks.js';
 import { makeBody, makeGuide, sayBody, sayPipe, hearPipe, sayMachine, hearMachine } from './puppet.js';
 import { makeTeller, makeMirror, trackFor, rename, namesFor, PLAYERS } from './wire.js';
@@ -169,7 +170,7 @@ export function makeDuo(role) {
     }
     if (m.t === 'end') { S.sync.put(m.f); ended = m.r; secs = m.r.secs; P.build.finish(); P.yard.getOut?.(); return; }
     if (m.d) merge(S.now, m.d); if (m.f) { if (S.sync.put(m.f)) S.lastK = ''; } if (m.o && S.tsync?.put(m.o)) S.lastK = '';
-    if (m.e) { if (boss) for (const Q of linked) if (Q !== S && Q.pal.on) for (const [type, d] of m.e) tellOf(Q, type, { ...d }); replay = true; for (const [type, d] of m.e) { for (const k of ['who', 'by']) if (d[k] && inn[d[k]]) d[k] = inn[d[k]]; else if (/^c\d$/.test(d[k])) d[k] = d[k].replace('c', 'crew'); d.far = 1; emit(type, d); felt(type, d); } replay = false; }
+    if (m.e) { if (boss) for (const Q of linked) if (Q !== S && Q.pal.on) for (const [type, d] of m.e) tellOf(Q, type, { ...d }); replay = true; for (const [type, d] of m.e) { for (const k of ['who', 'by']) if (d[k] && inn[d[k]]) d[k] = inn[d[k]]; else if (/^c\d$/.test(d[k])) d[k] = d[k].replace('c', 'crew'); d.far = 1; emit(type, d); if (d.two > 0 && type === 'postSet' && (P.build.fence.t || 0) - (P.build.heldAt ?? -9) < 1.5 && hypot(d.x - P.me.state.x, d.z - P.me.state.z) < VARY.two.near) emit('grade', { step: d.two - 1, when: d.two > 3 ? 'two on it' : '', x: d.x, y: 6, z: d.z, far: 1 }); felt(type, d); } replay = false; }
   }
   /** What you feel of it yourself. */
   function felt(type, d) { if (boss) return; if (type === 'knock' && d.who === 'you') P.view.shake(0.5); else if (type === 'clang' && d.by !== 'you' && d.who === 'you') { P.view.shake(0.15 + (d.q || 0) * 0.5); if (you?.pipe) { you.pipe.om *= 0.76; you.pipe.bendV += Math.sign(you.pipe.om) * 12 * (d.q || 0.3); } } }

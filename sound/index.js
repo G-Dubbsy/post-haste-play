@@ -109,6 +109,7 @@ export function createSound({ ctx: given = null, key = 'KeyM', bus = true, seed 
   if (bus) {
     off.push(on('grade', (d) => play(GRADES[d.step].sound, { gain: 0.95 })));      // how that one went: one of five (fence/grade.js)
     for (const n of WORK) if (n !== 'perfect') off.push(on(n, (d) => play(d.wood && HITS[`${n}Wood`] ? `${n}Wood` : n, { ...toned(n, d), gain: 0.7 + 0.4 * (d.q ?? 0.7) })));
+    off.push(on('onBeat', (d) => play('tie', { ...d, gain: 0.55, rate: 1.35 })));      // a press right on the beat of the pounder (fence/passes/drive.js)
     off.push(on('money', (d) => d.amount >= 0 && play('money', { fresh: { n: clamp(Math.round(2 + Math.sqrt(d.amount || 25) / 3), 3, 11) } })));
     off.push(on('step', (d) => play(d.wet ? 'splash' : SURFACE[d.surface] || 'stepGrass', { ...d, gain: d.gain ?? 1 })));
     for (const n of HIT_NAMES) if (!WORK.includes(n) && n !== 'money' && !n.startsWith('grade')) off.push(on(n, (d) => play(n, toned(n, d))));

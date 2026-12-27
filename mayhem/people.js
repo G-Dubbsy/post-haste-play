@@ -64,7 +64,7 @@ export function makeFolk(M) {
   function walkTo(p, x, z, pace) {
     const s = p.st, dx = x - s.x, dz = z - s.z, d = hypot(dx, dz), v = pace * min(1, d / 1.8 + 0.2), wx = d > 0.01 ? dx / d * v : 0, wz = d > 0.01 ? dz / d * v : 0; let a = 0; if (p.snag > 0.35) a = (p.id.length % 2 ? 1 : -1) * 1.1;
     const tx = wx * cos(a) - wz * sin(a), tz = wx * sin(a) + wz * cos(a), ex = tx - s.vx, ez = tz - s.vz, e = hypot(ex, ez), k = e > 40 * H ? 40 * H / e : 1; s.vx += ex * k; s.vz += ez * k; let nx = s.x + s.vx * H, nz = s.z + s.vz * H;
-    if (M.world) { const r = M.world.slide(nx, nz, 0.8); nx = r.x; nz = r.z; } const real = hypot(nx - s.x, nz - s.z) / H; p.snag = real < pace * 0.3 && d > 1.5 ? (p.snag || 0) + H : max(0, (p.snag || 0) - H * 0.5); s.x = nx; s.z = nz; s.speed = real;
+    if (M.world) { const r = M.world.slide(nx, nz, 0.8, (o) => !!o.lies); nx = r.x; nz = r.z; } const real = hypot(nx - s.x, nz - s.z) / H; p.snag = real < pace * 0.3 && d > 1.5 ? (p.snag || 0) + H : max(0, (p.snag || 0) - H * 0.5); s.x = nx; s.z = nz; s.speed = real;
     if (real > 0.8) s.heading = wrap(s.heading + clamp(wrap(Math.atan2(-s.vx, -s.vz) - s.heading) * min(1, H * 11), -10 * H, 10 * H)); return d;
   }
   const face = (p, x, z, k = 9) => { const s = p.st; s.heading = wrap(s.heading + clamp(wrap(Math.atan2(-(x - s.x), -(z - s.z)) - s.heading) * min(1, H * k), -9 * H, 9 * H)); };

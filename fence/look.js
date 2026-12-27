@@ -39,6 +39,8 @@ export const LOOK = {
   },
   /** The upright line. thick: middle to edge, feet. glow: how strong the light round it is while it is white, 0 to 1. wide: how far that light reaches to each side, feet. ease: how fast it lights up and goes out. */
   plumb: { thick: 0.03, lit: 0.04, glow: 0.85, wide: 0.42, ease: 14 },
+  /** The word for the ground at the next mark (fence/vary.js). size: how tall, as a part of the picture's height. high: feet over the mark. */
+  ground: { size: 0.034, high: 2.1 },
 };
 /**
  * Point at it (play/aim.js, play/grabs.js): the circle in front of you and the ring on everything you can point at. All of it in feet.

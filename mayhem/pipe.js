@@ -17,7 +17,7 @@ export function makePipes(M) {
   const F = M.folk, { W } = M, skipY = { y: 0 };
   /** Height of the pipe above the grass at s feet from the middle (+ is ahead). */
   const heightAt = (P, s) => P.y - P.sag * (s / P.half) ** 2 + P.tip * s;
-  const skip = (o) => (o.top ?? 9) + W.gy(o.x, o.z) < skipY.y - 0.1;
+  const skip = (o) => !!o.lies || (o.top ?? 9) + W.gy(o.x, o.z) < skipY.y - 0.1;
 
   function step(p, want, swing, dir) {
     const len = LONG[p.st.carry]; if (!len || !F.standing(p) || p.mode === 'dizzy') { p.pipe = null; return; }

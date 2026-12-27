@@ -75,7 +75,7 @@ function makeNav(T, X0, X1, Z0, Z1, cell) {
   const W = Math.ceil((X1 - X0) / cell), H = Math.ceil((Z1 - Z0) / cell), N = W * H, hard = new Uint8Array(N), cost = new Float32Array(N), extra = new Uint8Array(N);
   const ix = (x) => Math.floor((x - X0) / cell), iz = (z) => Math.floor((z - Z0) / cell), cx = (i) => X0 + (i + 0.5) * cell, cz = (j) => Z0 + (j + 0.5) * cell;
   const stamp = (arr, o, pad, val) => { const r = (o.r ?? Math.hypot(o.hx, o.hz)) + pad + cell; for (let j = Math.max(0, iz(o.z - r)); j <= Math.min(H - 1, iz(o.z + r)); j++) for (let i = Math.max(0, ix(o.x - r)); i <= Math.min(W - 1, ix(o.x + r)); i++) if (gapTo(o, cx(i), cz(j)) < pad) arr[j * W + i] = val; };
-  for (const o of T.solids) if (o.tag !== 'porch') stamp(hard, o, 1.35, 1);
+  for (const o of T.solids) if (o.tag !== 'porch' && !o.pass && !o.cam) stamp(hard, o, 1.35, 1);
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     const x = cx(i), z = cz(j), r = T.onRoad(x, z); cost[j * W + i] = r < ROAD ? 4.5 : r > WALK0 && r < WALK1 ? 1 : r < WALK0 ? 2.6 : 3.2;
   }

@@ -6,6 +6,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Post Haste 3D</title>
 <link rel="icon" href="data:,">
+<script>
+// Nothing asked for: the front door is friend.html (play/front.js). Whatever is about the picture or the invites goes along.
+if (parent === window && ![...new URLSearchParams(location.search).keys()].some((k) => !['gfx', 'stats', 'four', 'long'].includes(k))) { document.documentElement.hidden = true; location.replace('friend.html' + location.search); }
+</script>
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#b9d3e4;font:500 15px/1.4 "Segoe UI",system-ui,sans-serif;color:#fff;overscroll-behavior:none}
   #view{position:fixed;inset:0} canvas{display:block;width:100%;height:100%;outline:none;touch-action:none}
@@ -35,7 +39,7 @@
 <div id="where" class="soft off"></div><div id="purse" class="soft off"></div>
 <div id="say" class="off"></div><div id="arrow" class="off"><svg viewBox="0 0 38 38" width="38" height="38"><path d="M19 33 5 14h8V4h12v10h8z" fill="#ffb02e" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/></svg><span></span></div>
 <div id="tip" class="off"></div><div id="hint" class="off"></div><div id="stats" hidden></div>
-<div id="card"><div class="sheet"><h1>POST HASTE</h1><p class="big">Building the neighbourhood…</p></div></div>
+<div id="card"><div class="sheet"><h1>POST HASTE</h1><p class="big">Building the neighbourhood…</p><p class="keys"><b>WASD</b> walk, drive &nbsp; <b>mouse</b> look &nbsp; <b>Space</b> work &nbsp; <b>E</b> pick up, get in &nbsp; <b>Shift</b> run</p></div></div>
 <script>
 // If the game never gets past the first card, say why on the card instead of sitting there.
 (() => {

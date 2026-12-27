@@ -7,6 +7,7 @@ import { clamp, brake, lane } from './common.js';
 import { setLeanRight, refit, depthOf } from '../model.js';
 import { rowQ } from '../grade.js';
 import { HAND } from '../../play/toolrules.js';
+import { groundOf } from '../vary.js';
 
 const { hypot } = Math, BACK = 1.15, HOUSE = 13, BAR = new Set(['rock', 'brick', 'root', 'stiff']);
 
@@ -48,7 +49,7 @@ export function makeHandDig(ctx, side, from = null, can = () => true, { taken = 
   /** Stepped off: the hole keeps its depth. */
   P.pause = () => { if (P.phase === 'dig' && P.hole) { Object.assign(P.hole, { part: true, pl: 0, ml: 0, bites: 0, spot: 0 }); P.phase = 'walk'; first = P.post; } return true; };
   P.guide = () => {
-    const p = P.post; if (!p) return { x: 0, z: 0, label: '' }; const at = { x: p.mx, z: p.mz };
+    const p = P.post; if (!p) return { x: 0, z: 0, label: '' }; const gd = groundOf(p), at = { x: p.mx, z: p.mz, ground: gd && { ...gd, x: p.mx, z: p.mz } };
     if (P.phase === 'walk') return { ...at, label: p === first ? 'Dig the first hole' : 'To the next mark' };
     return { ...at, on: true, label: '', key: ['Space', `hold to dig${P.bar ? ' with the bar' : ''}, ${Math.round(clamp(P.depth / P.target) * 100)}%`], live: [rowQ('By hand', HAND.q)], sofar: HAND.q };
   };

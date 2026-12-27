@@ -158,6 +158,14 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
     g.traverse((m) => { const P = m.geometry?.attributes.position, I = m.geometry?.index, R = m.geometry?.drawRange; if (!P || (m !== g && m.userData.cage)) return; to0.multiplyMatrices(back, m.matrixWorld); const all = I ? I.count : P.count, to = min(all, R.start + R.count); for (let i = R.start; i < to; i++) box3.expandByPoint(at3.fromBufferAttribute(P, I ? I.getX(i) : i).applyMatrix4(to0)); });
     return box3.isEmpty() ? null : [box3.min.x, box3.max.x, box3.min.z, box3.max.z, max(0.12, box3.max.y)];
   }
+  const inBoxes = new Map();
+  function heaps() {
+    const out = []; for (const [i, sp] of spots.entries()) for (const k of KINDS) {
+      const L = (sp.kit?.[k] ? [sp.kit[k]] : sp.stacks[k]).filter((m) => m.visible && m.parent), key = L.map((m) => m.geometry.drawRange.count).join(), id = `${i}${k}`; if (!L.length) { inBoxes.delete(id); continue; }
+      let q = inBoxes.get(id); if (q?.key !== key) { let B = null; for (const m of L) { m.updateMatrix(); const b = bounds(m), a = new THREE.Box3(new THREE.Vector3(b[0], 0, b[2]), new THREE.Vector3(b[1], b[4], b[3])).applyMatrix4(m.matrix); B = B ? B.union(a) : a; } inBoxes.set(id, q = { key, u: (B.min.x + B.max.x) / 2, v: (B.min.z + B.max.z) / 2, hx: (B.max.x - B.min.x) / 2, hz: (B.max.z - B.min.z) / 2, top: B.max.y }); }
+      const s = sin(sp.h), c = cos(sp.h); out.push({ id, x: sp.x + q.u * c + q.v * s, z: sp.z - q.u * s + q.v * c, hx: q.hx, hz: q.hz, rot: sp.h, top: q.top });
+    } return out;
+  }
   function measure(k, n) {
     n = min(n, 4 * TIER.per(k)); const id = `${k}${n}${kitMesh(heap(k)) ? 'k' : ''}`; if (sizes.has(id)) return sizes.get(id); const o = bounds(heapOf(k, n)); sizes.set(id, o); return o;
   }
@@ -256,6 +264,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
   /** Temp fence: none of a kind left anywhere and the fence still wants some (it flew off somewhere): the crew brings more, and it costs. Never stuck. */
   let gone = 0; function stock1() { if (!host || !helperOn || (gone += 1 / 60) < 2) return; gone = 0; for (const k of KINDS) { const pk = L.pal?.(k)?.k; const n = openFor(fence, k).length; if (!n || from(k) || arm?.k === k || trip?.k === k || pk === k) continue; onTruck[k] += k === 'mesh' ? 1 : n; carrying(); L.extra += 60; yard.build.money -= 60; emit('digNote', { text: `The crew brought more ${WORD[k].replace('the ', '')}. -$60`, who: 'you' }); } }
   const L = {
+    /** What stands in the orange boxes, by how it is drawn (play/loosebox.js): { id, x, z, hx, hz, rot, top }. */ heaps,
     spots, spotOf, need, total, onTruck, trips, extra: 0, gain, /** A slide gate's frame rides along: nobody loads it by hand (play/shopload.js). */ frame: !!SG,
     /** For a yard that stays as it is overnight (play/site.js): what lies in every box, with what lies about or is in his arms in the nearest one, and which pieces have had their material. */
     kept() { const H = spots.map((s) => ({ ...s.have })), add = (k, n, x, z) => { if (L.shopAt?.(x, z)) return; let b = 0; spots.forEach((s, i) => { if (hypot(s.x - x, s.z - z) < hypot(spots[b].x - x, spots[b].z - z)) b = i; }); if (hypot(spots[b].x - x, spots[b].z - z) < 300) H[b][k] += n; }; for (const q of loose) add(q.k, q.n, q.x, q.z); if (arm) add(arm.k, arm.n, st.x, st.z); return H; }, get did() { return [...did]; }, set did(a) { did.clear(); for (const k of a) did.add(k); spots.forEach(show); },

@@ -1,5 +1,6 @@
 // fence/standin.js — a plain player and auger with the agreed shapes, until the real ones (actors/) join. No three.js.
 import { near, clamp } from './passes/common.js';
+import { comeDown } from '../actors/rungs.js';
 
 export const makePlayer = (x = 0, z = 0) => ({ x, z, heading: 0, speed: 0, mode: 'walk', pose: 'idle', carry: null, path: null, facing: 0, step: 0 });
 export const makeAuger = () => ({ state: { x: 0, z: 0, heading: 0, speed: 0 }, bit: { x: 0, z: 0, depth: -0.6, spin: 0, lean: 0, load: 0 }, aim: null });
@@ -7,6 +8,7 @@ const wrap = (d) => ((d + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2
 export const turn = (a, b, step) => a + clamp(wrap(b - a), -step, step);
 
 export function stepPlayer(p, input, dt) {
+  if (p.rung > 0) p.rung--; else if ((p.up || p.back) && comeDown(p, { x: p.x, z: p.z, heading: p.heading, back: p.back }, dt)) return;
   const my = input.my || 0, mx = input.mx || 0;
   if (p.path) {                                   // beside the line: forward and back only
     const { ax, az, bx, bz, side, max } = p.path, L = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / L, uz = (bz - az) / L, rx = -uz, rz = ux;

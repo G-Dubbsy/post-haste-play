@@ -181,7 +181,7 @@ export function makeTruck({ x = 0, z = 0, heading = 0, world = null, surface = (
     const rpm = drive ? clamp(0.16 + abs(v) % 17 / 17 * 0.42 + abs(v) / 64 * 0.3 + max(0, gas) * 0.16, 0, 1) : 0; st.rate += (rpm - st.rate) * (1 - exp(-dt * 7));
     if (drive) { emit('engine', { who: 'truck', rate: st.rate, load: 0.25 + max(0, gas) * 0.75, speed: v, x: st.x, y: 3, z: st.z }); if (input.honk?.pressed) emit('horn', { who: 'player', x: st.x, y: 4, z: st.z }); }
   }
-  const past = (s) => s === solid || s.light || s.tow, touch = new Map(); let now = 0;      // mailboxes and signs don't stop a truck
+  const past = (s) => s === solid || s.light || s.tow || s.tag === 'yardleaf', touch = new Map(); let now = 0;      // mailboxes and signs don't stop a truck
   function bump(dt) {
     now += dt; if (touch.size > 12) touch.clear(); const e = P.hz - 3, n = e > 7.8 ? 4 : 3, wide = P.hx - 0.15;      // round spots from the nose to the tail, as wide as this truck
     for (let i = 0; i <= n; i++) { const o = e * (2 * i / n - 1);

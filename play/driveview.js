@@ -15,7 +15,7 @@ import { POSES, K, SIDES, rungs } from '../actors/poses.js';
 import { kitHere, whole, bits, spot } from '../shared/kit.js';
 import { postPoint } from '../fence/shape.js';
 import { makeOf, tallOf, anyDriven } from '../fence/driven.js';
-import { stepFor, ladderHigh, stepOut, LADDER, DRIVE, strokeOf, swingOf } from '../fence/passes/drive.js';
+import { stepFor, ladderHigh, stepOut, LADDER, DRIVE, strokeOf, swingOf, beatOf } from '../fence/passes/drive.js';
 import { Shape } from '../actors/shape.js';
 import { makeMastRig } from './mastrig.js';
 import { hue } from '../view/fxpool.js';
@@ -63,7 +63,7 @@ export function makeDriveView({ scene, me, duo = null, crew = () => [], air = nu
   function seat(h, st, pass, f) {
     const p = DRIVES.has(pass?.kind) ? postOf(f, pass) : null; h.live = false; h.mach = pass?.kind === 'drivem'; if (!p || !p.driven || !(p.state === 'post' || (p.state === 'set' && pass.phase !== 'walk')) || !(ON.has(pass.phase) || (pass.phase === 'walk' && p.state === 'post'))) return false;
     const T = pass.byHand ? HAND : GAS, Y = makeOf(f, p), H = tallOf(f, p) + p.high / 12, a = postPoint(f, p, 0), b = postPoint(f, p, H); h.T = T; h.p = p; h.fat = Y.fat; h.mark = Y.ring; h.live = true; h.low = pass.phase === 'deep'; ax.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize(); h.axis.copy(ax); let y = -T.in;
-    if (pass.phase === 'pound' || pass.swing > 0) y += (T === HAND ? T.lift : clamp(REACH + (st.up || 0) - (H + T.grip - T.in), 0.2, T.lift)) * strokeOf(pass.swing ?? swingOf(f, p, T === HAND ? DRIVE.stroke : DRIVE.beat));
+    if (pass.phase === 'pound' || pass.swing > 0) y += (T === HAND ? T.lift : clamp(REACH + (st.up || 0) - (H + T.grip - T.in), 0.2, T.lift)) * strokeOf(pass.swing ?? swingOf(f, p, beatOf(p, T === HAND ? 'hand' : 'gas')));
     h.at.set(b[0], b[1], b[2]).addScaledVector(ax, y); h.yaw = Math.atan2(-(p.x - st.x), -(p.z - st.z)); if (hypot(p.x - st.x, p.z - st.z) < 0.2) h.yaw = st.heading; return true;
   }
   function hands(h, st, pass) {
@@ -95,7 +95,7 @@ export function makeDriveView({ scene, me, duo = null, crew = () => [], air = nu
     if (h.mach) h.ex = 0; else h.ex += dt * (hot ? 11 : 3.5) * much; while (h.ex >= 1) { h.ex--; const e = spot(GAS.m, 'exhaust') || [-0.1, 1.7, -0.4]; w.set(...e).applyQuaternion(q).add(h.at); v.set(-0.2, 0.25, -1).applyQuaternion(q); const s = 1.5 + random() * 2.5; air.haze(w.x, w.y, w.z, v.x * s + random() - 0.5, v.y * s + 0.7, v.z * s + random() - 0.5, 0.7 + random() * 0.7, hot ? 0.42 : 0.28, hot && random() < 0.35 ? DARK : SMOKE, hot ? 0.36 : 0.2, REV); }
   }
   // a blow lands: the dirt round the post jumps
-  const off = [on('blow', (d) => { if (!air) return; const x = d.x, z = d.z, y = place?.y?.(x, z) ?? 0, c = hue(soil?.(x, z) || '#6b4a2c'); air.clods({ x, y, z }, 4, 3, 1.8, soil?.(x, z) || '#6b4a2c'); for (let i = 0; i < 2; i++) air.haze(x, y + 0.15, z, (random() - 0.5) * 3, 0.4, (random() - 0.5) * 3, 0.9, 0.6, c, 0.24, LOW); })];
+  const off = [on('blow', (d) => { if (!air) return; const x = d.x, z = d.z, y = place?.y?.(x, z) ?? 0, c = hue(soil?.(x, z) || '#6b4a2c'); air.clods({ x, y, z }, d.hot === 4 ? 9 : 4, d.hot === 4 ? 4 : 3, 1.8, soil?.(x, z) || '#6b4a2c'); for (let i = 0; i < 2; i++) air.haze(x, y + 0.15, z, (random() - 0.5) * 3, 0.4, (random() - 0.5) * 3, 0.9, 0.6, c, 0.24, LOW); })];
   const each = (fn, { pass }) => { fn(rec('me', me.person), me.state, pass, true); duo?.each((key, person, s, q) => fn(rec(key, person), s, q, false)); for (const c of crew()) fn(rec(c.key, c.person), c.state, c.pass, false); };
   const dv = {
     root, recs,

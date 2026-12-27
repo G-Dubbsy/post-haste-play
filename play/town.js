@@ -10,12 +10,15 @@ import { stream } from '../gen/rand.js';
 import { sortSolids } from '../gen/solids.js';
 import { pickProject, makeProject, dressProject } from '../gen/project.js';
 import { agedBy } from '../fence/aged.js';
+import { asPlanned } from '../gen/trueup.js';
+import { standing } from './loosebox.js';
 
 /** The street's first customer keeps the town's own number, so an old link still opens the same yard. */
 export const jobSeed = (S, seed, lot = S.customer) => (lot === S.first ? seed : (seed * 31 + (S.sites.indexOf(lot) + 1) * 1000003) >>> 0);
 
 /** The Project at this address, or null when nothing can be built there. The same on both computers when memory is null. */
 export function projectAt(S, seed, lot = S.customer, want = {}, memory = null) {
+  if (S.planned) return asPlanned(S, () => projectAt(S, seed, lot, want, memory));      // the street as it was worked out, not as it is drawn
   const T = lot === S.customer ? S : siteOf(S, lot), js = jobSeed(S, seed, lot);
   if (lot.place) { const J = makeProject(T, js, want); return J && memory?.length ? pickProject(T, js, want, memory) : J; }      // the park and the like: one line each (gen/places.js)
   if (lot.field) { const J = makeProject(T, js, want); return J && memory?.length ? pickProject(T, js, want, memory) : J; } if (want.kind === 'farm' || want.shape === 'farm') return null;      // the field takes farm fence and nothing else, nobody else takes farm fence
@@ -44,6 +47,7 @@ export function fenceUp(S, key, f) {
   if (dx) { for (const p of f.posts) { p.x += dx; if (p.mx !== undefined) p.mx += dx; if (p.hole) p.hole.x += dx; } for (const h of f.strays || []) h.x += dx; for (const s of f.sides) { s.ax += dx; s.bx += dx; } for (const p of f.points) p[0] += dx; }
   if (lot && f.dress) dressProject(siteOf(S, lot), { things: f.dress.things || [], fences: f.dress.fences || [] });
   for (const r of f.runs) { if (r.gate || r.up) continue; const s = f.sides[r.side], k = r.s0 + r.len / 2; S.solids.push({ x: s.ax + s.ux * k, z: s.az + s.uz * k, hx: r.len / 2, hz: 0.2, rot: -Math.atan2(s.uz, s.ux), top: f.spec.height * (r.tiers || 1), tag: 'fence' }); }
+  (S.later ||= []).push(...standing(f));      // its gates, once the town is worked out (gen/trueup.js)
   sortSolids(S);
 }
 

@@ -15,6 +15,7 @@ import { stool } from './poses.js';
 import { boarding, boxUp, go } from './aboard.js';
 import { wheeled, push, lean, barOf } from './handles.js';
 import { makeLeap } from './leap.js';
+import { comeDown } from './rungs.js';
 import { WX, WEATHER } from '../play/weather.js';
 import { FOOT_HILL } from './slope.js';
 
@@ -29,7 +30,7 @@ const SOFT = new Set(['grass', 'dirt', 'gravel']);      // where rain and snow m
 export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = () => 'grass', person, machines = [] } = {}) {
   const st = { x, z, heading, speed: 0, mode: 'walk', pose: 'idle', carry: null, path: null, facing: 0, near: null, busy: false, slow: 1, along: 0, vx: 0, vz: 0, up: 0, back: 0, rung: 0 };      // up, back: on a ladder, feet over the grass and feet behind where he works. rung: the work says so every step (fence/passes/drive.js)
   const prev = { x, z, heading, up: 0, back: 0, fly: 0 }, leap = makeLeap({ st, world, emit, surface }), find = (k) => machines.find((m) => m.kind === k) || null;
-  let on = null, hop = null, spinV = 0, drop = 0;                                         // on: the machine he is in. hop: getting in or out
+  let on = null, hop = null, spinV = 0, down = false;                                         // on: the machine he is in. hop: getting in or out
   person.obj.rotation.order = 'YXZ';
   person.onStep = (side, sx, sz, v) => { if (!on) emit('step', { surface: surface(sx, sz), x: sx, y: 0, z: sz, q: clamp(v / 16, 0.1, 1), side }); };
 
@@ -51,13 +52,13 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
       const ox = nx - q.x, oz = nz - q.z, d = hypot(ox, oz); if (d >= ROOM || q.fly > 0.5 || (q.mode && q.mode !== 'walk')) continue; const k = min(2.6 * dt, ROOM - d), a0 = d > 0.05 ? 0 : st.heading; nx += (d > 0.05 ? ox / d : cos(a0)) * k; nz += (d > 0.05 ? oz / d : -sin(a0)) * k;
     }
     if (world) {
-      const past = leap.skip, r = world.slide(nx, nz, BODY, past), { hit, nx: hx, nz: hz } = r;
+      const past = leap.skip, r = world.slide(nx, nz, BODY, past), { hit, nx: hx, nz: hz } = r, deep = r.depth > BODY;
       if (hit) {
         nx = r.x; nz = r.z; const into = st.vx * hx + st.vz * hz; if (into < 0) { st.vx -= into * hx; st.vz -= into * hz; }
         // the end of a fence, a post, a tree: he goes round it at a walk, he does not catch on it
         const tl = hypot(tx, tz), v = hypot(st.vx, st.vz), side = -hz * tx + hx * tz >= 0 ? 1 : -1, gx = -hz * side, gz = hx * side; if (into < 0 && tl > 1 && v < tl * 0.7 && tip(hit, st.x, st.z)) { const w = tl * 0.7, q = world.slide(st.x + gx * w * dt, st.z + gz * w * dt, BODY, past); if (hypot(q.x - st.x, q.z - st.z) > w * dt * 0.5) { nx = q.x; nz = q.z; st.vx = gx * w; st.vz = gz * w; } }
       }
-      if (world.crosses(st.x, st.z, nx, nz, leap.skip)) { nx = st.x; nz = st.z; }      // wedged between two things: never out the other side of a fence
+      const blocked = world.crosses(st.x, st.z, nx, nz, leap.skip, true); if (blocked || deep) { const o = (deep && !blocked && !world.wayOut?.(nx, nz, BODY + 0.02, past)) ? null : world.wayOut?.(st.x, st.z, BODY + 0.02, past); if (o) { [st.x, st.z] = o; prev.x = st.x; prev.z = st.z; st.vx = st.vz = st.speed = 0; return; } if (blocked) { nx = st.x; nz = st.z; } }      // wedged between two things: never out the other side of a fence. Inside something (put down there, or it was shut on him): out, the short way
     }
     st.x = nx; st.z = nz; st.speed = hypot(st.x - prev.x, st.z - prev.z) / dt;
   }
@@ -103,14 +104,14 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
     hop = { m, d, dir: -1, t: 0, walk: 0, climb: g.T }; st.busy = true; if (m.kind === 'truck') emit('door', { x: d.x, y: 3, z: d.z, open: true });
   }
 
-  /** Off the ladder: he drops to the grass, the way anything falls, and steps in again. */
+  /** Nobody works up on the ladder any more: he climbs down the outside of it. True while he does; the keys wait that second. */
   function ladder(dt) {
-    prev.up = st.up; prev.back = st.back; if (st.rung > 0) { st.rung--; drop = 0; return; } if (on) { st.up = st.back = prev.up = prev.back = drop = 0; return; }
-    if (st.up > 0) { drop += 32.2 * dt; st.up = max(0, st.up - drop * dt); if (!st.up) { drop = 0; emit('step', { surface: surface(st.x, st.z), x: st.x, y: 0, z: st.z, q: 0.9 }); } } st.back = near(st.back, 0, 6 * dt);
+    prev.up = st.up; prev.back = st.back; const was = down; down = false; if (was) st.busy = false; if (st.rung > 0) { st.rung--; return false; } if (on || st.mode !== 'walk') { st.up = st.back = prev.up = prev.back = 0; return false; }
+    if (!st.up && !st.back) return false; const u = st.up; down = comeDown(st, prev, dt); if (down) st.busy = true; if (u && Math.floor(u) !== Math.floor(st.up)) emit('step', { surface: st.up ? 'concrete' : surface(st.x, st.z), x: st.x, y: st.up, z: st.z, q: 0.5 }); return down;
   }
   /** The whole fixed step: him, whatever he is driving, and the parked ones. */
   function step(dt, input, yaw = 0) {
-    prev.x = st.x; prev.z = st.z; prev.heading = st.heading; prev.fly = st.fly || 0; let drive = null; ladder(dt); if (on || hop || st.mode !== 'walk') leap.stop();
+    prev.x = st.x; prev.z = st.z; prev.heading = st.heading; prev.fly = st.fly || 0; let drive = null; const onSteps = ladder(dt); if (on || hop || st.mode !== 'walk') leap.stop();
     if (on?.kind === 'lift' && !hop && on.state.up > 0.02 && st.mode === 'walk') st.mode = 'lift';      // up on the scissor lift nothing takes him off it
     const should = st.mode === 'walk' ? null : find(st.mode); if (should !== on && !(hop && hop.dir < 0)) { if (on) { if (!should && st.path) on.clear?.(st.path); getOut(!!should); } if (should) { on = should; hop = null; person.going = null; st.busy = false; } st.mode = should ? should.kind : 'walk'; } // a pass changed the mode
     if (hop) {
@@ -119,7 +120,7 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
     } else if (on?.kind === 'lift') {                                           // the scissor lift: E brings it down first, he walks to the back, and then he steps off (actors/lift.js)
       if (input.use.pressed) { if (on.state.up > 0.3 && !on.state.settling && !on.leaving) on.say?.('Down first, then off'); on.leaving = true; } if (on.leaving && on.ready) { on.leaving = false; getOut(); } if (on) drive = input;
     } else if (on) { if (input.use.pressed && !st.path && abs(on.state.speed) < 14) { if (on.bit?.depth > 0) later = 1.5; else if (abs(on.state.speed) < 2) getOut(); else leaving = true; } else if (later > 0) { later -= dt; if (!st.path && !(on.bit?.depth > 0)) { later = 0; getOut(); } } if (on) drive = input; }
-    else {
+    else if (!onSteps) {
       const cart = st.path ? null : wheeled(st); if (!cart && st.bar) st.bar.on = null; if (st.path) follow(dt, input); else if (cart) wheel(dt, input, cart); else if (seated()) roll(dt, input); else if (!leap.pre(dt, input)) walk(dt, input, yaw); if (!seated()) turnV = 0; if (st.path || seated()) leap.stop(); else leap.post(dt);      // a piece of work that moves him comes first
       const n = st.path || seated() ? null : nearest(); st.near = n ? n.m.kind : null; if (n && input.use.pressed && !leap.up) { const c = EP.on ? doors().find((q) => myE('in:' + q.m.kind)) : n; if (c) getIn(c.m, c.d); }
       if (st.pose === 'drive' || st.pose === 'operate') st.pose = 'idle';           // off the machine any way at all (E, hopped, knocked, walked out): never seated on foot

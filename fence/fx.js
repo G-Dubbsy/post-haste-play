@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { on } from '../shared/bus.js';
 import { GRADES, zone, PERFECT } from './grade.js';
 import { TONE, WORD_TONE, GLOW, LOOK, leanTone } from './look.js';
-import { lift, riseAt } from '../shared/rise.js';
+import { lift, riseAt } from '../shared/rise.js'; import { makeVaryFx } from './varyfx.js';
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), rnd = (a, b) => a + (b - a) * Math.random();
 
@@ -118,9 +118,17 @@ export function createFx({ scene, air = null, stepAt = null }) {      // stepAt(
   // lining up the auger: a ring on the grass where the bit will land, a ring round the mark, and the line between them
   const land = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.5, 48).rotateX(-Math.PI / 2), ringMat(0.95)), dot = new THREE.Mesh(new THREE.CircleGeometry(0.06, 20).rotateX(-Math.PI / 2), ringMat(0.95)), goal = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.64, 48).rotateX(-Math.PI / 2), ringMat(0.8)), link = new THREE.Mesh(new THREE.PlaneGeometry(0.05, 1).rotateX(-Math.PI / 2), ringMat(0.7)), drop = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 1, 6), ringMat(0.5)), lining = [land, dot, goal, link, drop];
   for (const m of lining) { m.visible = false; m.renderOrder = 17; root.add(m); }
+  // what the ground is at the next mark (fence/vary.js): a word over it and a ring round it, in its colour. It keeps its size on screen
+  let gCard = null; const gRing = new THREE.Mesh(new THREE.RingGeometry(0.74, 0.9, 48).rotateX(-Math.PI / 2), ringMat(0.9)); gRing.visible = false; gRing.renderOrder = 17; root.add(gRing);
+  const groundWord = (o) => paper(`ground${o.word}`, (x) => { x.font = font(EM * 1.15); x.lineWidth = 12; x.strokeStyle = 'rgba(14,18,22,.85)'; x.strokeText(o.word, CW / 2, WORD_Y); x.fillStyle = o.color; x.fillText(o.word, CW / 2, WORD_Y); return x.measureText(o.word).width; });
+  function drawGround(o, camera) {
+    gRing.visible = !!o; if (gCard) gCard.visible = !!o; if (!o) return; const map = groundWord(o); if (!gCard) gCard = card(map, 18); gCard.material.map = map; gCard.visible = true; gRing.position.set(o.x, 0.08, o.z); gRing.material.color.set(o.color);
+    const h = LOOK.ground.size * 2 * CH / EM * Math.tan(camera.fov * Math.PI / 360) * lift(W3.set(o.x, 2, o.z)).distanceTo(camera.position); gCard.position.set(o.x, LOOK.ground.high, o.z); gCard.scale.set(h * CW / CH, h, 1);
+  }
   const best = new THREE.Color(GLOW), white = new THREE.Color('#ffffff'), tint = WORD_TONE.map((c) => new THREE.Color(c)); let flash = 0; const flashAt = new THREE.Vector3();
   off.push(on('perfect', (d) => { if (d.quiet !== true) { flash = 1; flashAt.set(d.x, d.y - 1, d.z); } }));
 
+  const varied = makeVaryFx(root, stepAt);      // the varieties: fence/varyfx.js
   function update(dt, camera, pass) {
     mat.uniforms.uH.value = (camera.userData.h || 900) * 1.05;
     if (!air) for (let i = 0; i < N; i++) {
@@ -129,7 +137,7 @@ export function createFx({ scene, air = null, stepAt = null }) {      // stepAt(
     }
     if (!air) g.attributes.position.needsUpdate = g.attributes.look.needsUpdate = g.attributes.size.needsUpdate = true;
     for (let i = bills.length - 1; i >= 0; i--) { const b = bills[i]; b.t += dt; const t = b.t / 1.05; if (t >= 1) { root.remove(b.s); b.s.material.dispose(); bills.splice(i, 1); continue; } const pop = b.t < 0.12 ? b.t / 0.12 * 1.25 : 1 + 0.25 * Math.max(0, 1 - (b.t - 0.12) / 0.1); b.s.position.y = b.y + 1.7 * (1 - (1 - t) ** 2.2); b.s.position.x += b.dx * dt; const d = b.s.position.distanceTo(camera.position), w = b.k * pop * Math.max(0.085 * d, 0.5); b.s.scale.set(w, w * 0.375, 1); b.s.material.opacity = clamp((1 - t) * 2.6); }
-    const G = pass?.guide?.(); flash = Math.max(0, flash - dt * 3.2); drawWords(dt, camera); const banded = drawTarget(G, camera);
+    const G = pass?.guide?.(); flash = Math.max(0, flash - dt * 3.2); drawWords(dt, camera); drawGround(G?.ground, camera); const banded = drawTarget(G, camera); varied.update(G, camera);
     const ring = !banded && G?.ring && G.err != null && G.err < 1.2; spot.visible = close.visible = !!ring;
     if (ring) { const e = Math.max(0, -G.err), k = 0.27 + e * (G.hold ? 0.36 : 0.36), hotNow = e < 0.3; spot.position.set(G.x, G.y + 0.02, G.z); close.position.copy(spot.position); spot.quaternion.copy(camera.quaternion); close.quaternion.copy(camera.quaternion); close.scale.setScalar(k * RL.size); close.material.opacity = clamp(1.15 - e / 5) * 0.8; close.material.color.copy(hotNow ? best : white); spot.material.color.copy(G.hold ? best : white); const s = (G.hold ? 1.35 : 1) * RL.size; spot.scale.setScalar(s); if (e > 5.5) close.visible = false; }
     if (flash > 0 && !ring && !banded) { close.visible = true; close.position.copy(flashAt); close.quaternion.copy(camera.quaternion); close.scale.setScalar((0.4 + (1 - flash)) * RL.size); close.material.opacity = flash * 0.7; close.material.color.copy(best); }
@@ -143,5 +151,5 @@ export function createFx({ scene, air = null, stepAt = null }) {      // stepAt(
       plumb.material.color.copy(tint[S]); if (m > 0 && S) plumb.material.color.lerp(tint[S - 1], m); plumb.material.opacity = S === 4 ? 1 : 0.8; halo.visible = lit > 0.02; haloU.uA.value = lit * PLB.glow; halo.position.copy(plumb.position); halo.scale.set(PLB.wide, 7.2, 1); halo.rotation.y = Math.atan2(camera.position.x - G.x, camera.position.z - G.z);
     }
   }
-  return { update, puff, clods, dispose() { off.forEach((f) => f()); scene.remove(root); } };
+  return { update, puff, clods, dispose() { off.forEach((f) => f()); varied.dispose(); scene.remove(root); } };
 }

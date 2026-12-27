@@ -19,7 +19,7 @@ const { sin, cos, hypot, min, max, abs, PI } = Math, R = 0.11, SIDES = 6, FINE =
 export const WATER = 25;      // HAND: right, ahead and up of him, feet. SPAN: how far either side of his hand it hangs off the grass
 
 export function makeHoses({ scene, world = null, y = () => 0, tap, me, you = () => null, duo = null, posts = null, wet = () => false }) {
-  const st = me.state, host = !duo || duo.boss, ME = host ? 0 : duo.no ?? 1, root = new THREE.Group(), list = [], thin = (s) => (s.r != null ? s.r < 1 : min(s.hx, s.hz) < 0.6); root.name = 'hoses'; scene.add(root);
+  const st = me.state, host = !duo || duo.boss, ME = host ? 0 : duo.no ?? 1, root = new THREE.Group(), list = [], thin = (s) => !!s.lies || (s.r != null ? s.r < 1 : min(s.hx, s.hz) < 0.6); root.name = 'hoses'; scene.add(root);
   const slide = world ? (x, z) => { const o = world.slide(x, z, 0.2, thin); return [o.x, o.z]; } : undefined, red = new THREE.MeshLambertMaterial({ color: '#c9482e' }), brass = new THREE.MeshLambertMaterial({ color: '#b08d3c' }), tipG = new THREE.CylinderGeometry(0.1, 0.17, 0.7, 8).rotateX(PI / 2).translate(0, 0.05, 0.25); let was = [st.x, st.z], mine = null, reach = [0, 0], tight = 0, v3 = new THREE.Vector3(), spot = null;
   const mates = () => (duo ? duo.mates : []), handAt = (s) => { const c = cos(s.heading), n = sin(s.heading); return [HAND[0] * c - HAND[1] * n, -HAND[0] * n - HAND[1] * c]; };
 

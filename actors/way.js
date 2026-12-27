@@ -8,7 +8,7 @@ const { hypot, min, max, abs, ceil, sin, cos } = Math;
 export const eyes = { list: () => [] }, GATE = (s) => s.tag === 'yardgate';
 export function seen(x, z) { for (const [p, yaw] of eyes.list()) { const fx = -sin(yaw), fz = -cos(yaw), dx = x - p.x + fx * 14, dz = z - p.z + fz * 14, d = hypot(dx, dz); if (hypot(x - p.x, z - p.z) < 14 || (d < 170 && dx * fx + dz * fz > d * 0.42)) return true; } return false; }
 /** Can he walk straight there? What he stands against, and what he goes to, do not count. */
-export function straight(world, ax, az, bx, bz, r = 0.8) { if (world.crosses(ax, az, bx, bz, GATE)) return false; const L = hypot(bx - ax, bz - az), ux = (bx - ax) / (L || 1), uz = (bz - az) / (L || 1); for (let d = 1.5; d < L - 1.5; d += 1) if (!world.free(ax + ux * d, az + uz * d, r, GATE)) return false; return true; }
+export function straight(world, ax, az, bx, bz, r = 0.8) { if (world.crosses(ax, az, bx, bz, GATE)) return false; const L = hypot(bx - ax, bz - az), ux = (bx - ax) / (L || 1), uz = (bz - az) / (L || 1); for (let d = 1.5; d < L - 1.5; d += 1) if (!world.free(ax + ux * d, az + uz * d, r, GATE, true)) return false; return true; }
 
 export function wayRound(...a) { for (const w of lookFor(...a)) if (w) return w; }
 export function* lookFor(world, ax, az, bx, bz) {
@@ -18,7 +18,7 @@ function* grid(world, ax, az, bx, bz, C, R) {
   const pad = C > 1 ? 70 : 40, x0 = min(ax, bx) - pad, z0 = min(az, bz) - pad, W = ceil((abs(bx - ax) + pad * 2) / C), H = ceil((abs(bz - az) + pad * 2) / C), N = W * H, ok = new Uint8Array(N);
   const cx = (k) => x0 + ((k % W) + 0.5) * C, cz = (k) => z0 + (((k / W) | 0) + 0.5) * C, at = (x, z) => min(H - 1, max(0, ((z - z0) / C) | 0)) * W + min(W - 1, max(0, ((x - x0) / C) | 0));
   // 1: a man fits. 3: right by one of the ends, on this side of the fence
-  const by = (x, z, u, v) => hypot(x - u, z - v) < 4 && !world.crosses(u, v, x, z, GATE), open = (k) => { if (!ok[k]) { const x = cx(k), z = cz(k); ok[k] = world.free(x, z, R, GATE) ? 1 : by(x, z, ax, az) || by(x, z, bx, bz) ? 3 : 2; } return ok[k] !== 2; }, hop = (k, m) => (ok[k] === 1 && ok[m] === 1) || !world.crosses(cx(k), cz(k), cx(m), cz(m), GATE);
+  const by = (x, z, u, v) => hypot(x - u, z - v) < 4 && !world.crosses(u, v, x, z, GATE), open = (k) => { if (!ok[k]) { const x = cx(k), z = cz(k); ok[k] = world.free(x, z, R, GATE, true) ? 1 : by(x, z, ax, az) || by(x, z, bx, bz) ? 3 : 2; } return ok[k] !== 2; }, hop = (k, m) => (ok[k] === 1 && ok[m] === 1) || !world.crosses(cx(k), cz(k), cx(m), cz(m), GATE);
   const s = at(ax, az), t = at(bx, bz), g = new Float32Array(N).fill(1e9), from = new Int32Array(N).fill(-1), shut = new Uint8Array(N), heap = []; ok[s] = ok[t] = 3;
   const est = (k) => hypot(cx(k) - bx, cz(k) - bz) / C, push = (k, f) => { heap.push([f, k]); let i = heap.length - 1; while (i) { const q = (i - 1) >> 1; if (heap[q][0] <= f) break; [heap[q], heap[i]] = [heap[i], heap[q]]; i = q; } };
   const pop = () => { const top = heap[0], end = heap.pop(); if (heap.length) { heap[0] = end; let i = 0; for (;;) { let c = i * 2 + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[c][0] >= heap[i][0]) break; [heap[c], heap[i]] = [heap[i], heap[c]]; i = c; } } return top[1]; };

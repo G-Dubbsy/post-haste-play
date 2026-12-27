@@ -10,7 +10,8 @@
 import { clamp, lerp, near, ramp, wob, lane } from './common.js';
 import { setLeanRight, missOf, nearestMark, refit, isTall, depthOf, slowOf } from '../model.js';
 import { strong, TOO_SMALL } from '../tall.js';
-import { GRADES, fallBands, note, row, zone } from '../grade.js';
+import { GRADES, PERFECT, GOOD, beatBands, fallBands, note, row, zone } from '../grade.js';
+import { VARY, groundOf, GROUND_SAY, isShort, graded } from '../vary.js';
 import { inWay, IN_WAY_SAY } from '../old.js';
 import { LEAN } from '../look.js';
 
@@ -27,6 +28,8 @@ export const wayTo = (a, r) => (hypot(a, r) < 0.17 ? 'Right on it' : abs(r) > ab
 const PLAIN = { feed: 1, grab: 1, help: 1 };
 /** The live scale (fence/grade.js): how hard the bit is working, feet off the paint. */
 const LOAD = [0.5, 0.62, 0.75, 0.9], SPOT = fallBands(0.25, 1.45);
+/** Inches from the depth, where he has to let go himself. And the ring at a root. */
+const V = VARY.dig, DEPTH = [V.soft.early, V.soft.late], ROOT = beatBands(V.root.w);
 
 /** any: any mark on the fence, nearest first, whichever side it is on. any() gives the posts whose marks may be dug now (the old fence is out of there). */
 export function makeDig(ctx, side, rev = false, { any = null, taken = () => '', keeps = () => true } = {}) {      // taken(p): who else is in that hole, by name. keeps: both started it at once, and this one goes on
@@ -34,8 +37,10 @@ export function makeDig(ctx, side, rev = false, { any = null, taken = () => '', 
   const P = {
     kind: 'dig', side, fence: f, at: { x: 0, z: 0 }, progress: count ? 0 : 1, done: !count, phase: 'drive', post: null, count, spotter: 0, check: false,
     press: 0, load: 0, lean: 0, leanV: 0, depth: 0, target: 0, rpm: 0, spot: 0, bites: 0, stall: 0, band: null, near: 99, fwd: 0, right: 0, t: 0, over: null, note: '',
+    /** What the ground is (fence/vary.js): 'soft', 'clay', 'rock', 'roots' or ''. lets: it does not stop by itself, he lets go. short: he is in the groove. grab: a root has the bit, seconds. */
+    soil: '', lets: false, short: false, grab: null, cut: false,
   };
-  let hole = null, g = null, wide = 0, meanLean = 0, kickT = 0, liftT = 0, off = 0, dirt = 0, hx = 0, hz = 0, armed = false, fillT = 0, still = 0, hold = 0, tool = PLAIN, told = -9, ux = 0, uz = -1;
+  let tried = false, hole = null, g = null, wide = 0, meanLean = 0, kickT = 0, liftT = 0, off = 0, dirt = 0, hx = 0, hz = 0, armed = false, fillT = 0, still = 0, hold = 0, tool = PLAIN, told = -9, ux = 0, uz = -1;
 
   /** An open hole under the bit that could be filled in: a post hole nobody has stood a post in or poured, or a mistake in the lawn. */
   const under = (b, r = 1.4) => {
@@ -61,18 +66,18 @@ export function makeDig(ctx, side, rev = false, { any = null, taken = () => '', 
       P.post = post; g = post ? post.ground : f.under(hx, hz); P.depth = 0; P.lean = g.tilt * 1.1; P.bites = 0; wide = meanLean = 0; if (!post) P.spot = 9;
       hole = { x: hx, z: hz, depth: 0, lean: 0, wide: 0, pile: 0, open: false }; if (post) { if (post.hole?.depth > 0.2) f.strays.push(Object.assign(post.hole, { soil: g.soil })); post.hole = hole; } else { hole.soil = g.soil; f.strays.push(hole); }
     }
-    P.target = depthOf(f, P.post); P.leanV = g.tilt * 3; P.load = 0.1; P.stall = 0; P.band = null; P.t = 0; told = -9; off = dirt = 0; P.phase = 'drill'; ctx.emit('step', { surface: 'dirt', x: hx, y: 0, z: hz });
+    P.target = depthOf(f, P.post); P.leanV = g.tilt * 3; P.load = 0.1; P.stall = 0; P.band = null; P.t = 0; told = -9; off = dirt = 0; P.phase = 'drill'; P.soil = groundOf(P.post)?.kind || ''; P.short = !!P.post && isShort(ctx, 'dig'); P.lets = P.short || P.soil === 'soft'; P.grab = null; P.cut = tried = P.rough = false; if (P.short) P.lean = P.leanV = 0; ctx.emit('step', { surface: 'dirt', x: hx, y: 0, z: hz });
   };
   const lift = () => { P.phase = 'lift'; liftT = 0.42; armed = false; P.progress = 1 - left() / count; };
   /** What the hole is worth. The average lean of the whole hole gives the grade, by the very limits the upright line changes colour at (LEAN): white PERFECT, green GOOD, yellow OKAY, orange BAD, red REALLY BAD.
    *  Off the paint and every time the bit grabbed only take away from that, and so does a hole that is too shallow. The live word and the pay both come from here. */
-  const worth = (deep = 1) => clamp((GRADES[zone(meanLean, LEAN)].q - 0.3 * ramp(P.spot, 0.25, 1.7) - 0.2 * min(1, P.bites * 0.2)) * lerp(0.5, 1, deep));
+  const inch = () => (P.depth - P.target) * 12, worth = (deep = 1) => min(P.lets ? GRADES[zone(max(0, inch()), DEPTH)].q : 1, clamp((GRADES[zone(meanLean, LEAN)].q - 0.3 * ramp(P.spot, 0.25, 1.7) - 0.2 * min(1, P.bites * 0.2)) * lerp(0.5, 1, deep)));
   const finish = () => {
     const p = P.post, h = hole, deep = ramp(P.depth / P.target, 0.6, 0.97); h.depth = P.depth; h.wide = clamp(wide, 0, 1); h.pile = P.depth * (1 + wide); h.open = true;
     if (!p) { ctx.emit('hole', { x: hx, y: 0, z: hz, q: 0.1, soil: g.soil, stray: 1 }); ctx.miss(0.35, 'wrong spot'); ctx.emit('digNote', { text: 'Nobody asked for a hole there' }); return lift(); }
     setLeanRight(p, meanLean, ux, uz); h.lean = p.lean; h.leanDir = p.leanDir;        // the crooked hole: the post starts out leaning this way
     p.depth = P.depth; p.off = 0; p.state = 'hole'; p.x = Math.round(hx * 1000) / 1000; p.z = Math.round(hz * 1000) / 1000; for (const r of f.runs) if (r.posts.includes(p.id)) refit(f, r);
-    const q = worth(deep); note(deep < 0.9 ? 'too shallow' : abs(meanLean) > LEAN[1] ? 'crooked' : P.spot > 0.65 ? 'off the paint' : P.bites > 1 ? 'the bit grabbed' : ''); p.digQ = h.q = q; p.q = q;
+    const q = worth(deep); note(deep < 0.9 ? 'too shallow' : P.lets && inch() > DEPTH[1][0] ? 'too deep' : abs(meanLean) > LEAN[1] ? 'crooked' : P.spot > 0.65 ? 'off the paint' : P.bites > 1 ? 'the bit grabbed' : ''); p.digQ = h.q = q; p.q = q; graded(ctx, 'dig', q);
     ctx.emit('hole', { x: hx, y: 0, z: hz, q, soil: g.soil, terminal: p.terminal }); ctx.hit(q, p.filled ? 6 : p.terminal ? 30 : 20, { x: hx, y: 2.2, z: hz }); lift();
   };
   /** Leave it half dug. */
@@ -115,30 +120,29 @@ export function makeDig(ctx, side, rev = false, { any = null, taken = () => '', 
     const p = P.post, flow = ctx.flow();
     P.press = near(P.press, act ? 1 : 0, dt * (act ? 7 : 12));
     let hard = g.hard, grab = g.grab, wander = g.wander, ctrl = 62, pull = 0; const id = p ? p.id : 90 + f.strays.length;
-    const band = g.bands.find((b) => P.depth >= b.d0 && P.depth < b.d1) || null;
+    if (P.grab !== null && !rooted(dt, act)) { bit.x = hx; bit.z = hz; bit.depth = max(0.06, P.depth); bit.spin = P.rpm; bit.lean = P.lean; bit.load = P.load; return; }
+    const band = (!P.short && !P.cut && g.bands.find((b) => P.depth >= b.d0 && P.depth < b.d1)) || null;
     if (band !== P.band) {
       P.band = band;
       if (band?.kind === 'brick') { P.leanV += band.dir * 16; ctx.emit('rock', { x: hx, y: 0.2, z: hz, q: 0.5 }); ctx.kick(0.35); }
       if (band?.kind === 'rock') { P.leanV += band.dir * 12; ctx.emit('rock', { x: hx, y: 0.2, z: hz, q: 1 }); ctx.kick(0.5); }
-      if (band?.kind === 'root') ctx.emit('root', { x: hx, y: 0.2, z: hz });
+      if (band?.kind === 'root') { ctx.emit('root', { x: hx, y: 0.2, z: hz }); if (P.soil === 'roots' && !tried) { P.grab = 0; tried = true; ctx.kick(0.2); return; } }
       if (band?.kind === 'water') ctx.emit('hole', { x: hx, y: 0, z: hz, splash: true });
     }
     if (band?.kind === 'rock') { hard = 2.6; grab = 1.5; kickT -= dt * P.press; if (kickT <= 0) { kickT = 0.2; P.leanV += band.dir * (6 + 7 * abs(wob(id, P.t * 9))) * (wob(id + 50, P.t * 3) > -0.5 ? 1 : -1); ctx.emit('rock', { x: hx, y: 0.1, z: hz, q: 0.4 }); ctx.kick(0.12); } }
     if (band?.kind === 'root') { pull = band.dir * 62; grab = 1.3; hard = 1.5; }
-    if (band?.kind === 'brick') { hard = 2.2; grab = 1; }
+    if (band?.kind === 'brick') { hard = 2.2; grab = 1; } P.rough = band?.kind === 'rock' || band?.kind === 'brick'; if (P.rough && P.soil === 'rock') hard /= abs(P.lean) < LEAN[1] ? V.rock.steady : V.rock.shaky;
     if (band?.kind === 'water') { ctrl = 40; wander *= 1.35; }
     if (band?.kind === 'stiff') { grab = 1.9; hard = 1.5; }
     if (P.bites && band) { const k = 1 / (1 + 0.45 * P.bites); hard = max(1, hard * k); grab *= k; }      // every jam breaks it up some: no hole takes all day
+    if (P.short) { hard = 1 / VARY.short.dig; grab = 0; } if (P.cut) hard = max(0.6, hard / V.root.clean); if (P.soil === 'soft') { hard = min(hard, 1) / V.soft.feed; grab = min(grab, 0.1); } if (P.lets) hard /= lerp(V.soft.slow[1], 1, clamp((P.target - P.depth) / V.soft.slow[0]));      // near the depth it slows down, so he can stop on it
     if (P.stall > 0) { P.stall -= dt; P.rpm = near(P.rpm, 0.05, dt * 6); } else P.rpm = near(P.rpm, 0.35 + 0.65 * P.press * (1 - 0.62 * clamp(P.load) ** 1.6), dt * 7);
     const feed = P.stall > 0 ? 0 : (P.press * (1.32 + 0.25 * flow)) * tool.feed / hard * (p?.terminal ? 0.92 : 1) / slowOf(p);
     P.load = clamp(P.load + (P.press * grab * tool.grab * (0.75 + (isTall(p) ? min(P.depth, 3) : P.depth) * 0.22) - (1 - P.press) * 3.4 - 0.06) * dt, 0, 2);
-    if (P.load >= 1 && P.stall <= 0) {                          // it bit
-      P.stall = 0.42; P.load = 0.35; P.bites++; P.leanV += (P.lean >= 0 ? 1 : -1) * 24; wide += 0.1;
-      ctx.emit('bite', { x: hx, y: 0, z: hz, q: 0 }); ctx.kick(0.9); ctx.miss(0.35, 'the bit grabbed');
-    }
+    if (P.load >= 1 && P.stall <= 0) bite();
     const grip = 1 / (1 + P.depth * 0.22);                      // the deeper it is, the more the hole holds the bit
     P.leanV += (mx * ctrl + (g.tilt * 5 + wob(id + 9, P.t * 1.9) * 20 * wander + pull) * (0.25 + 0.75 * P.press) + P.lean * 1.6) * grip * dt;
-    P.leanV -= P.leanV * 4.6 * dt; P.lean = clamp(P.lean + P.leanV * dt, -13, 13);
+    P.leanV -= P.leanV * 4.6 * dt; P.lean = P.short ? 0 : clamp(P.lean + P.leanV * dt, -13, 13); if (P.short) P.leanV = 0;
     P.depth += feed * dt;
     if (feed > 0.02) meanLean += (P.lean - meanLean) * min(1, feed * dt / max(0.25, P.depth) * 1.5);
     wide += (max(0, abs(P.lean) - 1.5) * 0.028 + (g.soil === 'sand' ? (act ? 0.05 : 0.3) : 0)) * dt;
@@ -147,22 +151,31 @@ export function makeDig(ctx, side, rev = false, { any = null, taken = () => '', 
     if (P.load > 0.72 && P.press > 0.5) ctx.kick(0.05);
     bit.x = hx; bit.z = hz; bit.depth = max(0.06, P.depth); bit.spin = P.rpm; bit.lean = P.lean; bit.load = P.load;
     off = act || !my ? 0 : off + dt;
-    if (P.depth >= P.target || (off > 1.1 && P.depth > 1.2)) finish();       // drive off early and the hole is shallow
+    if (P.lets ? (P.depth >= P.target - V.soft.early[0] / 12 && !act) || P.depth >= P.target + V.soft.most : P.depth >= P.target) finish(); else if ((off > 1.1 && P.depth > 1.2)) finish();       // drive off early and the hole is shallow
     else if (off > 0.8) { leave(); lift(); }                    // barely started and he wants out: it keeps
   };
+  /** It bit. */
+  function bite() { P.stall = 0.42; P.load = 0.35; P.bites++; P.leanV += (P.lean >= 0 ? 1 : -1) * 24; wide += 0.1; ctx.emit('bite', { x: hx, y: 0, z: hz, q: 0 }); ctx.kick(0.9); ctx.miss(0.35, 'the bit grabbed'); }
+  /** A root has hold of the bit, and nothing goes down till he backs out. Letting go as the ring closes tears it loose. Too soon: it is still there. Too late: it grabs. True when it is over. */
+  function rooted(dt, act) {
+    P.grab += dt; P.rpm = near(P.rpm, 0.25, dt * 5); P.load = near(P.load, 0.6, dt * 1.5); const err = P.err = P.grab - V.root.wait; if (act && err <= ROOT[3]) return false;
+    P.grab = P.err = null; if (act) { bite(); return true; } if (zone(err, ROOT) >= GOOD) { P.cut = true; P.load = 0.1; ctx.emit('root', { x: hx, y: 0.4, z: hz }); ctx.emit('dirt', { x: hx, y: 0.3, z: hz, q: 1, soil: g.soil, color: g.dirt }); if (zone(err, ROOT) === PERFECT) ctx.kick(0.15); } return true;
+  }
   /** Step off. The bit comes up, and the hole keeps its depth for whoever comes back. False: not this instant. */
   P.pause = () => {
     if (P.phase === 'lift' || P.check) return false;
-    if (P.phase === 'drill') { leave(); P.phase = 'drive'; P.press = P.load = P.lean = P.stall = 0; off = 0; armed = false; } if (P.phase === 'fill') P.phase = 'drive';
+    if (P.phase === 'drill') { leave(); P.phase = 'drive'; P.press = P.load = P.lean = P.stall = 0; P.grab = null; off = 0; armed = false; } if (P.phase === 'fill') P.phase = 'drive';
     return true;
   };
   P.guide = () => {
     if (P.phase === 'drill' && f.snag) return { x: hx, z: hz, label: '', key: ['Space', `tap to tear the ${f.snag.what} off the bit (${f.snag.taps})`], lean: 0, load: 0, on: true };
-    if (P.phase === 'drill') return { x: hx, z: hz, label: P.load > 0.62 ? 'Let off!' : abs(P.lean) > LEAN[2] ? (P.lean > 0 ? 'Steer left' : 'Steer right') : 'Hold', lean: P.lean, load: P.load, on: true, plumb: zone(P.lean, LEAN), live: [row('Bit load', P.load, LOAD, { one: true })], sofar: P.depth > P.target * 0.3 && abs(P.lean) <= LEAN[2] ? worth() : null };      // no bar for the lean: the upright line has the colour of it (fence/look.js, LOOK.lean). Nothing to say about a hole that is hardly begun, or while it leans badly
+    if (P.phase === 'drill' && P.grab !== null) return { x: hx, y: 2.6, z: hz, ring: true, err: P.err ?? -V.root.wait, bands: ROOT, label: 'Roots! Let go on the ring', on: true, plumb: zone(P.lean, LEAN) };
+    if (P.phase === 'drill' && P.lets) { const d = inch(), k = zone(d, DEPTH); return { x: hx, z: hz, label: d > -V.soft.early[0] ? 'Let go!' : abs(P.lean) > LEAN[2] ? (P.lean > 0 ? 'Steer left' : 'Steer right') : P.short ? 'In the groove. Hold, let go at the depth' : GROUND_SAY.soft, lean: P.lean, load: P.load, on: true, plumb: zone(P.lean, LEAN), live: [row('Depth', d, DEPTH, { fill: true })], sofar: k === PERFECT && abs(P.lean) <= LEAN[2] ? worth() : null }; }
+    if (P.phase === 'drill') return { x: hx, z: hz, label: P.load > 0.62 ? 'Let off!' : abs(P.lean) > LEAN[2] ? (P.lean > 0 ? 'Steer left' : 'Steer right') : P.rough && P.soil ? 'It chatters. Hold it steady' : P.t < 2 && GROUND_SAY[P.soil] || 'Hold', lean: P.lean, load: P.load, on: true, plumb: zone(P.lean, LEAN), live: [row('Bit load', P.load, LOAD, { one: true })], sofar: P.depth > P.target * 0.3 && abs(P.lean) <= LEAN[2] ? worth() : null };      // no bar for the lean: the upright line has the colour of it (fence/look.js, LOOK.lean). Nothing to say about a hole that is hardly begun, or while it leans badly
     if (P.phase === 'fill') return { x: hx, z: hz, label: 'Filling it in' };
     const p = P.post, help = helping(), u = P.over, o = u && (u.hole.part || !u.post || P.check || missOf(u.post).d > 0.5 || u.post.lean > 4 || u.hole.q < 0.5) ? u : null, n = P.check ? badOnes().length : 0;
-    const label = o || !p ? '' : P.near > 7 ? 'Drive to any paint mark' : help ? wayTo(P.fwd, P.right) : '';
-    return { x: p?.mx ?? hx, z: p?.mz ?? hz, label, key: o ? (o.hole.part ? ['Space', 'carry on with this hole'] : ['Q', P.check ? 'hold to fill it in and dig it again' : 'hold to fill this hole in']) : P.check ? ['E', `done. ${n} hole${n === 1 ? ' is' : 's are'} way off. Fill ${n === 1 ? 'it' : 'them'}, or call it good`] : P.near < 0.35 && help ? ['Space', `hold to dig${p?.ground?.word ? `, ${p.ground.word}` : ''}`] : null, aim: p && P.near < 12 ? { x: p.mx, z: p.mz, d: P.near, plain: !help } : null, landing: { ...P.at, d: p ? P.near : 9, plain: !help, step: zone(P.near, SPOT) }, live: p && help && P.near < 5 && !o && !P.check ? [row('On the paint', P.near, SPOT, { one: true, calm: true })] : null };
+    const gd = p && groundOf(p), label = o || !p ? '' : P.near > 7 ? 'Drive to any paint mark' : help ? wayTo(P.fwd, P.right) : '';
+    return { x: p?.mx ?? hx, z: p?.mz ?? hz, label, ground: gd && !o && P.near < 16 ? { ...gd, x: p.mx, z: p.mz } : null, key: o ? (o.hole.part ? ['Space', 'carry on with this hole'] : ['Q', P.check ? 'hold to fill it in and dig it again' : 'hold to fill this hole in']) : P.check ? ['E', `done. ${n} hole${n === 1 ? ' is' : 's are'} way off. Fill ${n === 1 ? 'it' : 'them'}, or call it good`] : P.near < 0.35 && help ? ['Space', `hold to dig${gd ? `, ${gd.word.toLowerCase()} ground` : p?.ground?.word ? `, ${p.ground.word}` : ''}`] : null, aim: p && P.near < 12 ? { x: p.mx, z: p.mz, d: P.near, plain: !help } : null, landing: { ...P.at, d: p ? P.near : 9, plain: !help, step: zone(P.near, SPOT) }, live: p && help && P.near < 5 && !o && !P.check ? [row('On the paint', P.near, SPOT, { one: true, calm: true })] : null };
   };
   // Over his shoulder and looking at where the bit comes down, closer in while boring so you can read the lean.
   P.cam = () => (P.phase === 'drill' ? { dist: 12.5, height: 6.2, yaw: -0.36, look: { x: hx, y: 2.6, z: hz }, k: 3 } : { dist: lerp(13.5, 11.5, 1 - ramp(P.near, 3, 9)), height: lerp(8, 9.5, 1 - ramp(P.near, 3, 12)), yaw: lerp(-0.25, -0.62, 1 - ramp(P.near, 2.5, 9)), k: 2.6 });

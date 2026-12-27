@@ -35,6 +35,7 @@ const HALF = { hx: 2.2, hz: 4 }, LEVELS = 4, ARM = 6.4, HINGE = 3.05, BASE = 1.7
 const FRONT = -2.62, REAR = 2.95, ASIDE = 1.15;      // where he stands: at the controls, where he steps on, and how far toward the rail he works over
 const WOBBLE = ['Easy! It goes down by itself', 'That wobbled. Down we go', 'Whoa. Hold the rail, it comes down', 'It does not like that up here. Down it goes'], SOFT = 'Soft ground under the wheels. Down it goes';
 
+import { KNOCKED } from './collide.js';
 const { sin, cos, abs, min, max, hypot, PI, exp, asin } = Math;
 const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, near = (v, to, s) => v < to ? min(to, v + s) : max(to, v - s), lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => Math.atan2(sin(a), cos(a)), ease = (dt, k) => 1 - exp(-dt * k);
 const WHITE = '#e6e3da', ORANGE = '#e2601a', BLACK = '#1d1f20', STEEL = '#a7afb3', DARK = '#2b2e30', GREY = '#4a5054';
@@ -83,7 +84,7 @@ export function makeLift({ x = 0, z = 0, heading = 0, world = null, surface = ()
   const spot = (lx, lz) => { const s = sin(st.heading), c = cos(st.heading); return { x: st.x + lx * c + lz * s, z: st.z - lx * s + lz * c }; };
   const keep = () => { for (const k in prev) prev[k] = st[k]; }, last = { x, z, h: heading };
   let t = 0, rock = 0, rockV = 0, tilt = 0, tiltV = 0, gy = 0, dared = 0, fall = null, ground = 0, over = 0, said = -9, clock = 0, afar = 0; const touch = new Map();
-  const past = (s) => s === solid || s.light || !!api.over?.(s), top = () => clamp(Math.round(api.tall) || 1, 1, LIFT.stops.length) - 1;
+  const past = (s) => s === solid || s.light || KNOCKED.test(s.tag || '') || !!api.over?.(s), top = () => clamp(Math.round(api.tall) || 1, 1, LIFT.stops.length) - 1;
 
   /** It wobbles and comes down by itself. Nobody falls: he holds the rail. */
   function wobble(k = 1, words = null) {

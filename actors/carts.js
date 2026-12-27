@@ -47,7 +47,7 @@ export function stopFor(st, was, others, world = null) {
 
 /** With what he pushes: no part of it any deeper in something solid than it is now, and no fence between. */
 export function fitsAt(st, x, z, world, h = st.heading, others = null) {
-  const k = on(st); if (k && others) { const l = lenOf(st, k); spine(x, z, h, l, A); spine(st.x, st.z, st.heading, l, B); if (deeper(others, st, true)) return false; } if (!world) return true; if (world.crosses?.(st.x, st.z, x, z)) return false; if (!k) return true; const L = lenOf(st, k);
+  const k = on(st); if (k && others) { const l = lenOf(st, k); spine(x, z, h, l, A); spine(st.x, st.z, st.heading, l, B); if (deeper(others, st, true)) return false; } if (!world) return true; if (world.crosses?.(st.x, st.z, x, z, null, true)) return false; if (!k) return true; const L = lenOf(st, k);
   for (const s of [L, L - 1.75]) if (deep(world, x, z, h, s) > deep(world, st.x, st.z, st.heading, s) + 1e-4) return false; return !split(world, x, z, spine(x, z, h, L, C));
 }
 const deep = (world, x, z, h, s) => { const q = world.slide(x - sin(h) * s, z - cos(h) * s, 1.12); return q.hit ? q.depth : 0; };

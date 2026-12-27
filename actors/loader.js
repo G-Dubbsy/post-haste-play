@@ -21,6 +21,7 @@ import { stock } from '../shared/stock.js';
 import { buildBit } from './auger.js';
 import { leanSeen } from '../fence/look.js';
 
+import { KNOCKED } from './collide.js';
 const { sin, cos, abs, min, max, hypot, PI, exp, asin, sign } = Math;
 const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, near = (v, to, s) => v < to ? min(to, v + s) : max(to, v - s), lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => Math.atan2(sin(a), cos(a)), ease = (dt, k) => 1 - exp(-dt * k);
 const WHITE = '#e6e3da', ORANGE = '#e2601a', BLACK = '#1d1f20', STEEL = '#a7afb3', GREY = '#4a5054', DARK = '#2b2e30';
@@ -118,7 +119,7 @@ export function makeLoader({ x = 0, z = 0, heading = 0, world = null, surface = 
   const lift = () => clamp(BITLEN - bit.depth - HEAD, 0.05, FORK.high);
   const F = { y: FORK.low, up: false, load: null, slip: 0, toss: null, onSlide: null, /** The middle of the forks: where a load sits and a rider stands. */ tip() { const [, hz] = reach(F.y), p = spot(0, hz - 2.2); return { x: p.x, z: p.z, y: F.y + 0.2 }; }, get high() { return (F.y - FORK.low) / (FORK.high - FORK.low); } };
   let t = 0, rock = 0, rockV = 0, tilt = 0, tiltV = 0, bob = 0, gy = 0, shownY = FORK.low, sag = 0, sagV = 0;
-  const past = (s) => s === solid || s.light || !!api.over?.(s), touch = new Map(); let tock = 0;
+  const past = (s) => s === solid || s.light || KNOCKED.test(s.tag || '') || (s.tag === 'yardpile' && api.tool === 'forks') || !!api.over?.(s), touch = new Map(); let tock = 0;
 
   /** What a turn, a stop or a bump does to what is on the forks. lat: sideways pull, ft/s2. bump: 0..1. */
   function shake(dt, lat, bump, side) {

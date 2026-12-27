@@ -21,6 +21,7 @@ const WAY = {
     const s = sign(x) || -1, y0 = (m.forks?.y ?? 0.3) + 1.1, arm = 5.9 - (5.9 - y0) * 7.05 / Math.sqrt(max(20, 76.6 - (5.9 - y0) ** 2)) + 0.3, L = z > 3.5 ? [[s * 4.4, null, 4.7, 0]] : [];
     return [...L, [s * 4, null, -4.2, 0], arm < 2.4 ? [s * 2.9, arm, -4.35, 0] : [s * 2.5, 1.55, -3.1, 0.3], [s * 0.7, 2.95, -2.5, 0.9]];
   },
+  lift: (x, z) => [...(z > 4.3 ? [] : [[(sign(x) || 1) * 3.4, null, 4.9, 0]]), [clamp(x, -0.5, 0.5), null, 4.9, 0], [0, 0.6, 4.55, 0], [0, 1.14, 4.4, 0]],      // round to the back, up its two steps, and in through the opening there
   ex(x, z) {                                                                 // up on the left track, or over the blade, and in under the canopy
     const IN = [-1.35, 2.55, -1.35, 0.7]; if (z < -3.6 && x < 2.8) return [[clamp(x, -2.3, -1.6), null, -5.5, 0], [-1.95, 1.42, -4.5, 0], [-1.95, 1.45, -3, 0.3], IN];
     if (x > 0) return [...(z > 3.5 ? [[4.1, null, 4.4, 0]] : []), [3.8, null, -2.7, 0], [2.3, 1.45, -2.8, 0.5], [0.3, 1.5, -3, 1], IN]; return [...(z > 3.5 ? [[-4.1, null, 4.4, 0]] : []), [-3.8, null, -2.4, 0], [-2.45, 1.45, -2.3, 0.2], IN];
