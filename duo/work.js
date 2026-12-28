@@ -23,6 +23,7 @@ import { makePoolGate } from '../fence/passes/poolgate.js';
 import { makeWalk, walls, blocked } from '../fence/route.js';
 import { makeAround, pullRev } from '../fence/around.js';
 import { makeFling, flingOf } from '../fence/passes/fling.js';
+import { LANE } from '../fence/now/dials.js'; import { beatOn } from '../fence/now/grammar.js'; import { NOW_NAMES } from '../fence/vary.js'; import { vary } from '../play/groove.js';
 import { makeWoodWork, WOOD_THE, WOOD_WORDS, WOOD_DOING } from './woodwork.js';
 import { makeDriveWork, DRIVE_THE, DRIVE_WORDS, DRIVE_DOING, DRIVE_KIND } from './drivework.js';
 import { makeDrive } from '../fence/passes/drive.js';
@@ -75,7 +76,7 @@ export function makeWork({ fence, hand, auger: auger0, pal, boss, shout, free = 
   /** Both reached for it: does it stay mine? m: the other one, a player or a hired man. */
   const mine1 = (m = pal) => (m.n === undefined || m.hired ? boss : no < m.n);
   const byH = (q) => q.kind === 'dig' && (!!B.hands || (!hand.onAuger && !!B.cut?.has(q.side.i))), DG = (q) => q.kind === 'dig' && !byH(q), kindOf = (q) => (byH(q) ? 'handdig' : q.kind);
-  const say = (k, q = null) => (q && byH(q) ? 'Dig the holes by hand' : DRIVE_KIND.has(k) ? DW.say(k) : k === 'gate' && q?.run && isSlide(q.run) ? 'Level the gate and roll it' : WORDS[k]), lower = (w) => w[0].toLowerCase() + w.slice(1);
+  const say = (k, q = null) => (q && byH(q) ? 'Dig the holes by hand' : DRIVE_KIND.has(k) ? DW.say(k) : k === 'gate' && q?.run && isSlide(q.run) ? 'Level the gate and roll it' : (k === 'rail' || k === 'rings') && beatOn && vary.on && !q?.run?.up ? NOW_NAMES[k] : WORDS[k]), lower = (w) => w[0].toLowerCase() + w.slice(1);
   const DW = anyDriven(fence) || !(fence.spec.temp || fence.spec.farm) ? makeDriveWork(fence) : null;      // driven posts, and a post held plumb for somebody: duo/drivework.js
   tearTasks(fence, tasks, { pal, others, st });      // tear out and replace: duo/tearwork.js
   for (const sd of fence.sides) {
@@ -251,7 +252,7 @@ export function makeWork({ fence, hand, auger: auger0, pal, boss, shout, free = 
   /** It went live, or safe again. (Off his feet already, pause() says no: it gets him when he is up again.) Whoever is at work on the fence gets a zap: he lets go of it and jumps back (play/hotwire.js does the jump), and it waits until somebody pulls the plug. */
   function plugged() {
     const v = fence.live || 0, P = B.pass; if (v && P && shocks(P.kind)) {
-      if (P.pause?.() === false) return false; const w = lineAt(fence, st.x, st.z); B.pass = null; B.plan = null; again = 1.2; tidy(); lit = v; B.zapped = w; shout('zap', { x: w.x, y: 4.3, z: w.z, q: 1 }); shout('digNote', { text: `${mates().length ? 'Somebody plugged in the hot wire' : 'The hot wire is live'}! Unplug it before you carry on`, who: 'you' }); return true;
+      if (P.pause?.() === false) return false; const w = lineAt(fence, st.x, st.z); P.leave?.(st); B.pass = null; B.plan = null; again = 1.2; tidy(); lit = v; B.zapped = w; shout('zap', { x: w.x, y: 4.3, z: w.z, q: 1 }); shout('digNote', { text: `${mates().length ? 'Somebody plugged in the hot wire' : 'The hot wire is live'}! Unplug it before you carry on`, who: 'you' }); return true;
     }
     if (v !== lit) { lit = v; shout('digNote', { text: v ? 'The hot wire is plugged in. Hands off the top wire!' : 'The hot wire is unplugged. The fence is safe to work on', who: 'you' }); } return false;
   }
@@ -266,15 +267,23 @@ export function makeWork({ fence, hand, auger: auger0, pal, boss, shout, free = 
   const beside = () => { const q = out && by.get(pal.c); if (!q || FT(q) || q === B.plan || q.kind === 'set' || q.kind === 'dig' || B.pass || hand.full || st.mode !== 'walk' || !ready(q)) return null; const [x, z] = spot(q); return hypot(x - st.x, z - st.z) < NEAR ? q : null; };
 
   // ── Starting and stopping ──
-  const tidy = () => { walk.stop(); Object.assign(st, { path: null, facing: 0, carry: null, pose: 'idle', slow: 1, top: 0 }); if (hand.onAuger) rig().aim = null; };
+  // The new walking jobs (P.now, plans/NEXT-fun.md 2.8): the work button is Space, and what comes in as alt (Shift+Space, Q, the right mouse button, Square) as well. OWN: work that has its own use for alt.
+  const OWN = new Set(['dig', 'set', 'drive', 'drivem', 'fbrace']), either = (a, b) => { const down = !!(a.down || b.down); return { down, pressed: !!((a.pressed && !(b.down && !b.pressed)) || (b.pressed && !(a.down && !a.pressed))), released: !down && !!(a.released || b.released), held: max(a.held || 0, b.held || 0) }; };
+  /** What the pass gets to read. The press that started it is nothing until it has been let go once (P.fresh). */
+  function keysOf(P, inp) { const own = OWN.has(P.kind), act = own ? inp.act : either(inp.act || NO_ACT, inp.alt || NO_ACT), hush1 = P.fresh; if (hush1 && !act.down) P.fresh = false; return { ...inp, act: hush1 ? NO_ACT : act, alt: own ? inp.alt : NO_ACT, choose: 0 }; }
+  const tidy = () => { walk.stop(); Object.assign(st, { path: null, facing: 0, carry: null, pose: 'idle', slow: 1, top: 0, lane: null }); if (hand.onAuger) rig().aim = null; };
   const live = (q, pt = null) => ({ taken: (p) => !!p.driven || held(p) || (!!pt && p !== pt.post), first: () => pt?.post || firstPost(q).post, more: () => !pt && posts(q.side.posts).some((p) => p.state === 'mark') && digging(q), limit: () => { const a = (rig().state.x - q.side.ax) * q.side.ux + (rig().state.z - q.side.az) * q.side.uz; return max(0, min(q.side.len, a - 8)); } });
   /** What he did here so far, spot by spot: it is one piece of work on the pay sheet, when the last of it is done. */
   function bank(P) { const q = P.task, a = sum.get(q) || { secs: 0, money: 0, best: 0 }; a.secs += B.time - P.t0; a.money += B.money - P.m0; a.best += B.best - P.b0; sum.set(q, a); return a; }
   /** He walked off, or he was knocked off his feet: it stays as it is, and he can come back to it. */
-  function letGo() { const P = B.pass; if (!P) return true; if (P.pause && P.pause() === false) return false; bank(P); B.pass = null; B.plan = null; again = 0; tidy(); return true; }
+  function letGo() { const P = B.pass; if (!P) return true; if (P.pause && P.pause() === false) return false; const open = parting(P), a = bank(P); B.pass = null; B.plan = null; again = 0; tidy(); if (open && done(P.task)) wrapUp(P, a); return true; }
+  /** He lets go of it. True: one of the jobs he walks (P.now), with work still open till now. If it is done after that, his last press was the last of it (the pliers were still shutting), and it ends like any other: wrapUp. */
+  function parting(P) { const open = !!P.now && !!P.foot && !done(P.task); P.leave?.(st); return open; }
+  /** The last of a piece of work he did spot by spot: the pay sheet and the shout. */
+  function wrapUp(P, a) { const q = P.task; sum.delete(q); const old = a.best < 0.5, g = old ? 1 : min(1, max(0, a.money / max(1, a.best))); if (!old) B.log.push({ kind: P.kind, side: P.side.i, secs: a.secs, money: a.money, q: g }); if (P.kind !== 'down' && P.kind !== 'fix') shout('passDone', { x: st.x, y: 3, z: st.z, kind: P.kind, q: g }); }
   function begin(q, pt = null) {
     if (!piece(q) && (out || loose(q)) && pal.c === q.id) { tk = q.id; if (q.kind === 'dig') B.release(); } if (piece(q) && out && pt?.cp >= 0 && pal.w && pal.cp === pt.cp) tk = `post${pt.cp}`; const R = pt ? !!pt.rev : rev(q), r = q.run; ctx.aim = pt; B.settle?.(); B.pass = q.kind === 'fix' ? makeFix(ctx, q.side, pt?.bad) : q.kind === 'down' ? makeDown(ctx, r, had(r)) : q.tear ? q.tear.make(ctx) : wk(q) ? WD.begin(ctx, q, R) : SLIDE_KIND.has(q.kind) ? slidePass(ctx, r, q.kind) : FARM_KIND.has(q.kind) ? farmBegin(ctx, q, R) : q.kind === 'dig' ? (byH(q) && !hand.onAuger ? makeHandDig(ctx, q.side, markNear(q), open2, holeOpt) : makeDig(ctx, q.side, false, { ...holeOpt, any: B.auto ? () => { const a = digable(), b = a.filter((p) => B.pass?.side.posts.includes(p.id) || (!B.pass && q.side.posts.includes(p.id))); return b.length ? b : B.pass ? [] : a; } : digable })) : q.kind === 'set' ? makeSet(ctx, q.side, R, live(q, pt)) : DRIVE_KIND.has(q.kind) ? makeDrive(ctx, q.side, R, q.kind === 'drivem') : q.kind === 'gate' ? (r.leaf.pool ? makePoolGate : r.leaf.farm ? makeFGate : makeGate)(ctx, r, false) : q.kind === 'plate' ? makePlate(ctx, q.side, false) : q.kind === 'panel' ? makePanel(ctx, r, R) : (q.kind === 'rail' ? makeRail : q.kind === 'mesh' ? makeMesh : q.kind === 'barb' ? makeBarb : q.kind === 'rings' ? makeRings : makeTies)(ctx, r, R);
-    Object.assign(B.pass, { rv: R, t0: B.time, m0: B.money, b0: B.best, task: q }); last = q; rest = pt ? 0 : 0.35; seen = NONE; shy = null; back = null; ctx.aim = null; st.own = !!pt; { const to = B.pass.enter?.(st); if (to && !pt) walk.go(st, to); } if (pt && !B.pass.free) { B.pass.cp = pt.cp ?? -1; B.pass.foot = true; B.pass.begun = true; }
+    Object.assign(B.pass, { rv: R, t0: B.time, m0: B.money, b0: B.best, task: q }); last = q; rest = pt ? 0 : 0.35; seen = NONE; shy = null; back = null; ctx.aim = null; st.own = !!pt; { const to = B.pass.enter?.(st); if (to && !pt) walk.go(st, to); } if (pt && !B.pass.free) { B.pass.cp = pt.cp ?? -1; B.pass.foot = true; B.pass.begun = true; B.pass.fresh = true; }
   }
   /** On the machine that drives posts: the side with the nearest post still to do. than: only when it is clearly nearer than that. */
   function nextRide(q, than = 1e9) { let b = null, bd = than - 4; for (const k of tasks) if (k.kind === 'drivem' && k !== q && ready(k)) for (const p of posts(k.side.posts)) if (undriven(p) && byMachine(fence, p)) { const d = hypot(p.mx - st.x, p.mz - st.z); if (d < bd) { bd = d; b = k; } } return b; }
@@ -284,12 +293,12 @@ export function makeWork({ fence, hand, auger: auger0, pal, boss, shout, free = 
   B.takeRig = () => { if (B.done || B.pass || B.help || !foot()) return false; const k = nextRide(null); if (!k) return false; ctx.riding = true; B.plan = k; begin(k, { id: 'rig', x: st.x, z: st.z, rev: false }); ctx.riding = false; return true; };
   function end(q, whole) {
     if (B.pass?.kind === 'drivem' && B.pass.foot && B.pass.on) { const k = nextRide(q); if (k) return swap(k, q); B.pass.getOff(); }
-    if (B.pass?.foot) { const P = B.pass, a = bank(P); hush = 0.3; B.pass = null; B.plan = null; again = 0; tidy(); if (!done(q)) return; sum.delete(q); const old = a.best < 0.5, g = old ? 1 : min(1, max(0, a.money / max(1, a.best))); if (!old) B.log.push({ kind: P.kind, side: P.side.i, secs: a.secs, money: a.money, q: g }); if (P.kind !== 'down' && P.kind !== 'fix') shout('passDone', { x: st.x, y: 3, z: st.z, kind: P.kind, q: g }); return; }
+    if (B.pass?.foot) { const P = B.pass, a = bank(P); hush = 0.3; B.pass = null; B.plan = null; again = 0; tidy(); if (done(q)) wrapUp(P, a); return; }
     const P = B.pass; B.pass = null; B.plan = null; again = 0; if (P) { const old = B.best - P.b0 < 0.5 && (P.kind === 'down' || P.run?.again?.[P.kind] !== undefined), g = old ? 1 : max(0, (B.money - P.m0) / max(1, B.best - P.b0)); if (!old) B.log.push({ kind: P.kind, side: P.side.i, secs: B.time - P.t0, money: B.money - P.m0, q: g }); if (whole && done(q) && P.kind !== 'down') shout('passDone', { x: st.x, y: 3, z: st.z, kind: P.kind, q: g }); }
     if (P?.kind === 'dig' && whole && hand.onAuger && !digable().length) { st.mode = 'walk'; rig().aim = null; B.off = true; st.carry = null; st.pose = 'idle'; return; } tidy();       // no more digging: he hops off and it rolls clear
   }
   /** Step off and leave it as it is. */
-  function leave(q) { if (B.pass?.pause && B.pass.pause() === false) return false; const dig = q.kind === 'dig'; if (B.pass?.foot) bank(B.pass); B.pass = null; B.plan = null; shy = q; again = 1.2; tidy(); if (dig) leaving = true; return true; }
+  function leave(q) { if (B.pass?.pause && B.pass.pause() === false) return false; const P = B.pass, open = !!P && parting(P), dig = q.kind === 'dig', a = P?.foot ? bank(P) : null; B.pass = null; B.plan = null; shy = q; again = 1.2; tidy(); if (open && done(P.task)) wrapUp(P, a); if (dig) leaving = true; return true; }
 
   const W = B, calls = {
     /** True while the fence has hold of you. */
@@ -310,12 +319,12 @@ export function makeWork({ fence, hand, auger: auger0, pal, boss, shout, free = 
     update(dt, input, { down = false } = {}) {
       fence.t = (fence.t || 0) + dt; if (boss) tallStep(fence, dt, (p) => p === B.pass?.post || held(p)); t += dt; B.time += dt; B.kickNow = max(0, B.kickNow - dt * 4.5); if (B.done) { if (st.path) tidy(); return; } if (TW) { if (down) TW.fall(); else TW.step(dt, input); return; }
       if (fence.old && B.pass?.kind !== 'pull') fallStep(fence.old, dt, shout, (p) => !pal.on || Math.floor(p.id / 100000) === (fence.old.who || 0));      // you walked off while the last one was still tipping over
-      if (down && B.pass?.foot) { hurt = true; if (letGo()) hurt = false; st.path = null; st.facing = 0; B.help = false; return; } if (down) { if (B.pass && !B.pass.free && !back && hand.st.mode === 'walk') { back = [st.hx ?? st.x, st.hz ?? st.z]; walk.stop(); } if (st.path) st.path = null; st.facing = 0; B.help = false; return; }
+      if (down && B.pass?.foot) { hurt = true; if (letGo()) hurt = false; st.path = null; st.lane = null; st.facing = 0; B.help = false; return; } if (down) { st.lane = null; if (B.pass && !B.pass.free && !back && hand.st.mode === 'walk') { back = [st.hx ?? st.x, st.hz ?? st.z]; walk.stop(); } if (st.path) st.path = null; st.facing = 0; B.help = false; return; }
       if (B.fl) { if (!B.fl.step(dt)) { B.fl = null; B.help = false; tidy(); } return; }      // thrown down the run with the one pulling: back up first
       if (B.off) { if (!hand.onAuger) { B.off = false; tidy(); } return; }
       if (leaving) { const b = rig().bit; b.depth = b.depth > 0 ? max(0, b.depth - dt * 11) : b.depth; b.load = 0; if (!hand.onAuger) leaving = false; }
       if (hurt && (!B.pass?.foot || letGo())) hurt = false; hush = max(0, hush - dt); watch(dt); if (PL && plugged()) return; if (B.pass?.kind === 'dig' && !hand.onAuger && !leaving) { B.pass = null; B.plan = null; tidy(); }
-      const q = B.plan; if (q && (lost(q) || (!B.pass && !ready(q)))) { if (B.pass) { B.pass.pause?.(); tidy(); } B.pass = null; B.plan = null; again = 0; }
+      const q = B.plan; if (q && (lost(q) || (!B.pass && !ready(q)))) { if (B.pass) { B.pass.pause?.(); B.pass.leave?.(st); tidy(); } B.pass = null; B.plan = null; again = 0; }
       if (hand.onAuger && B.plan?.kind !== 'dig' && !B.pass && !leaving && digable().length) { const d = tasks.filter((k) => k.kind === 'dig' && ready(k)).sort((a, b) => score(a) - score(b))[0]; if (d) B.plan = d; }
       if (!B.plan || B.pass) B.stop = null;
       if (!B.pass && (!B.plan || !B.auto) && (again -= dt) <= 0) { B.plan = choose(); again = B.plan && !B.auto ? 0.6 : 0.3; if (B.plan !== shy && B.auto) shy = null; }      // it is only a suggestion, so it follows you about
@@ -332,14 +341,14 @@ export function makeWork({ fence, hand, auger: auger0, pal, boss, shout, free = 
         }      // the machine stays put: parked on this line, the work waits for somebody to move it
       }
       const sp = spotting(); B.spots = !!sp; if (sp && !B.pass) { st.pose = 'wave'; waved = true; st.heading = Math.atan2(-(rig().state.x - st.x), -(rig().state.z - st.z)); } else if (waved) { waved = false; if (st.pose === 'wave') st.pose = 'idle'; }
-      const P = B.pass; if (!P) return; let inp = input; if (P.kind === 'dig') P.spotter = [pal, ...others()].some((m) => m.on && m.mode === 'walk' && m.cp < 0 && atMark(m.x, m.z)) ? 1 : 0; if (rest > 0) { rest -= dt; inp = { ...input, act: NO_ACT }; }
+      const P = B.pass; if (!P) return; let inp = input; if (P.kind === 'dig') P.spotter = [pal, ...others()].some((m) => m.on && m.mode === 'walk' && m.cp < 0 && atMark(m.x, m.z)) ? 1 : 0; if (rest > 0) { rest -= dt; inp = { ...input, act: NO_ACT }; } if (P.now && P.foot) { inp = keysOf(P, inp); input.choose = 0; }
       if (back) { walk.go(st, back); back = null; }                                // back to where he was knocked away from
       if (input.use.pressed) P.off = 0.8; if (P.off > 0 && (P.pause || P.foot)) { if (leave(P.task)) return; P.off = EP.point ? P.off - dt : 0; }      // pointing: E in the middle of something short (a tie unwinding) counts the moment that is over
       if (walk.step(dt, st)) { P.carry?.(dt, st); return; }                        // round the end or through the gate, never through the fence
       if (P.kind === 'set' && P.post) { if (held(P.post)) { if (P.phase === 'walk') P.repick(); else if (!mine1(holder(P.post)) || pal.tk === `post${P.post.id}`) P.giveUp(); } else if (out && pal.cp === P.post.id && P.phase !== 'walk') tk = `post${P.post.id}`; }
       if (P.kind === 'drivem' && P.foot && P.phase === 'ride' && P.can && P.post && inp.act.pressed) { const k = B.feed?.(P.task, { x: P.post.mx, z: P.post.mz, post: P.post }); if (k) { inp = { ...inp, act: NO_ACT }; shout('digNote', { text: `No ${B.wordOf(k)} within reach. Put an armful down near this post`, who: 'you' }); } }
       let up = null; if (P.run?.up && !B.auto) { up = aloft(); if (!upTo(P.task, up)) { if (letGo()) return; up = null; } else stand1(P, up); }      // raised or lowered, or driven off: he lets go of it
-      P.update(dt, { input: inp, player: up ? GH : st, auger: rig() }); if (up) { st.pose = GH.pose || 'idle'; st.carry = GH.carry || null; } if (!P.foot) around.adjust(st); if (P.kind === 'set') P.pouring = input.act.down; if (sp && st.mode === 'walk' && P.kind === 'set' && (P.phase === 'wait' || P.phase === 'walk')) { st.pose = 'wave'; st.carry = null; } if (P.quit && P.foot && !P.done && letGo()) return; if (P.foot && P.walks && !P.done) { const k = B.feed?.(P.task, { x: st.x, z: st.z }); if (k && letGo()) { shout('digNote', { text: `Out of ${B.wordOf(k)} here. Put another armful down close by`, who: 'you' }); return; } } if (P.kind === 'drivem' && P.phase === 'ride' && !P.done && P.foot) { const k = nextRide(P.task, P.near + 7); if (k) return swap(k, P.task); } if (!P.foot || !P.walks) st.top = 0; reach(st); if (st.mode === 'walk') { st.hx = st.x; st.hz = st.z; }
+      P.update(dt, { input: inp, player: up ? GH : st, auger: rig() }); if (up) { st.pose = GH.pose || 'idle'; st.carry = GH.carry || null; } if (!P.foot) around.adjust(st); if (P.kind === 'set') P.pouring = input.act.down; if (sp && st.mode === 'walk' && P.kind === 'set' && (P.phase === 'wait' || P.phase === 'walk')) { st.pose = 'wave'; st.carry = null; } if ((P.quit || st.lane?.push >= LANE.away + 0.1) && P.foot && !P.done && letGo()) return; if (P.foot && P.walks && !P.done) { const k = B.feed?.(P.task, { x: st.x, z: st.z }); if (k && letGo()) { shout('digNote', { text: `Out of ${B.wordOf(k)} here. Put another armful down close by`, who: 'you' }); return; } } if (P.kind === 'drivem' && P.phase === 'ride' && !P.done && P.foot) { const k = nextRide(P.task, P.near + 7); if (k) return swap(k, P.task); } if (!P.foot || !P.walks) st.top = 0; reach(st); if (st.mode === 'walk') { st.hx = st.x; st.hz = st.z; }
       if (P.kind === 'dig' && P.post && !P.done && !P.side.posts.includes(P.post.id)) { const k = tasks.find((o) => o.kind === 'dig' && o.side.posts.includes(P.post.id)); if (k) { if (done(P.task)) shout('passDone', { x: st.x, y: 3, z: st.z, kind: 'dig', q: 1 }); P.side = k.side; P.task = B.plan = last = k; } }      // over at another side's marks: that is the side you are digging now
       if (PL && isPlug(P)) lit = fence.live || 0; if (P.done) end(P.task, true);
     },

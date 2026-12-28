@@ -24,10 +24,11 @@
 // still has to go), 'set'.
 import { clamp, lerp, ramp, lane, brake, wob, pullTo, handOn, jumps } from './common.js';
 import { makeOf, tallOf, byMachine, driveDepth } from '../driven.js';
-import { leanRight, setLeanRight, lineQ, refit } from '../model.js';
+import { leanRight, setLeanRight, lineQ, refit, isTall } from '../model.js';
 import { RUNGS, backAt } from '../../actors/rungs.js';
 import { PERFECT, GOOD, stepOf, beatBands, beatQ, fallBands, note, row, tighten, capped, zone } from '../grade.js';
-import { VARY, beaten, beatIn, isShort, graded } from '../vary.js';
+import { VARY, beaten, beatIn, dealt, isShort, graded } from '../vary.js';
+import { handy, gradeAt } from '../now/grammar.js'; import { POST } from '../now/dials.js'; import { postNow, ring as putRing, clear, answer, older } from '../now/postsigns.js';
 import { vary } from '../../play/groove.js';
 
 export { driveDepth };
@@ -113,6 +114,9 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
   let Y, D, T, tall; const pick = (p) => { Y = makeOf(f, p); D = tuneOf(Y, mach); T = driveDepth(f, p); tall = tallOf(f, p); };
   const P = { kind: mach ? 'drivem' : 'drive', mach, side, lane: L, progress: 0, done: !left().length, phase: 'walk', post: left()[0] || null, count: mine.length, lean: 0, leanV: 0, bias: 0, grip: 0, near: 9, t: 0, deep: 0, target: 0, gas: mach || (ctx.has?.('pounder') ?? true), swing: 0, step: 0, climb: 0, lad: false, on: false, rock: false, /** Seconds from the beat, or null: this one has none now. */ be: null, /** In the groove: straight down, he only lets go. */ short: false };
   if (P.post || mine[0]) { pick(P.post || mine[0]); P.target = T; }
+  /** A player himself (fence/now/): six posts in ten that have the ring for the crew have it for him, it is up long enough to read, and what the post wants is on the name plate before the first blow. */
+  const N = handy(ctx, { up: mine.some(isTall) }) ? postNow('drive', 'Drive the post', 'press', POST.beat) : null; let up1 = false, past = false, mist = 0; P.frame = !!N;
+  const rings = (p) => beaten(p) && (!N || dealt(p, 3) < VARY.beat.share * POST.beatShare);
   const STILL = { spot: 1, jump: 0 }; let blows = 0, hot = 0, ring = false, round1 = 0, tapped = -9, downAt = -9, heldT = 0, HD = STILL, rattle = 0, first = P.post, F = FEEL.loam, up = 0, away = 0, held = false, owed = false, band = null, loose = 0, bang = 0, wobble = 0, beat = 0, went = null, me = null, h = 0, stall = 0, loosely = 1, rise = 0, pace1 = 0, climbs = 0;
   const across = pusher(-L.uz, L.ux, 'mx'), along = (p) => (p.mx - L.ox) * L.ux + (p.mz - L.oz) * L.uz, rig = () => rigOf(f, side), K = () => MACH[rig().kind] || MACH.loader;
   /** Which side of the line the machine works from: the yard side, unless there is no room for it there. */
@@ -150,7 +154,7 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
   /** The ends and corners in concrete hold the string. Without it he can drive all he likes, only it wanders more. Farm fence has no string. */
   const strung = () => !!f.spec.farm || side.posts.every((i) => { const o = f.posts[i]; return o.driven || o.plate || o.state === 'set'; });
   const start = (p) => {
-    pick(p); P.target = T; F = FEEL[p.ground.soil] || FEEL.loam; loosely = strung() ? 1 : 1.35; P.note = loosely > 1 ? 'No string yet: the end posts are not set. It wanders more' : F.note || ''; P.leanV = 0; away = 0; band = null; loose = 0; P.step = P.climb = rise = pace1 = P.swing = 0; P.rock = held = owed = false; P.short = isShort(ctx, 'drive'); blows = hot = heldT = 0; tapped = -9; P.be = null; ring = !P.short && beaten(p); if (P.short) P.note = '';
+    pick(p); P.target = T; F = FEEL[p.ground.soil] || FEEL.loam; loosely = strung() ? 1 : 1.35; P.note = loosely > 1 ? 'No string yet: the end posts are not set. It wanders more' : F.note || ''; P.leanV = 0; away = 0; band = null; loose = 0; P.step = P.climb = rise = pace1 = P.swing = 0; P.rock = held = owed = false; P.short = isShort(ctx, 'drive'); blows = hot = heldT = 0; tapped = -9; P.be = null; ring = !P.short && rings(p); if (P.short) P.note = '';
     if (p.state === 'post') { p.drop = 0; P.deep = clamp(T - p.high / 12, 0, T + D.deepest / 12); P.lean = P.bias = leanRight(p, L.ux, L.uz); P.phase = needs(p) ? 'climb' : 'hold'; return; }
     p.state = 'post'; P.deep = 0; P.lean = P.bias = P.short ? 0 : p.ground.tilt * 1.6; p.drop = 1; up = 0; sees(p); P.phase = 'stand'; ctx.emit('carryGrab', { x: p.x, y: 2, z: p.z, q: 0.5 });
   };
@@ -185,9 +189,17 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
   }
   /** The ring, and what a press on it is worth. It has closed when the weight lands. One press counts for every time round, so hammering the key is worth nothing extra. */
   function onBeat(dt, input, on, beat, tool) {
+    if (N) return beat1(input, on, beat, tool);
     const n = VARY.beat.every[tool], all = n * beat, was = P.be; if (!ring || !on || P.deep > T - VARY.beat.quiet || P.rock) { P.be = null; return; }
     const at = ((blows - (P.swing >= LAND ? 1 : 0)) % n + P.swing + n - LAND) % n * beat; P.be = at > all * 0.5 ? at - all : at; P.all = all; if (was === null || (was > 0 && P.be < 0)) round1 = 1;
     if (!input.act?.pressed || !round1 || was === null) return; round1 = 0; const k = zone(P.be, bandsOf(all)); hot = k >= 2 ? k : 0; if (hot) tapped = P.t; if (k === PERFECT) ctx.emit('onBeat', { x: P.post.x, y: 3.6, z: P.post.z });
+  }
+  /** The same for a player. up1: the ring of the blow to come is up and not pressed yet. past: the one that just landed can still be pressed, late. A ring he would see for less than POST.seen does not come up. */
+  function beat1(input, on, beat, tool) {
+    const n = VARY.beat.every[tool], all = n * beat, was = P.be === null ? null : P.at, y = 3.6, p = P.post, lead = min(all, POST.blow); clear(N); if (!ring || !on || all < POST.seen || P.deep > T - VARY.beat.quiet || P.rock) { P.be = null; up1 = past = false; return; }
+    const at = P.at = ((blows - (P.swing >= LAND ? 1 : 0)) % n + P.swing + n - LAND) % n * beat, to = all - at; P.be = at > all * 0.5 ? -to : at; P.all = all; if (was === null) { up1 = to >= POST.seen; past = false; } else if (at < was) { past = up1; up1 = true; } if (past && at * 1000 > POST.beat[3] + mist) past = false;
+    if (input.act?.pressed && was !== null && (past || up1)) { const ms = (past ? at : -to) * 1000, g = gradeAt(ms, N.bands, mist), k = g.step; answer(N, k, g.side, -ms / 1000, lead, p.x, y, p.z); if (past) past = false; else up1 = false; hot = k >= 2 ? k : 0; if (hot) tapped = P.t; if (k === PERFECT) ctx.emit('onBeat', { x: p.x, y, z: p.z }); }
+    if (past) putRing(N, -at, lead, p.x, y, p.z); if (up1) putRing(N, to, lead, p.x, y, p.z);
   }
   const bandsOf = (all) => tighten(beatBands(all * VARY.beat.w), HD.spot);
   /** on: he is at it. The weight goes up and comes down, one blow after the other. */
@@ -265,6 +277,13 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
     if (P.phase === 'stand' || P.phase === 'mount') return false; const p = P.post;
     if (p && p.state === 'post' && P.phase !== 'walk' && P.phase !== 'ride') { if (P.deep < 0.4) { p.state = 'stake'; p.high = p.lean = p.drop = 0; P.phase = 'walk'; } else if (P.phase !== 'deep') P.phase = 'hold'; } if (P.lad && me) lay(me.x, me.z); P.step = P.swing = 0; getOff(); return true;
   };
+  /** What there is to read, after every step. */
+  function signs() {
+    const p = P.post, ph = P.phase, at = ph === 'hold' || ph === 'pound', before = ph === 'walk' || ph === 'stand' || ph === 'climb'; if (P.be === null) clear(N);
+    const on = !!p && !P.done && (!mach || P.on) && (at ? P.be !== null || ring && P.deep < 0.02 : before && p.state !== 'post' && !isShort(ctx, 'drive') && rings(p) || (ph === 'stand' || ph === 'climb') && ring); P.now = on ? N : null; if (!on) return;
+    const n = `${max(0, Math.round((T - P.deep) * 12))} in. to go`; N.say = P.be === null ? 'Tap <b>Space</b> as each ring closes' : abs(P.lean) > 1 && P.grip < 0.9 ? `<b>${across.key(-P.lean)}</b> push it plumb, ${n}` : `Tap <b>Space</b> as the ring closes, ${n}`;
+  }
+  if (N) { const step = P.update; P.update = (dt, w) => { P.fresh = false; older(N, dt); mist = clamp(w.input.late || 0, 0, 30); step(dt, w); signs(); }; }
   P.guide = () => {
     const p = P.post; if (!p) return { x: 0, z: 0, label: '' }; const at = { x: p.x, z: p.z, lean: P.lean }, togo = Math.round((T - P.deep) * 12), n = `${max(0, togo)} in. to go`, R = mach && !P.on ? rig() : null;
     if (R) return { x: R.x, y: 4, z: R.z, label: `To the ${rigName(f)}` };
@@ -275,7 +294,7 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
     if (P.phase === 'stand') return { ...at, on: true, label: 'Up it goes' };
     const high = (T - P.deep) * 12; Object.assign(at, { live: [row('Plumb', P.lean * (stand(p)[1] < 0 ? -1 : 1), small(PLUMB)), row('Depth', -high, small(DEEP), { fill: true })], sofar: worth(min(0, high)) });
     if (P.phase === 'deep') return { ...at, on: true, label: '', key: ['Q', `hold to pull it back up, ${-togo} in. too deep`], or: ['Space', 'leave it'] };
-    if (P.be !== null) Object.assign(at, { y: 3.6, ring: true, err: P.be, bands: bandsOf(P.all) });      // the ring stays while he pushes it plumb: he can do both
+    if (P.be !== null) Object.assign(at, N ? { y: 3.6, now: N } : { y: 3.6, ring: true, err: P.be, bands: bandsOf(P.all) });      // the ring stays while he pushes it plumb: he can do both
     if (P.close || togo <= 0) return { ...at, on: true, label: 'Let go!' };
     if (abs(P.lean) > 1 && P.grip < 0.9) return { ...at, on: true, label: '', key: [across.key(-P.lean), P.rock ? 'a rock! Push it back plumb' : 'push it plumb'], or: ['Space', n] };
     if (P.short) return { ...at, on: true, label: '', key: ['Space', `in the groove. Hold, let go on the mark, ${n}`] };

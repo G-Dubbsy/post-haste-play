@@ -121,3 +121,16 @@ export const VARY_TIPS = {
   board: '<b>Hold Space</b>and walk along the fence: the boards go on one after another. Let go for a moment before the gun runs off',
   fclip: 'Start at the top. <b>Hold Space</b>and let go: in the bright part for a staple, on the ring for a clip',
 };
+/** The jobs he walks (guide().now, fence/now/): what they are called, on the name plate (play/jobplate.js) and on the spot that starts them (duo/points.js), and the line the plate has for the first two goes. By now.job. */
+export const NOW_NAMES = { ties: 'Tie the mesh', rings: 'Ring the bottom wire', rail: 'Put up the rail', cut: 'Cut the rail', mesh: 'Pull the mesh', fwire: 'Pull the wire', board: 'Nail the boards', staple: 'Staple the wire', clip: 'Clip the wire' };
+export const NOW_TIPS = {
+  ties: 'Keep walking. <b>Space</b> when the ring closes',
+  rings: '<b>Space</b> when the ring closes, hold till it clicks',
+  rail: 'Keep walking. <b>Space</b> at every cap and joint',
+  cut: '<b>A</b> and <b>D</b> to line up. Hold <b>Space</b>, let go as it drops',
+  mesh: 'Tap <b>Space</b>. Stop when it is in the green',
+  fwire: 'Tap <b>Space</b>. Stop when it is in the green',
+  board: 'Hold <b>Space</b> and walk. Lift at every mark',
+  staple: '<b>Space</b>, three times down the post',
+  clip: 'Hold <b>Space</b>, let go when it is full',
+};

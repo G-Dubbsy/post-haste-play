@@ -5,7 +5,7 @@ import { clamp } from './passes/common.js'; import { VARY } from './vary.js';
 import { woodBot } from './woodbots.js';
 import { makeTearBot } from './tearbot.js';
 import { makeTempBot, TEMP_PASS } from './tempbots.js';
-import { makeFarmBot, FARM_PASS } from './farmbots.js';
+import { makeFarmBot, FARM_PASS } from './farmbots.js'; import { makeHands, SPREAD } from './now/hands.js';
 
 export const SKILL = {
   good: { lag: 0.17, hand: 0.035, steer: 1.0, dead: 0.5, shy: 0.74, late: 0.0, pour: 0.02 },
@@ -17,6 +17,7 @@ export function makeBot(level = 'good', seed = 7, own = null) {
   const K = own || SKILL[level], R = makeRng(seed), seen = [];
   const temp = makeTempBot(level, K, R);      // temp fence panels: fence/tempbots.js
   const farm = makeFarmBot(level, K, R);      // farm fence: fence/farmbots.js
+  const hands = makeHands({ ...SPREAD[level], seed: seed + 101 });      // the new passes (P.now): fence/now/hands.js
   const tear = makeTearBot(K, R, level); let wm = null, t = 0, ease = 0, goal = null, lineT = 0, aim = null, target = null, hit = false, tap = 0, was = null, stood = null, cutTo = null;
   /** Drive to a mark like a person: swing round in front of it, face it, creep up, and call it close enough. */
   function lineUp(P, st, out, dt) {
@@ -51,7 +52,7 @@ export function makeBot(level = 'good', seed = 7, own = null) {
   const nudge = (v, dt) => { tapN -= dt; if (tapN > 0.13 + K.lag * 0.5) return -Math.sign(v); if (tapN > 0 || Math.abs(v) < 0.5 + K.dead * 0.4) return 0; tapN = 0.17 + K.lag; return -Math.sign(v); };
   return (dt, B, player) => {
     t += dt; const P = B.pass, out = { mx: 0, my: 1, act: false };
-    if (!P) return { ...out, my: 0 };
+    if (!P) return { ...out, my: 0 }; if (P.now) return hands(dt, P, player, out);
     if (tear.has(P.kind)) return tear.step(dt, P, player, out);      // tear out and replace: fence/tearbot.js
     if (was !== P) { was = P; aim = null; target = null; seen.length = 0; ease = tap = 0; }
     if (TEMP_PASS.has(P.kind)) return temp(dt, P, out);

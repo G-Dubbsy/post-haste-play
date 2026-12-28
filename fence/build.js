@@ -4,7 +4,7 @@
 // pull always lands on the post you started from, and you finish at the corner where the next side begins.
 import { emit } from '../shared/bus.js';
 import { clamp } from './passes/common.js';
-import { overallQ } from './model.js'; import { GRADES, GOOD, BAD, SLIP, SLIP_GAP, stepOf, takeWhen } from './grade.js';
+import { overallQ } from './model.js'; import { GRADES, GOOD, BAD, PERFECT, SLIP, SLIP_GAP, stepOf, takeWhen } from './grade.js';
 import { makeDig } from './passes/dig.js';
 import { makeSet } from './passes/set.js';
 import { makeRail } from './passes/rail.js';
@@ -41,7 +41,9 @@ export function makeCtx(B, fence, shout) {
   /** Say how that went: one word, once, however many things happen in the same instant (fence/fx.js shows it, sound/ plays it). */
   /** A stretch that was taken back down (fence/passes/down.js): what was done and paid before is neither paid nor charged a second time. */
   const twice = () => { const P = B.pass, a = P?.kind === 'down' ? 2 : P?.run?.again?.[P.kind]; return a !== undefined && (a >= 2 || (P.progress || 0) <= a + 1e-6); };
-  const grade = (step, when, at) => { const t = now(); if (Math.abs(t - told) < 0.09) return; told = t; shout('grade', { step, when, ...at }); };
+  const grade = (step, when, at, run) => { const t = now(); if (Math.abs(t - told) < 0.09) return; told = t; shout('grade', run === undefined ? { step, when, ...at } : { step, when, run, ...at }); };
+  /** PERFECTs in a row in one piece of work, for the new passes only (P.now, fence/now/grammar.js): the sound of each climbs. The old ones say nothing about it. */
+  let runs = 0, of = null; const inRow = (step, quiet) => { const P = B.pass; if (!P?.now) return undefined; if (of !== P) { of = P; runs = 0; } if (step < PERFECT) runs = 0; else if (quiet !== true) runs++; return runs; };
   return {
     /** A hit that pays nothing by itself, or is paid later. */
     grade: (q, at) => { if (B.pass) B.pass.got = true; grade(stepOf(q), takeWhen(), at); },
@@ -62,7 +64,7 @@ export function makeCtx(B, fence, shout) {
     },
     /** Pays by the step it falls in (fence/grade.js). less: part pay, for a second try. quiet: true for one of many at once, no word. */
     hit: (raw, base, at, quiet = false, less = 1) => {
-      if (B.pass) B.pass.got = true; const step = stepOf(raw), q = GRADES[step].q, when = takeWhen(); if (quiet !== true) grade(step, when, at);
+      if (B.pass) B.pass.got = true; const step = stepOf(raw), q = GRADES[step].q, when = takeWhen(), run = inRow(step, quiet); if (quiet !== true) grade(step, when, at, run);
       if (twice()) { if (q >= 0.8) B.streak = Math.min(24, B.streak + 1); else if (q < 0.5 && !quiet) B.streak = Math.floor(B.streak * 0.5); return; }
       const full = payFor(base, q), amount = full > 0 ? full * less : full; B.money += amount; B.work = (B.work || 0) + amount; if (amount < 0) B.graded = (B.graded || 0) - amount; /* work: what the grades came to, apart from tips and fines. graded: how much of that went down (play/paid.js) */ if (step <= BAD) { B.cost = (B.cost || 0) + payFor(base, GRADES[GOOD].q) - full; if (step) B.bads = (B.bads || 0) + 1; else B.awfuls = (B.awfuls || 0) + 1; } B.hits = (B.hits || 0) + 1; B.sumQ = (B.sumQ || 0) + q; B.best += payFor(base, 1);
       if (q >= 0.8) B.streak = Math.min(24, B.streak + 1); else if (q < 0.5 && !quiet) B.streak = Math.floor(B.streak * 0.5);

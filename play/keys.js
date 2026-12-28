@@ -55,11 +55,14 @@ function said(t) {
   for (;;) { let m = null, to = null; for (const [re, w] of SAID) { const q = re.exec(s.slice(i)); if (q && (!m || q.index < m.index)) { m = q; to = w; } } if (!m) break; const e = document.createElement('span'); e.dataset.said = m[0]; for (const p of to || [`${m[1]} `, KEYS[m[2]]]) e.append(typeof p === 'number' || /^[lr]:/.test(p) ? button(p) : p); out.push(s.slice(i, i + m.index), e); i += m.index + m[0].length; }
   if (out.length) t.replaceWith(...out, s.slice(i));
 }
+/** What was written on the page before this call and not looked at yet comes first: else the last line would throw it away, and the key in it stayed a key (the line at the bottom, when a job's plate opens in the same picture). */
 export function dress(root) {
-  if (!now || !root) return; if (root.nodeType === 3) { if (root.parentElement && !root.parentElement.closest('.pb,[data-key],[data-said],style,script,textarea')) said(root); eye?.takeRecords(); return; } if (root.nodeType !== 1 || root.closest('.pb,[data-key],[data-said],style,script,svg')) return;
+  if (!now || !root) return; for (const m of eye?.takeRecords() || []) for (const n of m.addedNodes) if (n.isConnected) one(n); one(root); eye?.takeRecords();
+}
+function one(root) {
+  if (root.nodeType === 3) { if (root.parentElement && !root.parentElement.closest('.pb,[data-key],[data-said],style,script,textarea')) said(root); return; } if (root.nodeType !== 1 || root.closest('.pb,[data-key],[data-said],style,script,svg')) return;
   if (root.tagName === 'B') cap(root); for (const e of root.querySelectorAll('b:not(.pb):not([data-key])')) cap(e);
   if (MAY.test(root.textContent)) { const W = document.createTreeWalker(root, 4), L = []; while (W.nextNode()) if (!W.currentNode.parentElement.closest('.pb,[data-key],[data-said],style,script,textarea')) L.push(W.currentNode); L.forEach(said); }
-  eye?.takeRecords();
 }
 /** The keys back, every one of them, as they were written. */
 function undress() { for (const e of document.querySelectorAll('b[data-key]')) { e.textContent = e.dataset.key; delete e.dataset.key; e.hidden = false; bare(e); } for (const e of document.querySelectorAll('[data-said]')) { const p = e.parentNode; e.replaceWith(e.dataset.said); p.normalize(); } eye?.takeRecords(); }

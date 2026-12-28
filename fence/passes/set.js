@@ -8,6 +8,7 @@ import { clamp, lerp, ramp, lane, brake, wob, handOn } from './common.js';
 import { leanRight, setLeanRight, missOf, lineQ, refit, isTall, depthOf, mixOf } from '../model.js'; import { BIG, TOO_HEAVY } from '../tall.js';
 import { inches } from './dig.js'; import { standOn } from '../route.js';
 import { GRADES, GOOD, stepOf, fallBands, note, row, tighten, capped, zone } from '../grade.js'; import { vary } from '../../play/groove.js'; import { VARY, dealt, sighted, isShort, graded } from '../vary.js'; import { WX, WEATHER } from '../../play/weather.js';
+import { handy } from '../now/grammar.js'; import { POST } from '../now/dials.js'; import { postNow, clear, ARC } from '../now/postsigns.js';
 
 const LANE = 2.1, BEFORE = 2.3, CLOSE = [1.15, 0.95], { abs } = Math;
 /** here: is there a wheelbarrow to draw? play/toolview.js says so once the models are in; with nobody drawing (the checks) there is. fill: how full the tool one looks, 0..1 (play/tools.js). */
@@ -38,6 +39,8 @@ export function makeSet(ctx, side, rev = true, live = null) {
   const foot = !!ctx.foot?.(), f = ctx.fence, all = side.posts.map((i) => f.posts[i]), todo = all.filter((p) => !p.driven && (p.state === 'hole' || p.state === 'post'));      // a driven one that stands is not waiting for concrete
   if (rev) todo.reverse(); let L = lane(f, side, rev);
   const P = { kind: 'set', side, progress: todo.length ? 0 : 1, done: !todo.length, phase: 'walk', post: todo[0] || null, live: !!live, count: todo.length, lean: 0, leanV: 0, fill: 0, cure: 0, bias: 0, grip: 0, near: 9, t: 0, /** He looks down the string and nudges it in line, in place of the plumb check. */ sight: false, /** In the groove: he pours, and it stands. */ one: false, helped: false };
+  /** A player on his own feet (fence/now/): that it goes by the string is said before he pours, and the concrete does not start to set until he first nudges it. Then an arc fills while it does. */
+  const N = handy(ctx, { up: all.some(isTall) }) ? postNow('set', '', 'hold') : null; let nudged = false; P.frame = !!N;
   let to = 0, step = 1, again1 = 0, late = 0, heldT = 0, slop = EVERY, HD = handOn(ctx, 'set'), redo = 0, spade = 0, F = FEEL.loam, way = 1, jolt = 0, k = 0, dropT = 0, away = 0, splash = 0, calm = 0, off = false; const hollow = !(f.spec.solid ?? f.spec.wood), ENOUGH = 0.8;
 
   // With two of you: the nearest hole nobody has, ahead first. None open yet: wait close behind the auger.
@@ -50,7 +53,7 @@ export function makeSet(ctx, side, rev = true, live = null) {
     P.fix = ''; P.near = 9;
     P.fill = p.fill || 0; P.cure = 0; off = false; P.bias = leanRight(p, L.ux, L.uz) * 1.15; P.lean = again ? leanRight(p, L.ux, L.uz) : P.bias * 0.6 + p.ground.tilt; P.leanV = 0; P.grip = 0; away = 0; calm = 0;
     F = FEEL[p.ground.soil] || FEEL.loam; way = p.ground.tilt < 0 ? -1 : 1; jolt = again ? 9 : 0; P.pail = ctx.water?.() === false; if (P.pail && !f.pails) { f.pails = 1; ctx.emit('digNote', { text: 'No water near: you carry it by the pail. Bring the end of the garden hose close and the mix goes faster', who: 'you' }); } P.note = F.note || (WX.wet * WX.slick > 0.15 ? 'Rain in the hole. The good mark is smaller' : ''); if (!again) P.bias += way * (F.back || 0);
-    P.helped = false; heldT = 0; P.one = !again && !isTall(p) && isShort(ctx, 'set'); P.sight = again ? abs(p.off || 0) > 0.01 : !P.one && !isTall(p) && Math.abs(P.bias) < 3 && sighted(f, p, side); if (P.one || P.sight) P.lean = P.bias = 0; if (!P.sight) p.off = 0; else { P.note = ''; p.off = to = again ? p.off : (dealt(p, 5) < 0.5 ? -1 : 1) * lerp(...SG.off, dealt(p, 4)); step = lerp(...SG.nudge, dealt(p, 6)); again1 = late = 0; }
+    P.helped = false; heldT = 0; P.one = !again && !isTall(p) && isShort(ctx, 'set'); nudged = false; P.sight = again ? abs(p.off || 0) > 0.01 : !P.one && !isTall(p) && Math.abs(P.bias) < 3 && sighted(f, p, side); if (P.one || P.sight) P.lean = P.bias = 0; if (!P.sight) p.off = 0; else { P.note = ''; p.off = to = again ? p.off : (dealt(p, 5) < 0.5 ? -1 : 1) * lerp(...SG.off, dealt(p, 4)); step = lerp(...SG.nudge, dealt(p, 6)); again1 = late = 0; }
     if (again) P.phase = P.fill < ENOUGH ? 'pour' : 'plumb'; else if (hollow && P.fill < ENOUGH) P.phase = 'pour'; else raise(p);
   };
   /** Into the hole with it: dry for a wood post, into the wet concrete for a hollow one. */
@@ -165,10 +168,11 @@ export function makeSet(ctx, side, rev = true, live = null) {
     }
     helps(dt, p); if (P.one) { finish(); return; }      // in the groove: the pour was all of it
     // ── levelling ── the grip comes on as the concrete goes off
-    P.cure = Math.min(1, P.cure + dt / CURE); P.grip = ramp(P.cure, ...(F.grip || [0.34, 0.93]));
+    if (N && P.sight) { if (abs(mx) > 0.35) nudged = true; if (nudged) P.cure = Math.min(1, P.cure + dt / POST.cure); } else P.cure = Math.min(1, P.cure + dt / CURE); P.grip = ramp(P.cure, ...(F.grip || [0.34, 0.93]));
     if (P.sight) {      // by the string: every press moves it an inch or so, a held key goes on
       const way = abs(mx) > 0.35 ? Math.sign(mx) : 0; again1 = way && way === late ? again1 - dt : 0; if (way && again1 <= 0) { again1 = SG.again * (way === late ? 1 : 1.6); to = clamp(to + way * L.inR * step * (1 - 0.35 * P.grip), -9, 9); ctx.emit('step', { surface: 'concrete', x: p.x, y: 0.2, z: p.z, q: 0.4 }); } late = way;
       p.off += (to - p.off) * (1 - Math.exp(-dt * 16)); setLeanRight(p, 0, L.ux, L.uz); calm = !way && abs(to - p.off) < 0.15 && abs(to) <= inLine()[0] ? calm + dt : 0; P.plumb = abs(p.off) <= inLine()[0];
+      if (N) { if (P.cure >= 1 || input.act?.pressed || away > 0.4) { p.off = to; finish(); } return; }      // Space locks it that instant, however little he did. It never does it by itself while he looks
       if (calm > SG.hold || P.cure >= 1 || (input.act?.pressed && P.cure > 0.12) || away > 0.4) { p.off = to; finish(); } return;
     }
     const free = 1 - 0.965 * P.grip;
@@ -181,7 +185,19 @@ export function makeSet(ctx, side, rev = true, live = null) {
     P.plumb = calm > 0.1;
     if (calm > HOLD && P.cure > 0.3 && Math.abs(P.bias) < 3.2 || P.cure >= 1 || (input.act?.pressed && P.cure > 0.12) || away > 0.4) { if (isTall(p)) toBrace(p); else finish(); }
   };
-  P.guide = () => {
+  /** Which way it has to go, as he sees it. */
+  const toward = (p) => { const o = p.off * L.inR * face; return deep ? (o > 0 ? 'toward you' : 'away from you') : o > 0 ? 'left' : 'right'; };
+  /** Will this one go by the string? The very test start() makes, for the plate, while he is still on his way to it. */
+  const byString = (p) => (p.state === 'post' ? abs(p.off || 0) > 0.01 : !isTall(p) && !isShort(ctx, 'set') && abs(leanRight(p, L.ux, L.uz) * 1.15 + (p.ground.tilt < 0 ? -1 : 1) * ((FEEL[p.ground.soil] || FEEL.loam).back || 0)) < 3 && sighted(f, p, side));
+  /** What there is to read, after every step. */
+  function signs() {
+    clear(N); const p = P.post, ph = P.phase, on = !!p && !P.done && !P.fix && (ph === 'walk' ? byString(p) : P.sight && (ph === 'pour' || ph === 'drop' || ph === 'plumb')); P.now = on ? N : null; if (!on) return; N.name = 'Set the post';
+    N.say = ph !== 'plumb' ? 'Line it up with the string' : P.plumb ? 'In line. <b>Space</b> locks it' : `Line it up with the string: <b>${deep ? 'W S' : 'A D'}</b> nudge it ${toward(p)}, <b>Space</b> locks it`;
+    if (ph === 'plumb' && P.sight && nudged) N.hold = P.cure;
+  }
+  if (N) { const step = P.update; P.update = (dt, w) => { P.fresh = false; step(dt, w); signs(); }; }
+  P.guide = () => { const G = guide(); if (N && P.phase === 'plumb' && P.sight && P.post) { G.y = ARC; G.now = N; G.or = ['Space', 'lock it']; } return G; };
+  const guide = () => {
     const p = P.post; if (!p) return { x: 0, z: 0, label: P.phase === 'wait' ? 'Next hole is coming' : '' };
     if (P.phase === 'pour') return { x: p.x, z: p.z, label: P.fill > 0.97 ? 'Let go!' : P.one ? 'In the groove. Pour, let go when it is full' : P.pail ? 'Pour. Water by the pail, the hose is too far away' : 'Pour', fill: P.fill, on: true, live: [row('Concrete', P.fill - 1, full(), { fill: true })] };
     if (P.phase === 'plumb' && P.sight) { const o = p.off * L.inR * face, d = deep ? (o > 0 ? 'toward you' : 'away from you') : o > 0 ? 'left' : 'right'; return { x: p.x, z: p.z, key: [deep ? 'W S' : 'A D', P.plumb ? 'in line, leave it there' : `sight down the string, nudge it ${d}`], fill: P.fill, on: true, plumb: zone(p.off, inLine()), or: ['Space', 'leave it like that'], live: [row('In line', o, inLine()), row('Concrete', P.fill - 1, full(), { fill: true })], sofar: now(0, highOf(p)) }; }

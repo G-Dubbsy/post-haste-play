@@ -23,7 +23,7 @@ import { stool } from '../actors/reach.js';
 import { barOf, lean, WHEEL } from '../actors/handles.js';
 
 const V3 = THREE.Vector3, { sin, cos, atan2, hypot, min, max, abs, PI } = Math, UP = new V3(0, 1, 0), wrap = (a) => atan2(sin(a), cos(a)), clamp = (v, a, b) => (v < a ? a : v > b ? b : v), smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-const STICK = new Set(['twister', 'hogrings', 'pliers', 'hammer', 'twiststick']), WORK = new Set(['tie', 'stoop']), AXLE = [0.63, -1.79], AHEAD = WHEEL.mixbarrow, TILT = 0.31, REACH = 1.95, FIST = [0.942, 1.253, 4.415];
+const STICK = new Set(['twister', 'hogrings', 'pliers', 'hammer', 'twiststick']), WORK = new Set(['tie', 'stoop']), AXLE = [0.63, -1.79], AHEAD = WHEEL.mixbarrow, TILT = 0.31, REACH = 1.95, FIST = [0.942, 1.253, 4.415], HACK = [0, -0.06, -0.55];      // HACK: the middle of the hacksaw's blade from the fist (actors/props.js; it is not in the kit)
 /** How long a tool runs after its hit, seconds, and which hits make it jump. */
 const RUNS = { knockNail: 0.12, tie: 0.3, screw: 0.4, ratchet: 0.45, nail: 0.12, saw: 0.35, railJoin: 0.2, bandSaw: 0.4 };
 
@@ -49,15 +49,16 @@ export function makeToolView({ scene, me, duo = null, crew = () => [], carts = (
 
   /** The hands of one person, for this frame. */
   function aimOne(h, st, pass, fence) {
-    const person = h.person, prop = person.prop, kind = st.carry, u = prop?.userData, t = WORK.has(st.pose) && u?.tipAt && u.kind === kind ? aimOf(fence, pass, st) : null; let far = 0;
+    const person = h.person, prop = person.prop, kind = st.carry, u = prop?.userData, hack = kind === 'hacksaw' && !!pass?.now, T = hack ? HACK : u?.tipAt, t = WORK.has(st.pose) && T && (hack || u.kind === kind) ? aimOf(fence, pass, st) : null;      // hack: the cut on his own feet (fence/passes/now/cut.js). In the old one it stays by his chest
+    let far = 0;
     if (t) { far = hypot(t.x - st.x, t.z - st.z); }
     if (!t || far > 5.5) { if (h.held) { person.reach('r', null); person.reach('l', null); person.twist(0, 0); h.held = false; } return; }
     h.held = true; const o = person.obj, hd = o.rotation.y, up = person.aloft || stool(st.pose) * smooth(0, 1, 1), a = clamp(wrap(atan2(-(t.x - st.x), -(t.z - st.z)) - hd), -1.3, 1.3), low = smooth(3.5, 1.2, t.y - up) * (st.pose === 'stoop' ? 0 : 1); person.twist(a * 0.8, low);
     const f = hd + a * 0.75, fx = -sin(f), fz = -cos(f), rx = cos(f), rz = -sin(f), duck = low * 1.5 + (st.pose === 'stoop' ? 1.75 : 0), fw = low * 0.9 + (st.pose === 'stoop' ? 0.8 : 0.1);
-    sh.set(o.position.x + rx * 0.6 + fx * fw, o.position.y + 4.55 - duck, o.position.z + rz * 0.6 + fz * fw); tgt.set(t.x, t.y + o.position.y - up, t.z); const T = u.tipAt;
+    sh.set(o.position.x + rx * 0.6 + fx * fw, o.position.y + 4.55 - duck, o.position.z + rz * 0.6 + fz * fw); tgt.set(t.x, t.y + o.position.y - up, t.z);
     if (STICK.has(kind)) { dir.set(tgt.x - sh.x, 0, tgt.z - sh.z).normalize(); const k = smooth(2.4, 3.8, t.y - up); h.bar.copy(dir).multiplyScalar(1 - 0.45 * k).addScaledVector(UP, 0.05 + 0.85 * k).normalize(); h.r.copy(tgt).addScaledVector(h.bar, -T[1]); if (kind === 'hammer') { const back = smooth(0, 0.16, h.run > 0 ? 0 : (h.clock || 0) - (h.hitAt ?? -1)) * 0.42; h.r.addScaledVector(dir, -back).addScaledVector(UP, back * 0.8); } }
     else if (kind === 'saw') { dir.set(tgt.x - sh.x, 0, tgt.z - sh.z).normalize(); h.bar.crossVectors(dir, UP).normalize(); h.r.copy(tgt).addScaledVector(dir, T[2] - (pass.phase === 'cut' ? 0.42 : 0.1)).addScaledVector(h.bar, -T[1]).addScaledVector(UP, T[0]); }
-    else if (kind === 'bandsaw') {      // level, one hand behind and one on top: it lies across the pipe and its own weight takes it down through
+    else if (kind === 'bandsaw' || hack) {      // level, one hand behind and one on top: it lies across the pipe and its own weight takes it down through
       dir.set(tgt.x - sh.x, 0, tgt.z - sh.z).normalize(); h.bar.copy(UP); h.r.copy(tgt).addScaledVector(dir, T[2]).addScaledVector(UP, -T[1]);
     } else {
       { dir.subVectors(tgt, sh); if (kind === 'drill' || (st.pose === 'stoop' && t.y - up < 1)) dir.set(dir.x * 0.12, -1, dir.z * 0.12); dir.normalize(); }

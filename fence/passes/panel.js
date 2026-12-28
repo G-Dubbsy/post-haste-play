@@ -4,7 +4,7 @@
 //   1 Set     hold ACT to lift it up onto the bottom brackets. Let go when the ring closes and it drops onto them.
 //   2 Level   it sits with the far end low or high. W / S bring it level, ACT when the ring lights up.
 //   3 Fasten  four brackets, near bottom, near top, far top, far bottom. The impact driver comes onto each: tap on the ring.
-// Real sizes (src/designer/catalog.js, src/reference/inventory.json): Ameristar Montage, black, 8 ft wide panels,
+// Real sizes (src/designer/catalog.js, src/reference/inventory.json): welded steel, black, 8 ft wide panels,
 // 49 lb for a 5 ft one, fastened with Montage line brackets (bag of 2).
 // Done is on the bay: pan 0 none, 1 set on the brackets, 2 level, 3 fastened. ptilt, pbr (brackets done), pq.
 import { clamp, lane, brake, mine, EARLY } from './common.js';

@@ -1,4 +1,4 @@
-// fence/panelview.js — V5: draws a black ornamental (Ameristar Montage) fence from its data. Reads, never changes the game.
+// fence/panelview.js — V5: draws a black ornamental fence from its data. Reads, never changes the game.
 //
 //   const P = createPanelView({ root, fence, steel, zinc });   P.update(player, others)   every frame, from fence/view.js
 // Square 2 in. posts with flat caps; on the pool deck a 4 in. base plate with four anchors; 8 ft panels of pickets on three rails;
@@ -28,8 +28,8 @@ export function createPanelView({ root, fence: f, steel, zinc }) {
     for (const y of [0.15, H - 0.65, H - 0.1]) add(box, w / 2, y, 0, w, 0.125, 0.125);
     add(box, 0.04, H / 2, 0, 0.125, H, 0.125); add(box, w - 0.04, H / 2, 0, 0.125, H, 0.125);
     for (let x = PICK; x < w - 0.1; x += PICK) add(box, x, H / 2, 0, 0.083, H, 0.083);
-    for (const y of [0.55, H - 0.6]) add(cyl, -0.06, y, 0, 0.07, 0.42, 0.07);                    // the spring hinges (Tru Close): fat black barrels
-    add(box, w + 0.03, H - 0.05, 0, 0.16, 0.34, 0.2, steel); add(cyl, w + 0.03, H + 0.18, 0, 0.05, 0.16, 0.05, zinc);      // LokkLatch, up top, out of a child's reach
+    for (const y of [0.55, H - 0.6]) add(cyl, -0.06, y, 0, 0.07, 0.42, 0.07);                    // the spring hinges: fat black barrels
+    add(box, w + 0.03, H - 0.05, 0, 0.16, 0.34, 0.2, steel); add(cyl, w + 0.03, H + 0.18, 0, 0.05, 0.16, 0.05, zinc);      // the latch, up top, out of a child's reach
     g.visible = false; root.add(g); return { run, g, w };
   });
 

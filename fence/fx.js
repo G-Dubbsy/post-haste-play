@@ -4,12 +4,12 @@ import * as THREE from 'three';
 import { on } from '../shared/bus.js';
 import { GRADES, zone, PERFECT } from './grade.js';
 import { TONE, WORD_TONE, GLOW, LOOK, leanTone } from './look.js';
-import { lift, riseAt } from '../shared/rise.js'; import { makeVaryFx } from './varyfx.js';
+import { lift, riseAt } from '../shared/rise.js'; import { makeVaryFx } from './varyfx.js'; import { makeNowSign } from './nowsign.js';
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), rnd = (a, b) => a + (b - a) * Math.random();
 
 /** air: what throws the bits (view/fx.js). Without it (dev pages) this throws its own. */
-export function createFx({ scene, air = null, stepAt = null }) {      // stepAt(x, z): how much higher the wood stands there, where its panels step down a hill
+export function createFx({ scene, air = null, stepAt = null, me = null }) {      // stepAt(x, z): how much higher the wood stands there, where its panels step down a hill. me(): his own figure (fence/nowsign.js)
   const root = new THREE.Group(); scene.add(root); const off = [];
   // ── bits in the air ──
   const N = 900, P = [], pos = new Float32Array(N * 3), look = new Float32Array(N * 4), size = new Float32Array(N * 2); let head = 0;
@@ -41,7 +41,7 @@ export function createFx({ scene, air = null, stepAt = null }) {      // stepAt(
   const bills = [], cache = new Map();
   const tag = (text, color) => { const key = text + color; if (cache.has(key)) return cache.get(key); if (cache.size > 160) { const k = cache.keys().next().value; cache.get(k).dispose(); cache.delete(k); } const c = document.createElement('canvas'); c.width = 256; c.height = 96; const x = c.getContext('2d'); x.font = '800 66px "Segoe UI", system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineWidth = 11; x.lineJoin = 'round'; x.strokeStyle = 'rgba(20,24,16,.72)'; x.strokeText(text, 128, 50); x.fillStyle = color; x.fillText(text, 128, 50); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; cache.set(key, t); return t; };
   off.push(on('money', (d) => {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tag(`${d.amount < 0 ? '-' : ''}$${Math.max(1, Math.round(Math.abs(d.amount)))}`, d.amount < 0 ? '#ff5a4c' : d.q >= 0.93 ? '#ffd84a' : '#ffffff'), depthTest: false, transparent: true, toneMapped: false }));
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tag(`${d.amount < 0 ? '-' : ''}$${Math.max(1, Math.round(Math.abs(d.amount)))}`, d.amount < 0 ? '#ff5a4c' : d.q >= 0.93 ? WORD_TONE[PERFECT] : '#ffffff'), depthTest: false, transparent: true, toneMapped: false }));
     s.position.set(d.x, d.y, d.z); s.renderOrder = 20; root.add(s); bills.push({ s, t: 0, k: clamp(0.5 + Math.abs(d.amount) / 45, 0.5, 1.35) * (d.q >= 0.93 ? 1.15 : 1), y: d.y, dx: rnd(-0.25, 0.25) });
   }));
   // ── the word: how that one went, in one of five ways ──
@@ -62,7 +62,7 @@ export function createFx({ scene, air = null, stepAt = null }) {      // stepAt(
   const card = (map, order) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: false, transparent: true, toneMapped: false })); s.renderOrder = order; root.add(s); return s; };
   off.push(on('grade', (d) => {
     while (words.length) bin(words.pop());      // one at a time: the last one is the one that counts
-    const map = wordOf(d.step, d.when || ''); words.push({ s: card(map, 22), glow: d.step === PERFECT ? card(glowOf(), 21) : null, wide: map.userData.wide, two: !!d.when, t: 0, x: d.x, y: d.y, z: d.z });
+    const map = wordOf(d.step, d.when || ''); words.push({ s: card(map, 22), glow: d.step === PERFECT ? card(glowOf(), 21) : null, wide: map.userData.wide, two: !!d.when, step: d.step, when: d.when || '', t: 0, x: d.x, y: d.y, z: d.z });
     if (d.step >= 3) sparks({ x: d.x, y: d.y, z: d.z }, d.step === PERFECT ? 8 : 3, WORD_TONE[d.step]);
   }));
   // The rings and the plumb line fade out where the word stands, whatever size the ring is just then: no line ever runs through a word.
@@ -78,7 +78,8 @@ export function createFx({ scene, air = null, stepAt = null }) {      // stepAt(
     for (let i = words.length - 1; i >= 0; i--) {
       const o = words[i]; o.t += dt; if (o.t >= WD.hold + WD.fade) { bin(o); words.splice(i, 1); continue; }
       const up = Math.tan(camera.fov * Math.PI / 360), d = lift(W3.set(o.x, o.y, o.z)).distanceTo(camera.position), over = REACH * LOOK.ring.size * clamp(d / 10, 0.8, 2.6) / (Math.max(1, d) * up), em = WD.size * 2, h = em * CH / EM; W3.project(camera); if (W3.z > 1 || !Number.isFinite(W3.x)) W3.set(0, 0.1, 0.98);
-      let x = W3.x, y = clamp(W3.y + over + WD.gap * 2 + em * 0.9, -0.35, 0.86) + WD.rise * 2 * Math.min(1, o.t / (WD.hold + WD.fade)); const half = h * CW / CH / camera.aspect * 0.36, side = Math.max(0, 0.97 - half); x = clamp(x, -side, side); y = Math.min(y, sayLow() - em * 0.75); const B = boardAt(dt); if (y + em * 0.75 > B.low) x = clamp(Math.max(x, B.right + half), -side, side);      // the whole word, on a phone held upright too, and beside the what-is-left board, never behind it
+      let x = W3.x, y = clamp(W3.y + over + WD.gap * 2 + em * 0.9, -0.35, 0.86) + WD.rise * 2 * Math.min(1, o.t / (WD.hold + WD.fade)); const half = h * CW / CH / camera.aspect * 0.36, side = Math.max(0, 0.97 - half); x = clamp(x, -side, side); o.under = Math.min(o.under ?? 9, sayLow()); y = Math.min(y, o.under - em * ((CH / 2 - WORD_Y + bigOf(o.step) * 0.42) / EM + 0.45));      // clear of the message, and it stays there while that fades
+       const B = boardAt(dt); if (y + em * 0.75 > B.low) x = clamp(Math.max(x, B.right + half), -side, side);      // the whole word, on a phone held upright too, and beside the what-is-left board, never behind it
       W3.set(x, y, 0.5).unproject(camera).sub(camera.position).normalize(); const near = 9 / Math.max(0.2, W3.dot(camera.getWorldDirection(VIEW))), H = h * 9 * up; const seen = clamp(o.t / 0.06) * clamp((WD.hold + WD.fade - o.t) / WD.fade);
       for (const s of [o.s, o.glow]) if (s) { s.position.copy(camera.position).addScaledVector(W3, near); s.position.y -= riseAt(s.position.x, s.position.z); s.scale.set(H * CW / CH, H, 1); s.material.opacity = seen; }
       if (o.glow) o.glow.material.opacity = seen * (WD.glow + (1 - WD.glow) * Math.exp(-((o.t / WD.shine) ** 2)));      // a short shine, then it settles
@@ -129,7 +130,14 @@ export function createFx({ scene, air = null, stepAt = null }) {      // stepAt(
   off.push(on('perfect', (d) => { if (d.quiet !== true) { flash = 1; flashAt.set(d.x, d.y - 1, d.z); } }));
 
   const varied = makeVaryFx(root, stepAt);      // the varieties: fence/varyfx.js
-  function update(dt, camera, pass) {
+  // ── the jobs he walks (guide().now): the ring that closes, the arc, how the press was. fence/nowsign.js ──
+  const sign = makeNowSign(root, { flatMat, stepAt, me }), TIMING = /^(early|late|too (soon|late|long))$/;
+  function drawNow(now, camera, G = null, dt = 0, over = false, lane = null) {
+    const O = sign.draw(now, camera, G, dt, over, lane); if (O?.word.on) for (const o of words) if (o.two && TIMING.test(o.when)) { const map = wordOf(o.step, ''); o.s.material.map = map; o.wide = map.userData.wide; o.two = false; }      // too soon and too late stand beside the ring, so the word over it does not say it again
+    return O;
+  }
+  /** held: what stands in for a pass while he keeps a post plumb for somebody else (makeHeld in fence/now/postsigns.js), or null. */
+  function update(dt, camera, pass, held = null) {
     mat.uniforms.uH.value = (camera.userData.h || 900) * 1.05;
     if (!air) for (let i = 0; i < N; i++) {
       const p = P[i]; if (p.life <= 0) { size[i * 2] = 0; continue; } p.life -= dt; p.vy -= p.grav * dt; const drag = p.soft ? 1 - 2.2 * dt : 1 - 0.3 * dt; p.vx *= drag; p.vz *= drag; if (p.soft) p.vy *= drag; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
@@ -137,10 +145,10 @@ export function createFx({ scene, air = null, stepAt = null }) {      // stepAt(
     }
     if (!air) g.attributes.position.needsUpdate = g.attributes.look.needsUpdate = g.attributes.size.needsUpdate = true;
     for (let i = bills.length - 1; i >= 0; i--) { const b = bills[i]; b.t += dt; const t = b.t / 1.05; if (t >= 1) { root.remove(b.s); b.s.material.dispose(); bills.splice(i, 1); continue; } const pop = b.t < 0.12 ? b.t / 0.12 * 1.25 : 1 + 0.25 * Math.max(0, 1 - (b.t - 0.12) / 0.1); b.s.position.y = b.y + 1.7 * (1 - (1 - t) ** 2.2); b.s.position.x += b.dx * dt; const d = b.s.position.distanceTo(camera.position), w = b.k * pop * Math.max(0.085 * d, 0.5); b.s.scale.set(w, w * 0.375, 1); b.s.material.opacity = clamp((1 - t) * 2.6); }
-    const G = pass?.guide?.(); flash = Math.max(0, flash - dt * 3.2); drawWords(dt, camera); drawGround(G?.ground, camera); const banded = drawTarget(G, camera); varied.update(G, camera);
-    const ring = !banded && G?.ring && G.err != null && G.err < 1.2; spot.visible = close.visible = !!ring;
+    const G = (pass || held)?.guide?.(), walked = G?.now || null, old = walked || !pass ? null : G; flash = Math.max(0, flash - dt * 3.2); drawNow(walked, camera, G, dt, !pass && !walked, pass?.lane); drawWords(dt, camera); drawGround(G?.ground, camera); const banded = drawTarget(old, camera); varied.update(old, camera);
+    const ring = !banded && old?.ring && G.err != null && G.err < 1.2; spot.visible = close.visible = !!ring;
     if (ring) { const e = Math.max(0, -G.err), k = 0.27 + e * (G.hold ? 0.36 : 0.36), hotNow = e < 0.3; spot.position.set(G.x, G.y + 0.02, G.z); close.position.copy(spot.position); spot.quaternion.copy(camera.quaternion); close.quaternion.copy(camera.quaternion); close.scale.setScalar(k * RL.size); close.material.opacity = clamp(1.15 - e / 5) * 0.8; close.material.color.copy(hotNow ? best : white); spot.material.color.copy(G.hold ? best : white); const s = (G.hold ? 1.35 : 1) * RL.size; spot.scale.setScalar(s); if (e > 5.5) close.visible = false; }
-    if (flash > 0 && !ring && !banded) { close.visible = true; close.position.copy(flashAt); close.quaternion.copy(camera.quaternion); close.scale.setScalar((0.4 + (1 - flash)) * RL.size); close.material.opacity = flash * 0.7; close.material.color.copy(best); }
+    if (flash > 0 && !ring && !banded && !walked) { close.visible = true; close.position.copy(flashAt); close.quaternion.copy(camera.quaternion); close.scale.setScalar((0.4 + (1 - flash)) * RL.size); close.material.opacity = flash * 0.7; close.material.color.copy(best); }
     const Z = G?.landing, T = G?.aim; land.visible = dot.visible = drop.visible = !!Z; goal.visible = link.visible = !!(Z && T && !Z.plain && Z.d < 12);
     if (Z) {
       const c = Z.plain ? white : tint[Z.step ?? (Z.d < 0.3 ? 4 : Z.d < 1 ? 2 : 0)]; land.position.set(Z.x, 0.07, Z.z); dot.position.copy(land.position); drop.position.set(Z.x, 0.35, Z.z); drop.scale.set(1, 0.6, 1); for (const m of [land, dot, drop]) m.material.color.copy(c);
@@ -151,5 +159,5 @@ export function createFx({ scene, air = null, stepAt = null }) {      // stepAt(
       plumb.material.color.copy(tint[S]); if (m > 0 && S) plumb.material.color.lerp(tint[S - 1], m); plumb.material.opacity = S === 4 ? 1 : 0.8; halo.visible = lit > 0.02; haloU.uA.value = lit * PLB.glow; halo.position.copy(plumb.position); halo.scale.set(PLB.wide, 7.2, 1); halo.rotation.y = Math.atan2(camera.position.x - G.x, camera.position.z - G.z);
     }
   }
-  return { update, puff, clods, dispose() { off.forEach((f) => f()); varied.dispose(); scene.remove(root); } };
+  return { update, drawNow, sign, puff, clods, dispose() { off.forEach((f) => f()); varied.dispose(); sign.dispose(); scene.remove(root); } };
 }

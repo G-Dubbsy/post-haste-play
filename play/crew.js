@@ -97,7 +97,7 @@ export function makeHelp({ S, yard, world, truck, auger, seed }) {
 /** Knockdowns, with the sounds the game already has. */
 export function wireNoise(sound) {
   const p = (name, d, o) => sound.play(name, { x: d.x, z: d.z, q: d.q ?? 0.6, ...o });
-  on('clang', (d) => (d.wood ? p('postSetWood', d, { gain: 0.35 + d.q, rate: 0.9 }) : d.what === 'can' || d.what === 'lid' ? p('binTip', d, { gain: 0.25 + d.q * 0.5, rate: 1.5 }) : d.what === 'gnome' || d.what === 'trash' ? p('postSet', d, { gain: 0.5 }) : p('railJoin', d, { gain: 0.35 + d.q, rate: 0.85 })));
+  on('clang', (d) => (d.cut ? null : d.wood ? p('postSetWood', d, { gain: 0.35 + d.q, rate: 0.9 }) : d.what === 'can' || d.what === 'lid' ? p('binTip', d, { gain: 0.25 + d.q * 0.5, rate: 1.5 }) : d.what === 'gnome' || d.what === 'trash' ? p('postSet', d, { gain: 0.5 }) : p('railJoin', d, { gain: 0.35 + d.q, rate: 0.85 })));
   on('twang', (d) => p('tie', d, { gain: 1.4, rate: 0.45 }));
   on('knock', (d) => p('postDrop', d, { gain: 1, rate: 0.75 })); on('thud', (d) => p('postSet', d, { gain: 0.4 + d.q * 0.6, rate: 0.8 })); on('bonk', (d) => p('postSet', d, { gain: 0.7, rate: 1.2 }));
   on('wrap', (d) => { p('rock', d, { gain: 1, rate: 0.55 }); p('flutter', d, { gain: 1.2, rate: 0.6 }); }); on('wrapTug', (d) => p('tie', d, { gain: 0.7, rate: 0.8 })); on('wrapOff', (d) => p('flutter', d, { gain: 0.9, rate: 1.2 })); on('gateSwing', (d) => p(d.drag ? 'root' : 'tie', d, { gain: 0.9, rate: d.drag ? 0.7 : 0.75 })); on('gateShut', (d) => p('tie', d, { gain: 1, rate: 0.6 }));

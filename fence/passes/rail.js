@@ -6,7 +6,7 @@
 // and the last stick is cut to fit: it runs past the last post, you hold ACT and the saw goes through it, then it drops into the rail end.
 // Since 2026-12-26 (fence/vary.js) the blade pulls off the cut line and A / D keep it there: the grade is the worse of how straight he cut and where he let go. In the groove it keeps to the line by itself.
 // The bottom tension wire pays out behind you.
-import { clamp, lane, brake, jumps, wob, stride, tapped, wentBy, handOn } from './common.js'; import { standOn } from '../route.js'; import { bent, highOf } from '../model.js'; import { railStop } from '../cure.js'; import { beatQ, firstQ, beatBands, note, tighten, inBands, row, zone, PERFECT, GRADES, stepOf } from '../grade.js'; import { VARY, how as way, count } from '../vary.js';
+import { clamp, lane, brake, jumps, wob, stride, tapped, wentBy, handOn } from './common.js'; import { standOn } from '../route.js'; import { bent, highOf } from '../model.js'; import { railStop } from '../cure.js'; import { beatQ, firstQ, beatBands, note, tighten, inBands, row, zone, PERFECT, GRADES, stepOf } from '../grade.js'; import { VARY, how as way, count } from '../vary.js'; import { handy } from '../now/grammar.js'; import { makeRailNow } from './now/rail.js';
 
 const LANE = 2.1, HAND = 1.1, CUT = { bandsaw: 1.5, hacksaw: 2 }, LONG = 1.7;
 
@@ -17,6 +17,7 @@ const SAW = [[0.068, 0.14, 0.24, 0.34], [0.111, 0.165, 0.24, 0.315]], LEAST = 0.
 export const sawQ = (k, bands = SAW) => inBands(k <= 1 ? clamp(1 - (1 - k) / 0.45) : clamp(1 - (k - 1) / 0.42), k - 1, bands);
 
 export function makeRail(ctx, run, rev = false) {
+  const N = handy(ctx, run) && makeRailNow; if (N) return N(ctx, run, rev);
   const foot = !!ctx.foot?.(), f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), posts = run.posts.map((i) => f.posts[i]);
   const H = highOf(f, run);
   // Beats, in feet along the run from where you start.

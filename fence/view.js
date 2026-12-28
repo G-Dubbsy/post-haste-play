@@ -23,6 +23,7 @@ import { createWoodView } from './woodview.js';
 import { createTempView } from './tempview.js';
 import { createFarmView } from './farmview.js';
 import { makeDrivenLook } from './drivenlook.js';
+import { makeOffcuts } from './offcut.js'; import { vary } from '../play/groove.js'; import { beatOn } from './now/grammar.js';
 
 const V3 = THREE.Vector3, UP = new V3(0, 1, 0), clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const SEG = 1.25, GU = 0.5, GV = 8;                        // feet per rail piece, feet per mesh column, mesh rows
@@ -56,6 +57,7 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
   const collars = inst(new THREE.SphereGeometry(1, 18, 6, 0, Math.PI * 2, 0, Math.PI / 2), concrete, n), heaps = inst(K.heap(R), dirt, n + 40);
   const ears = inst(new THREE.BoxGeometry(1, 1, 1), zinc, f.posts.filter((p) => p.bend && !p.slight).length * 2 * (Math.ceil(S.height) + 2) * (f.tall || 1));      // the ears of the bent bands
   const held = inst(cyl, steel, 8), stakes = inst(new THREE.BoxGeometry(0.12, 1, 0.06), wood, f.sides.length * 2 + 2);
+  const offcuts = vary.on && beatOn && !kept && !worn && f.runs.some((r) => !r.gate && r.rail) ? makeOffcuts({ root, std, look: steel, r: rr }) : null;      // the end that is sawn off the top rail. With ?vary=0 or ?beat=0 the picture is the old one: it is just gone
   // barbed wire: the arm on every post, three strands, and the barbs
   const nb = S.barb ? Math.ceil(total * 3) + 60 : 0, arms = S.barb && inst(new THREE.CylinderGeometry(0.6, 1, 1, 6), zinc, n), strands = S.barb && inst(cyl8, zinc, f.bays.length * 12 + 12, false);
   const spikes = S.barb && inst(K.glue([0, 1, 2].map((k) => new THREE.BoxGeometry(0.012, 0.16, 0.012).rotateZ(k * Math.PI / 3).rotateY(k * 0.9))), zinc, nb, false);
@@ -225,9 +227,10 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
       // top rail
       const rv = T.rev, sA = (s) => (rv ? run.len - s : s), sU = rv ? -1 : 1;       // it may have gone in from the far end
       for (const st of T.sticks) {
+        if (offcuts && st === T.sticks[T.sticks.length - 1] && !(st.home && st.over > 0)) offcuts[st.home ? 'fell' : 'forget'](run);
         if (!st.home) continue; const age = f.t - st.hit, shove = age < 0.12 ? (1 - age / 0.12) * 0.7 : 0, ring = age < 0.6 ? Math.sin(age * 60) * 0.05 * Math.exp(-age * 7) : 0, s0 = st.s0 + (st.s0 < 0.1 && !(rv ? P1 : P0).slight ? rt : 0), s1 = st.s1 - (st.over > 0 ? 0.9 : st.s1 > run.len - 0.1 && !(rv ? P0 : P1).slight ? rt : 0), k = Math.max(1, Math.round((s1 - s0) / SEG));
         for (let i = 0; i < k; i++) { const a = V(railAt(f, run, sA(s0 + (s1 - s0) * i / k))), b = V(railAt(f, run, sA(s0 + (s1 - s0) * (i + 1) / k))); for (const q of [a, b]) { q.x += sd.ux * shove * sU; q.z += sd.uz * shove * sU; } a.y += ring * Math.sin(Math.PI * i / k); b.y += ring * Math.sin(Math.PI * (i + 1) / k); C.subVectors(b, a).normalize().multiplyScalar(0.02); pipe(rails, ir++, a.sub(C.clone()), b.add(C), rr); }
-        if (st.over > 0) { const e = V(railAt(f, run, sA(run.len))), o = rt + rr * 1.2, u = [sd.ux * sU, sd.uz * sU]; pipe(rails, ir++, new V3(e.x - u[0] * 0.9 + sd.nx * o * 0.55, e.y, e.z - u[1] * 0.9 + sd.nz * o * 0.55), new V3(e.x + u[0] * st.over + sd.nx * o * 1.1, e.y - 0.02, e.z + u[1] * st.over + sd.nz * o * 1.1), rr); }      // too long: it lies beside the post until the saw has been through it
+        if (st.over > 0) { const e = V(railAt(f, run, sA(run.len))), o = rt + rr * 1.2, u = [sd.ux * sU, sd.uz * sU]; const p = new V3(e.x - u[0] * 0.9 + sd.nx * o * 0.55, e.y, e.z - u[1] * 0.9 + sd.nz * o * 0.55), q = new V3(e.x + u[0] * st.over + sd.nx * o * 1.1, e.y - 0.02, e.z + u[1] * st.over + sd.nz * o * 1.1); pipe(rails, ir++, p, q, rr); offcuts?.see(run, p.clone().lerp(q, 0.9 / (0.9 + st.over)), q); }      // too long: it lies beside the post until the saw has been through it
         if (st.s0 > 0.1) { const a = V(railAt(f, run, sA(st.s0 - 0.06))), b = V(railAt(f, run, sA(st.s0 + 0.06))); pipe(sleeves, is++, a, b, rr * 1.1); }
       }
       // rail ends and bands on the terminals
@@ -289,6 +292,7 @@ export function createFenceView({ scene, renderer, fence: f, ground = null, dres
         }
       }
     }
+    offcuts?.update(dt);
     if (S.barb) drawBarb(mine?.kind === 'barb' ? mine : others?.all?.find((o) => o.pass.lane)?.pass || null); rails.count = ir; sleeves.count = is; wires.count = iw; ties.count = it; bands.count = ib; bars.count = iu; ears.count = ie;
     flush(ears, posts, loops, domes, holes, heaps, collars, rails, sleeves, wires, ties, bands, bars, held, cable);
     const hold = !worn && !!f.old && f.old.posts.some((p) => p.state !== 'out'); string.visible = !worn && (f.posts.some((p) => p.state !== 'set') || (!S.farm && f.bays.some((b) => !b.gate && !b.rail))); strings.forEach((m, i) => { m.visible = string.visible && !(f.sides[i].down > 0) && (!hold || sideClear(f.old, i)); }); stakes.visible = string.visible && !hold; paint.visible = !worn;      // the paint is there from the start: you dig wherever the old fence is out of the way. hold: a side's string waits until its old posts are out

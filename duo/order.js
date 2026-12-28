@@ -25,6 +25,7 @@ import { sideClear, inWay, IN_WAY_SAY } from '../fence/old.js';
 import { tiesOn } from '../fence/passes/strip.js';
 import { RING_GAP } from '../fence/passes/rings.js';
 import { byMachine } from '../fence/driven.js';
+import { beatOn } from '../fence/now/grammar.js'; import { vary } from '../play/groove.js';
 import { KINDS as SLIDE_KIND, isSlide, slideWhy, slidePart } from '../fence/slide.js';
 
 const { max, min } = Math, clamp = (v) => max(0, min(1, v || 0));
@@ -39,6 +40,7 @@ export function railWait(f, r) {
   return L.length ? `No top rail here yet: ${L.join(' and ')} first` : '';
 }
 
+const walked = (q) => beatOn && vary.on && !q.run?.up;      // the jobs he walks have new names (fence/vary.js NOW_NAMES), but not from the lift and not in the older games (?beat=0, ?vary=0)
 /** What is missing before this piece may start: one plain sentence. '' when nothing is. at: where you stand, for what is only about the spot you are at. */
 export function why(f, q, at = null) {
   const r = q.run, sd = q.side; if (f.live && shocks(q.kind)) return 'The hot wire is live. Unplug it first';
@@ -59,7 +61,7 @@ export function why(f, q, at = null) {
   switch (q.kind) {
     case 'dig': return sd.posts.some((i) => isTall(f.posts[i]) && f.posts[i].state === 'mark') ? BY_HAND : 'Dig the holes here first'; case 'set': case 'fset': return 'Dig the holes here first';
     case 'plate': case 'base': return ''; case 'drive': case 'drivem': return ''; case 'rail': return railWait(f, r);
-    case 'mesh': return stand(r.posts) || 'Hang the top rail here first'; case 'ties': return 'Roll out and pull the mesh here first'; case 'rings': return 'Tie the mesh here first'; case 'barb': return 'Hog ring the bottom wire here first';
+    case 'mesh': return stand(r.posts) || (walked(q) ? 'Put up the rail here first' : 'Hang the top rail here first'); case 'ties': return 'Roll out and pull the mesh here first'; case 'rings': return 'Tie the mesh here first'; case 'barb': return walked(q) ? 'Ring the bottom wire here first' : 'Hog ring the bottom wire here first';
     case 'board': return stand(r.posts) || 'Put the stringers up here first'; case 'tops': return 'Nail the boards on this side first';
     case 'clamp': case 'bag': return 'Stand the panels up here first'; case 'tgate': return stand(r.posts) || 'Stand the panels on both sides of the opening first';
     case 'fplug': return 'Run some hot wire first, then plug it in'; case 'fhot': return 'Staple and clip the wire here first'; case 'fclip': return 'Stretch the wire here first'; case 'fbrace': return 'Stand the end post and the one next to it first';

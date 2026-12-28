@@ -22,7 +22,7 @@ export const SPEC = {
 /** Pipe and wire for a fence: height 4, 5, 6 or 8 ft, colour 'galv' or 'black', weight 'light' or 'heavy' residential.
  *  Taller goes a little deeper. Sizes are OD in feet; wire is the diamond's wire, as the mesh draws it. */
 export function specFor({ height = 5, colour = 'galv', weight = 'light', barb = 0, kind = 'chain' } = {}) {
-  // ornamental (Ameristar Montage, src/designer/catalog.js + src/calc/sectional.js): black, 8 ft panels, 2 in. square posts (2.0" x 16 GA), post = height + 2'9", 4 in. base plates on concrete
+  // ornamental (the usual welded steel panels, src/designer/catalog.js + src/calc/sectional.js): black, 8 ft panels, 2 in. square posts (2.0" x 16 GA), post = height + 2'9", 4 in. base plates on concrete
   if (kind === 'wood') return woodSpec(arguments[0] || {});      // wood: fence/wood.js
   if (kind === 'farm') return farmSpec(arguments[0]);      // page wire on driven posts: fence/farm.js
   // temp fence panels (src/calc/rental.js, rentaldwg.js): 12 ft rented panels, 6 or 8 ft high, 1 3/8 in. galvanized frame, on feet at every joint: fence/temp.js

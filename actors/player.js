@@ -9,6 +9,11 @@
 // path = { ax, az, bx, bz, side, max, auto }: side is feet to the right of a to b. forward/back moves along it, up to max.
 //   auto: he walks it by himself. facing: -1 makes him face the other way.
 // A pass may set state.mode itself; he hops on or off to match.
+// lane = { ox, oz, ux, uz, nx, nz, r, v, lo, hi, hold, grab, steer, push, fwd }   a walking job has hold of him (plans/NEXT-fun.md 5.1): he keeps one key down and stays on the line at one speed.
+//   ox, oz, ux, uz: where the lane starts and which way it goes. nx, nz: away from the fence, on his side. r: feet off the line. v: ft/s. lo, hi: the ends, feet along it.
+//   hold: feet planted. grab: { s, t } or null, while hold is on: he is slid to s feet along the lane (and onto the line) in t seconds, then it is null.
+//   steer: true while left and right are the work's (the cut): then only a push straight back or ahead can mean "away".
+//   Written here: push, seconds he has been pushing away from the fence, and fwd, -1, 0 or 1 along the lane. Jumped, climbed, sat down on something or set elsewhere: it is null.
 import { emit } from '../shared/bus.js';
 import { E as EP, mine as myE } from '../shared/press.js';
 import { stool } from './poses.js';
@@ -18,6 +23,7 @@ import { makeLeap } from './leap.js';
 import { comeDown } from './rungs.js';
 import { WX, WEATHER } from '../play/weather.js';
 import { FOOT_HILL } from './slope.js';
+import { LANE, GRAB } from '../fence/now/dials.js';
 
 const { sin, cos, abs, min, max, hypot, PI, exp } = Math;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, near = (v, to, s) => v < to ? min(to, v + s) : max(to, v - s), lerp = (a, b, t) => a + (b - a) * t, wrap = (a) => Math.atan2(sin(a), cos(a)), smooth = (t) => t * t * (3 - 2 * t);
@@ -26,9 +32,13 @@ const LOAD = { posts: 0.8, mesh: 0.72, bag: 0.82, rail: 0.85, sticks: 0.85, post
 const CARRIED = { mixbarrow: 'barrow', clamshell: 'carry', bandsaw: 'carry', winch: 'carry', pounder: 'carry', driver: 'carry' };      // a big tool in hand between two pieces of work (play/tools.js)
 const AUTO = new Set(['idle', 'walk', 'run', 'carry', null, undefined]);
 
+// Held on a line (state.lane). FULL: how far a stick has to be pushed for full speed, LANE.full of its way, as actors/input.js bends it. REST: a worn stick lying still.
+const FULL = ((LANE.full - 0.14) / 0.86) ** 1.5, REST = 0.02, OUT = sin(LANE.turn * PI / 180), BACK = cos(120 * PI / 180), TURN = LANE.turn * PI / 180;
+/** Something loose in the way: seen from `see` feet, gone round at most `wide` feet further out. near: feet from the start of the line in which no key means back. stuck: seconds of getting nowhere before nothing holds him sideways. after: seconds his own walk takes to come back when the work is over. */
+const GO = { near: 2.5, see: 2.5, wide: 5, stuck: 0.5, after: 0.3 };
 const SOFT = new Set(['grass', 'dirt', 'gravel']);      // where rain and snow make it slippery
 export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = () => 'grass', person, machines = [] } = {}) {
-  const st = { x, z, heading, speed: 0, mode: 'walk', pose: 'idle', carry: null, path: null, facing: 0, near: null, busy: false, slow: 1, along: 0, vx: 0, vz: 0, up: 0, back: 0, rung: 0 };      // up, back: on a ladder, feet over the grass and feet behind where he works. rung: the work says so every step (fence/passes/drive.js)
+  const st = { x, z, heading, speed: 0, mode: 'walk', pose: 'idle', carry: null, path: null, facing: 0, near: null, busy: false, slow: 1, along: 0, lane: null, vx: 0, vz: 0, up: 0, back: 0, rung: 0 };      // up, back: on a ladder, feet over the grass and feet behind where he works. rung: the work says so every step (fence/passes/drive.js)
   const prev = { x, z, heading, up: 0, back: 0, fly: 0 }, leap = makeLeap({ st, world, emit, surface }), find = (k) => machines.find((m) => m.kind === k) || null;
   let on = null, hop = null, spinV = 0, down = false;                                         // on: the machine he is in. hop: getting in or out
   person.obj.rotation.order = 'YXZ';
@@ -38,6 +48,7 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
   /** Is he at the narrow end of it (a post, the end of a fence), not at its face? */
   const tip = (s, x, z) => { if (s.r != null) return s.r < 1.6; if (min(s.hx, s.hz) > 0.5) return false; const c = cos(s.rot || 0), n = sin(s.rot || 0), lx = (x - s.x) * c - (z - s.z) * n, lz = (x - s.x) * n + (z - s.z) * c; return s.hx > s.hz ? abs(lx) > s.hx : abs(lz) > s.hz; };
   function walk(dt, input, yaw) {
+    if (st.lane) return onLine(dt, input, yaw); if (K) { K = null; fade = GO.after; }      // the work just let go of him: he keeps the speed he had and gets his own walk back over a moment
     const load = LOAD[st.carry || st.prop] ?? 1, s = sin(yaw), c = cos(yaw), dx = -s * input.my + c * input.mx, dz = -c * input.my - s * input.mx, mag = min(1, hypot(dx, dz)); let topV = min((input.run || st.top ? lerp(WALK, RUN, 1) : WALK) * load * st.slow, st.top || 99);      // st.top: working along a fence, at the pace of the work (fence/passes/common.js stride)
     const want = mag > 0.05 ? Math.atan2(-dx, -dz) : null, off = want === null ? 0 : wrap(want - st.heading), v0 = hypot(st.vx, st.vz);
     if (want !== null) {                                                        // turn: snappy at a walk, wider at a run
@@ -46,11 +57,15 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
     if (want !== null && world?.grade) topV *= min(1.08, max(0.6, 1 - world.grade(st.x, st.z, want, 2) * FOOT_HILL));      // slower up a hill
     if (want !== null && spinV) st.heading = abs(off) < 0.01 ? want : st.heading;
     const face = max(0.12, cos(off * 0.62) ** 2), tv = mag * topV * (abs(off) > 0.5 ? face : 1), tx = mag > 0.05 ? dx / hypot(dx, dz) * tv : 0, tz = mag > 0.05 ? dz / hypot(dx, dz) * tv : 0;
-    const ex = tx - st.vx, ez = tz - st.vz, e = hypot(ex, ez), a = (mag > 0.05 ? (st.vx * tx + st.vz * tz < 0 ? 78 : 46) : 52) * dt * (WX.slick && SOFT.has(surface(st.x, st.z)) ? 1 - WEATHER.feet * WX.slick : 1), k = e > a ? a / e : 1; st.vx += ex * k; st.vz += ez * k;
+    const ex = tx - st.vx, ez = tz - st.vz, e = hypot(ex, ez), a0 = (mag > 0.05 ? (st.vx * tx + st.vz * tz < 0 ? 78 : 46) : 52) * dt * (WX.slick && SOFT.has(surface(st.x, st.z)) ? 1 - WEATHER.feet * WX.slick : 1), a = fade > 0 && mag > 0.05 ? a0 * (1 - 0.8 * fade / GO.after) : a0, k = e > a ? a / e : 1; if (fade > 0) fade -= dt; st.vx += ex * k; st.vz += ez * k;
     let nx = st.x + st.vx * dt, nz = st.z + st.vz * dt;
     if (mag <= 0.05 && !st.fly) for (const q of api.others?.() || []) {      // two people never stand in each other: whoever has nothing to do shuffles over (play/main.js says who is here)
       const ox = nx - q.x, oz = nz - q.z, d = hypot(ox, oz); if (d >= ROOM || q.fly > 0.5 || (q.mode && q.mode !== 'walk')) continue; const k = min(2.6 * dt, ROOM - d), a0 = d > 0.05 ? 0 : st.heading; nx += (d > 0.05 ? ox / d : cos(a0)) * k; nz += (d > 0.05 ? oz / d : -sin(a0)) * k;
     }
+    settle(dt, nx, nz, tx, tz);
+  }
+  /** The last of a step on foot: from st.x, st.z to nx, nz, and what stands there. tx, tz: how fast he wants to go. */
+  function settle(dt, nx, nz, tx, tz) {
     if (world) {
       const past = leap.skip, r = world.slide(nx, nz, BODY, past), { hit, nx: hx, nz: hz } = r, deep = r.depth > BODY;
       if (hit) {
@@ -61,6 +76,46 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
       const blocked = world.crosses(st.x, st.z, nx, nz, leap.skip, true); if (blocked || deep) { const o = (deep && !blocked && !world.wayOut?.(nx, nz, BODY + 0.02, past)) ? null : world.wayOut?.(st.x, st.z, BODY + 0.02, past); if (o) { [st.x, st.z] = o; prev.x = st.x; prev.z = st.z; st.vx = st.vz = st.speed = 0; return; } if (blocked) { nx = st.x; nz = st.z; } }      // wedged between two things: never out the other side of a fence. Inside something (put down there, or it was shut on him): out, the short way
     }
     st.x = nx; st.z = nz; st.speed = hypot(st.x - prev.x, st.z - prev.z) / dt;
+  }
+
+  // ── Held on a line while he works (state.lane) ──
+  // K: what his key means, kept until he lets go, and the slide of the start. fade: seconds left of getting his own walk back
+  let K = null, fade = 0;
+  const spin = (dt, to) => { const off = wrap(to - st.heading); spinV += (clamp(off * 13, -12, 12) - spinV) * (1 - exp(-dt * 30)); st.heading = abs(off) < 0.01 ? to : wrap(st.heading + spinV * dt); };
+  /** Which way his key takes him. Worked out when it goes down, by the picture at that moment, and it stays that way until it has been up for a while or the stick has gone round. */
+  function meaning(dt, l, input, yaw, along) {
+    const mx = l.steer ? 0 : input.mx, my = input.my, m = clamp((hypot(mx, my) - REST) / (FULL - REST), 0, 1), first = K.first || (K.steer && !l.steer); K.first = false; K.steer = !!l.steer;      // while left and right are the blade's, a key that is still down when they are his again was down already
+    if (!m) { K.up += dt; K.push = 0; if (K.up > LANE.keep - 1e-6) K.way = 0; l.push = l.fwd = 0; return 0; }
+    const a = Math.atan2(mx, my), round = !!K.way && abs(wrap(a - K.a)) > TURN, down = !K.way || round; K.up = 0;
+    if (down || (K.half && m === 1)) {      // a stick on its way out is read again when it is there
+      if (down) K.fresh = !first; K.half = m < 1; K.a = a; const s = sin(yaw), c = cos(yaw), h = hypot(mx, my), dx = (-s * my + c * mx) / h, dz = (-c * my - s * mx) / h;
+      K.way = K.fresh && dx * l.nx + dz * l.nz > OUT ? 2 : K.fresh && !l.hold && along - (l.lo ?? -1e9) > GO.near && dx * l.ux + dz * l.uz < BACK ? -1 : 1;      // 2: away from the fence. A key that was down already when the work started is always "on with it": he walked up to a corner with it, and the work goes back past him. The same while he stands planted and right at the start, where there is no way back
+    }
+    K.push = K.way === 2 ? K.push + dt : 0; l.push = K.push; l.fwd = K.way === 2 ? 0 : K.way; return m;
+  }
+  const inWay = (l, s, r, loose) => !!world.slide(l.ox + l.ux * s + l.nx * r, l.oz + l.uz * s + l.nz * r, BODY, loose ? (q) => !q.lies : null).hit;
+  /** How far off the line he should be: r, or further out where something loose (a barrow, a pile, bags) stands on it. */
+  function lineAt(l, s, way) {
+    if (!world) return l.r; const busy = (r, loose) => { for (let d = 0; d <= GO.see; d += 0.36) if (inWay(l, s + d * way, r, loose)) return true; return false; };
+    if (!busy(l.r, true)) return l.r; for (let r = l.r + 0.25; r <= l.r + GO.wide; r += 0.25) if (!busy(r, false)) return r; return l.r;
+  }
+  function onLine(dt, input, yaw) {
+    const l = st.lane, { ux, uz, nx, nz } = l; if (!K || K.ox !== l.ox || K.oz !== l.oz || K.ux !== ux || K.uz !== uz || K.nx !== nx || K.nz !== nz) K = { ox: l.ox, oz: l.oz, ux, uz, nx, nz, first: true, way: 0, a: 0, up: 0, half: false, fresh: false, push: 0, G: null, still: 0, slack: null };
+    const s = (st.x - l.ox) * ux + (st.z - l.oz) * uz, m = meaning(dt, l, input, yaw, s), way = l.fwd, r = (st.x - l.ox) * nx + (st.z - l.oz) * nz, vs = st.vx * ux + st.vz * uz, vr = st.vx * nx + st.vz * nz; fade = 0;
+    if (l.hold) spin(dt, Math.atan2(nx, nz)); else if (way) spin(dt, Math.atan2(-ux * way, -uz * way)); else spinV = near(spinV, 0, 60 * dt);      // planted: he faces the fence. Walking: along it
+    if (l.hold && l.grab) {      // the start takes hold of him: one smooth move from the speed he had to standing at the first piece, on the line
+      const g = l.grab; if (!K.G || abs(K.G.to - g.s) > 1e-6) { const T = max(g.t || GRAB.secs, dt), ds = g.s - s, dr = l.r - r, from = (v, d) => (d > 0 ? clamp(v * T, 0, 3 * d) : clamp(v * T, 3 * d, 0)); K.G = { to: g.s, t: 0, T, ds, dr, ms: from(vs, ds), mr: from(vr, dr) }; }
+      const G = K.G, at = (d, v, u) => v * u * (1 - u) * (1 - u) + d * u * u * (3 - 2 * u), u0 = G.t / G.T; G.t += dt; const u1 = G.T - G.t < 1e-6 ? 1 : G.t / G.T, a = at(G.ds, G.ms, u1) - at(G.ds, G.ms, u0), b = at(G.dr, G.mr, u1) - at(G.dr, G.mr, u0);
+      st.vx = (ux * a + nx * b) / dt; st.vz = (uz * a + nz * b) / dt; settle(dt, st.x + ux * a + nx * b, st.z + uz * a + nz * b, st.vx, st.vz); if (u1 === 1) { K.G = null; l.grab = null; st.vx = st.vz = 0; } return;
+    }
+    K.G = null; if (l.grab) l.grab = null;
+    if (!way || l.hold) K.slack = null; else if (K.slack !== null && world && abs(s - K.slack) > 0.3 && !inWay(l, s, l.r) && !inWay(l, s + way, l.r)) K.slack = null;
+    const goal = way && !l.hold ? lineAt(l, s, way) : l.r, wide = goal > l.r, want = l.hold ? 0 : l.v * m * way * (wide ? LANE.round : 1);
+    let v = l.hold ? 0 : near(vs, want, l.v * dt / (want * vs >= 0 && abs(want) > abs(vs) ? LANE.up : LANE.down)); const s1 = clamp(s + v * dt, min(s, l.lo ?? -1e9), max(s, l.hi ?? 1e9)), end = s1 !== s + v * dt; if (end) v = (s1 - s) / dt;
+    // sideways: gently onto the line. Pushing away, nothing pulls him back; stopped by something, he goes where he pushes, and only outward
+    let to = clamp((goal - r) * 8, -LANE.side, wide ? max(LANE.side, l.v) : LANE.side); if (K.push) to = 0; else if (K.slack !== null) { const mx = l.steer ? 0 : input.mx; to = max(0, ((-sin(yaw) * input.my + cos(yaw) * mx) * nx + (-cos(yaw) * input.my - sin(yaw) * mx) * nz) / hypot(mx, input.my)) * l.v * m; }
+    const w = near(vr, to, 24 * dt); st.vx = ux * v + nx * w; st.vz = uz * v + nz * w; settle(dt, st.x + st.vx * dt, st.z + st.vz * dt, ux * want + nx * to, uz * want + nz * to);
+    K.still = way && !l.hold && !end && m > 0.5 && st.speed < l.v * 0.1 ? K.still + dt : 0; if (K.still > GO.stuck && K.slack === null) K.slack = s;
   }
   /** With a wheelbarrow in his hands (actors/handles.js). The keys go by the wheelbarrow, wherever the camera looks: W pushes it the way it points, S pulls it back. Walking, D brings its
    *  nose round to the right and A to the left. Standing still he walks round the wheel himself: D he goes to the right, A to the left. Which of the two it is, is settled when he starts to
@@ -111,7 +166,7 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
   }
   /** The whole fixed step: him, whatever he is driving, and the parked ones. */
   function step(dt, input, yaw = 0) {
-    prev.x = st.x; prev.z = st.z; prev.heading = st.heading; prev.fly = st.fly || 0; let drive = null; const onSteps = ladder(dt); if (on || hop || st.mode !== 'walk') leap.stop();
+    prev.x = st.x; prev.z = st.z; prev.heading = st.heading; prev.fly = st.fly || 0; let drive = null; const onSteps = ladder(dt); if (on || hop || st.mode !== 'walk') leap.stop(); if (on || hop || onSteps || st.mode !== 'walk') st.lane = K = null;
     if (on?.kind === 'lift' && !hop && on.state.up > 0.02 && st.mode === 'walk') st.mode = 'lift';      // up on the scissor lift nothing takes him off it
     const should = st.mode === 'walk' ? null : find(st.mode); if (should !== on && !(hop && hop.dir < 0)) { if (on) { if (!should && st.path) on.clear?.(st.path); getOut(!!should); } if (should) { on = should; hop = null; person.going = null; st.busy = false; } st.mode = should ? should.kind : 'walk'; } // a pass changed the mode
     if (hop) {
@@ -121,7 +176,7 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
       if (input.use.pressed) { if (on.state.up > 0.3 && !on.state.settling && !on.leaving) on.say?.('Down first, then off'); on.leaving = true; } if (on.leaving && on.ready) { on.leaving = false; getOut(); } if (on) drive = input;
     } else if (on) { if (input.use.pressed && !st.path && abs(on.state.speed) < 14) { if (on.bit?.depth > 0) later = 1.5; else if (abs(on.state.speed) < 2) getOut(); else leaving = true; } else if (later > 0) { later -= dt; if (!st.path && !(on.bit?.depth > 0)) { later = 0; getOut(); } } if (on) drive = input; }
     else if (!onSteps) {
-      const cart = st.path ? null : wheeled(st); if (!cart && st.bar) st.bar.on = null; if (st.path) follow(dt, input); else if (cart) wheel(dt, input, cart); else if (seated()) roll(dt, input); else if (!leap.pre(dt, input)) walk(dt, input, yaw); if (!seated()) turnV = 0; if (st.path || seated()) leap.stop(); else leap.post(dt);      // a piece of work that moves him comes first
+      const cart = st.path ? null : wheeled(st); if (!cart && st.bar) st.bar.on = null; if (st.path) follow(dt, input); else if (cart) wheel(dt, input, cart); else if (seated()) roll(dt, input); else { const gone = leap.pre(dt, input); if (leap.up) st.lane = null; if (!gone) walk(dt, input, yaw); } if (!seated()) turnV = 0; if (st.path || seated()) leap.stop(); else leap.post(dt);      // a piece of work that moves him comes first
       const n = st.path || seated() ? null : nearest(); st.near = n ? n.m.kind : null; if (n && input.use.pressed && !leap.up) { const c = EP.on ? doors().find((q) => myE('in:' + q.m.kind)) : n; if (c) getIn(c.m, c.d); }
       if (st.pose === 'drive' || st.pose === 'operate') st.pose = 'idle';           // off the machine any way at all (E, hopped, knocked, walked out): never seated on foot
       if (AUTO.has(st.pose) || (st.pose === 'barrow' && !st.carry)) st.pose = st.carry ? 'carry' : st.prop && CARRIED[st.prop] ? CARRIED[st.prop] : st.speed > 11 ? 'run' : st.speed > 0.6 ? 'walk' : 'idle';
@@ -150,6 +205,6 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
     person.update(dt, act);
   }
   const api = { /** Who else stands about here, their states. Set from outside. */ others: null, state: st, step, draw, leap, person, machines, doors, /** On the scissor lift: what the work from it needs (fence/passes), or null. */ lift: () => (on?.kind === 'lift' && !hop && !on.leaving ? { stop: on.state.stop, up: on.state.up, moving: !!on.moving, x: on.state.x, z: on.state.z, h: on.state.heading } : null), /** Up onto this machine by this door, now (play/grabs.js). */ getOn(m, d) { if (on || hop || st.busy || st.path || m.taken) return false; getIn(m, d); return true; }, /** Out of the seat, now. */ eject() { person.going = null; if (on) getOut(true); later = 0; leaving = false; }, get on() { return on; }, get hopping() { return !!hop; },
-    jump(nx, nz, h = st.heading) { leap.stop(); if (person.going && !person.going.seat) person.going = null; st.x = prev.x = nx; st.z = prev.z = nz; st.heading = prev.heading = h; st.vx = st.vz = st.speed = 0; person.jump(nx, nz, h); } };
+    jump(nx, nz, h = st.heading) { leap.stop(); st.lane = K = null; if (person.going && !person.going.seat) person.going = null; st.x = prev.x = nx; st.z = prev.z = nz; st.heading = prev.heading = h; st.vx = st.vz = st.speed = 0; person.jump(nx, nz, h); } };
   return api;
 }

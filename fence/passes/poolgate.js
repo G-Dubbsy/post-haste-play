@@ -4,8 +4,8 @@
 //   4 Spring  W / S wind the spring hinges up or let them off. The ring lights up when the tension is about right.
 //   5 Test    ACT swings it wide open and lets go. Too weak: it stops ajar. Too hard: it slams, bounces off the latch
 //             and stands open. About right: it swings to and the latch up top clicks. Back to the spring till it does.
-// Real parts (src/calc/sectional.js, src/designer/catalog.js): Ameristar Montage pool gates ship with TRU CLOSE self-closing
-// hinges and a LokkLatch up high, 45 in. leaf for a 4 ft opening.
+// Real parts (src/calc/sectional.js, src/designer/catalog.js): pool gates of this kind ship with self-closing
+// hinges and a latch up high, 45 in. leaf for a 4 ft opening.
 // Kept on the leaf: pool, lv (levelled, so the spring is next), tens 0..1, tst (last test: 0 none, 1 ajar, 2 slammed).
 import { clamp } from './common.js'; import { fallQ, fallBands, row } from '../grade.js';
 import { makeGate } from './gate.js';

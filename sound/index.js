@@ -3,6 +3,12 @@
 //   const sound = createSound(); sound.unlock() on the first click or key.
 //   sound.play('bite', { x, z, q }); const l = sound.loop('truck', { x, z, rate, load, speed }); l.set({...}); l.stop();
 // M mutes. Nothing here changes the game.
+// The jobs he walks (sound/now/*.js), over the bus:
+//   note, chord        { rate: 2 ** (n / 12), exact: true }. Shout them BEFORE ctx.hit: the grade's own sound then steps back and the coins keep to once a bay
+//   tie                { ..., quick: 1 } the short one, loud at once, dull under OKAY. With ring: 1 as well it is silent: ringShut is that sound
+//   squeeze, ringShut  the second cuts the first off
+//   sawRun             { x, z, load, hand }, every step while the saw runs. It stops by itself a quarter of a second after the last one, or at once on { stop: 1 }
+//   clang              { cut: 1 } is the off-cut landing. Any other clang is what it always was (play/crew.js)
 import { makeRng } from '../shared/rng.js';
 import { on } from '../shared/bus.js';
 import { HITS, LOOPS, makeHit, makeLayer } from './recipes.js';
@@ -16,7 +22,11 @@ const SURFACE = { grass: 'stepGrass', lawn: 'stepGrass', driveway: 'stepDrive', 
 const WORK = ['bite', 'rock', 'root', 'hole', 'postDrop', 'postSet', 'blow', 'pour', 'railStep', 'railJoin', 'meshStep', 'pull', 'meshSnap', 'tie', 'nail', 'saw', 'perfect', 'passDone', 'fenceDone'];
 /** The noise of a company's own tools goes with their level: a poor one low and dull, a gold one crisp (shared/skins.js: tone, rough). */
 const TOOL = { nail: 'nailer', saw: 'saw', bandSaw: 'bandsaw', pull: 'winch' }, toned = (n, d) => { const s = TOOL[n] && SKINS[lookOf(TOOL[n]) ?? -1]; return s ? { ...d, rate: (d.rate || 1) * s.tone, q: (d.q ?? 0.7) * (1 - 0.6 * s.rough) } : d; };
-const FLAT = new Set(['levelUp', 'levelGold', 'money', 'perfect', 'passDone', 'fenceDone', 'gradeAwful', 'gradeBad', 'gradeOkay', 'gradeGood']);        // meant for you, not for a spot in the yard
+const FLAT = new Set(['levelUp', 'levelGold', 'money', 'perfect', 'passDone', 'fenceDone', 'gradeAwful', 'gradeBad', 'gradeOkay', 'gradeGood', 'jobOpen', 'jobDone', 'jobLater', 'tick', 'pieceMiss', 'note', 'chord']);        // meant for you, not for a spot in the yard
+/** Heard over the work, not over the town (the town goes quiet when the mesh snaps tight). */
+const BENCH = new Set([...WORK, 'money', 'jobOpen', 'jobDone', 'jobLater', 'tick', 'pieceMiss', 'note', 'chord', 'tieQuick', 'tieDull', 'squeeze', 'ringShut', 'clang', 'slap', 'pawl']);
+const SELF = new Set(['money', 'perfect', 'tie', 'clang', 'bandSaw', 'hackSaw', 'ringShut', 'squeeze', 'note', 'chord', 'pieceMiss']);        // these have a line of their own below
+const SAME = 0.05, COINS = 3;          // seconds: what still counts as the same press, and how often the coins are heard on a run
 export const HIT_NAMES = Object.keys(HITS), LOOP_NAMES = Object.keys(LOOPS);
 
 /** Where a sound sits for someone at (lx, lz) facing h. Plain maths, so it can be checked. */
@@ -26,12 +36,12 @@ export function place(lx, lz, h, x, z, near) {
 }
 
 export function createSound({ ctx: given = null, key = 'KeyM', bus = true, seed = 5, real = true } = {}) {
-  let ctx = null, G = null, vol = 0.8, muted = false, L = { x: 0, z: 0, h: 0 }, live = 0, warmAt = 0, got = null;
+  let ctx = null, G = null, vol = 0.8, muted = false, L = { x: 0, z: 0, h: 0 }, live = 0, warmAt = 0, got = null, saw = null, jaws = null, noteAt = -9, chordAt = -9, pieceAt = -9, coinsAt = -9;
   const R = makeRng(seed), takes = new Map(), beds = new Map(), loops = new Set(), engines = new Map(), last = new Map();
   try { muted = localStorage.getItem('ph3d.mute') === '1'; } catch { /* private window */ }
 
-  // A front door, a car door and the motors are made while the game loads: the first person out and the first car by need them at once.
-  const early = new Map(); if (!given) { for (const n of ['screenDoor', 'carDoor']) early.set(n, makeHit(R, n)); for (const n of ['car', 'diesel']) LOOPS[n].layers.forEach((_, i) => early.set(n + i, makeLayer(R, n, i))); }
+  // A front door, a car door and the motors are made while the game loads: the first person out and the first car by need them at once. The saw he cuts the rail with too: made at the press it held the picture up.
+  const early = new Map(); if (!given) { for (const n of ['screenDoor', 'carDoor']) early.set(n, makeHit(R, n)); for (const n of ['car', 'diesel']) LOOPS[n].layers.forEach((_, i) => early.set(n + i, makeLayer(R, n, i))); LOOPS.sawRun.layers.forEach((_, i) => early.set(`sawRun${i}`, makeLayer(R, 'sawRun', i))); }
   const make = (name, o) => layer(R, name, makeHit(R, name, o), got), firstTake = (name) => (early.has(name) ? layer(R, name, early.get(name), got) : make(name));
   const toBuffer = (a) => { const b = ctx.createBuffer(1, a.length, SR); b.copyToChannel(a, 0); return b; };
   function build(c) {
@@ -67,19 +77,21 @@ export function createSound({ ctx: given = null, key = 'KeyM', bus = true, seed 
     const H = HITS[name], here = o.x === undefined || FLAT.has(name), P = here ? { d: 0, pan: 0, gain: 1, cut: 18000, echo: 0.06 } : place(L.x, L.z, L.h, o.x, o.z, o.near || H.near), q = o.q ?? 0.7;
     const vol1 = P.gain * (o.gain ?? 1) * (0.88 + 0.24 * R.next()); if (vol1 < 0.004 || live > 46) return null;
     const t = (o.when ?? ctx.currentTime) + Math.min(0.25, P.d / 1125), s = ctx.createBufferSource(), g = ctx.createGain(), f = ctx.createBiquadFilter(), p = ctx.createStereoPanner(), e = ctx.createGain();
-    s.buffer = o.fresh ? toBuffer(make(name, o.fresh)) : take(name); s.playbackRate.value = (o.rate ?? 1) * (FLAT.has(name) ? 1 : 1 + R.bell() * 0.05);
+    s.buffer = o.fresh ? toBuffer(make(name, o.fresh)) : take(name); s.playbackRate.value = (o.rate ?? 1) * (FLAT.has(name) || o.exact ? 1 : 1 + R.bell() * 0.05);
     g.gain.value = vol1; f.type = 'lowpass'; f.frequency.value = P.cut * (0.75 + 0.35 * q); f.Q.value = 0.4; p.pan.value = P.pan; e.gain.value = P.echo * (name === 'meshSnap' ? 2.2 : 1);
-    s.connect(f); f.connect(g); g.connect(p); p.connect(WORK.includes(name) || name === 'money' ? G.work : G.town); g.connect(e); e.connect(G.echoIn); s.start(t); live++;
+    s.connect(f); f.connect(g); g.connect(p); p.connect(BENCH.has(name) ? G.work : G.town); g.connect(e); e.connect(G.echoIn); s.start(t); live++;
     s.onended = () => { live--; for (const n of [s, g, f, p, e]) n.disconnect(); };
     if (name === 'meshSnap') { const a = G.town.gain; a.setTargetAtTime(0.35, t, 0.03); a.setTargetAtTime(0.95, t + 1.1, 0.5); }       // the street holds its breath
-    return s;
+    s.out = g; return s;
   }
+  /** Let go of one that is still sounding, with no click. */
+  const hushed = (s) => { if (!s) return; const t = ctx.currentTime; s.out.gain.setTargetAtTime(0, t, 0.012); try { s.stop(t + 0.07); } catch { /* it was over already */ } };
 
   function loop(name, o = {}) {
     const D = LOOPS[name]; let dials = { rate: 0.3, load: 0.5, speed: 0, gain: 1, ...o }, N = null, dead = false, pd = null, pt = 0, dop = 1;
     const start = () => {
       if (!ctx || N || dead) return; const p = ctx.createStereoPanner(), f = ctx.createBiquadFilter(), out = ctx.createGain(), e = ctx.createGain(); f.type = 'lowpass'; f.Q.value = 0.4; out.gain.value = 0; e.gain.value = 0.1;
-      f.connect(out); out.connect(p); p.connect(name === 'auger' || name === 'concrete' || name === 'unroll' ? G.work : G.town); if (!D.wide) { out.connect(e); e.connect(G.echoIn); }
+      f.connect(out); out.connect(p); p.connect(name === 'auger' || name === 'concrete' || name === 'unroll' || name === 'sawRun' ? G.work : G.town); if (!D.wide) { out.connect(e); e.connect(G.echoIn); }
       N = { p, f, out, e, layers: D.layers.map((_, i) => { const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = bed(name, i); s.loop = true; g.gain.value = 0; s.connect(g); g.connect(f); s.start(ctx.currentTime, R.next() * s.buffer.duration); return { s, g }; }) }; apply(true);
     };
     const apply = (snap) => {
@@ -98,7 +110,7 @@ export function createSound({ ctx: given = null, key = 'KeyM', bus = true, seed 
   }
   const A = {
     unlock, play, loop, warm,
-    listener(x, z, heading) { L.x = x; L.z = z; L.h = heading; if (ctx) for (const l of loops) l.again(); for (const [who, e] of engines) if (ctx && ctx.currentTime - e.t > 0.5) { e.l.stop(0.5); engines.delete(who); } },
+    listener(x, z, heading) { L.x = x; L.z = z; L.h = heading; if (ctx) for (const l of loops) l.again(); for (const [who, e] of engines) if (ctx && ctx.currentTime - e.t > 0.5) { e.l.stop(0.5); engines.delete(who); } if (saw && ctx.currentTime - saw.t > 0.25) { saw.l.stop(0.12); saw = null; } },
     volume(v) { vol = clamp(v, 0, 1); if (G && !muted) G.master.gain.setTargetAtTime(vol, ctx.currentTime, 0.03); },
     mute(b = !muted) { muted = !!b; try { localStorage.setItem('ph3d.mute', muted ? '1' : '0'); } catch { /* private window */ } if (G) G.master.gain.setTargetAtTime(muted ? 0 : vol, ctx.currentTime, 0.02); A.onmute?.(muted); return muted; },
     get real() { return got ? got.size : 0; }, get muted() { return muted; }, get context() { return ctx; }, get master() { return G?.master; }, get live() { return live; }, get loops() { return loops.size; },
@@ -107,12 +119,20 @@ export function createSound({ ctx: given = null, key = 'KeyM', bus = true, seed 
   if (given) build(given);
   const off = [];
   if (bus) {
-    off.push(on('grade', (d) => play(GRADES[d.step].sound, { gain: 0.95 })));      // how that one went: one of five (fence/grade.js)
-    for (const n of WORK) if (n !== 'perfect') off.push(on(n, (d) => play(d.wood && HITS[`${n}Wood`] ? `${n}Wood` : n, { ...toned(n, d), gain: 0.7 + 0.4 * (d.q ?? 0.7) })));
+    const now = () => (ctx ? ctx.currentTime : 0), just = (t) => now() - t < SAME, loudBy = (d) => d.gain ?? 0.7 + 0.4 * (d.q ?? 0.7);
+    // How that one went: one of five (fence/grade.js). With a note under it, it steps back and keeps its pitch, so the two are in tune. Without one, `run` PERFECTs in a row climb.
+    off.push(on('grade', (d) => { const sung = just(noteAt); play(GRADES[d.step].sound, { gain: sung ? 0.6 : 0.95, rate: d.step === 4 && d.run > 1 && !sung ? 2 ** (Math.min(7, d.run - 1) / 12) : 1 }); }));
+    for (const n of WORK) if (!SELF.has(n)) off.push(on(n, (d) => play(d.wood && HITS[`${n}Wood`] ? `${n}Wood` : n, { ...toned(n, d), gain: 0.7 + 0.4 * (d.q ?? 0.7) })));
+    off.push(on('tie', (d) => { if (!d.quick) return play('tie', { ...d, gain: 0.7 + 0.4 * (d.q ?? 0.7) }); if (!d.far) pieceAt = now(); if (!d.ring) play((d.q ?? 0.7) < 0.5 ? 'tieDull' : 'tieQuick', { ...d, gain: loudBy(d) * (d.zip ? 0.75 : 1) }); }));
+    off.push(on('note', (d) => { noteAt = pieceAt = now(); play('note', d); })); off.push(on('chord', (d) => { noteAt = chordAt = now(); play('chord', d); })); off.push(on('pieceMiss', (d) => { pieceAt = now(); play('pieceMiss', d); }));
+    off.push(on('squeeze', (d) => { const s = play('squeeze', d); if (!d.far) { hushed(jaws); jaws = s; } })); off.push(on('ringShut', (d) => { if (!d.far) { hushed(jaws); jaws = null; pieceAt = now(); } play('ringShut', { ...d, gain: loudBy(d) }); }));
+    for (const n of ['bandSaw', 'hackSaw']) off.push(on(n, (d) => { if (!saw || d.far || Math.hypot(d.x - saw.x, d.z - saw.z) > 1.5) play(n, toned(n, d)); }));        // his own saw is already running below. A crew man's, somewhere else, is heard
+    off.push(on('clang', (d) => { if (d.cut) play('clang', { ...d, gain: loudBy(d) }); }));
+    off.push(on('sawRun', (d) => { if (!ctx) return; if (d.stop) { saw?.l.stop(0.08); saw = null; return; } const o = { load: 0, ...d, tone: d.hand ? 1 : toned('bandSaw', {}).rate || 1 }; if (saw) saw.l.set(o); else saw = { l: loop('sawRun', o) }; saw.x = d.x; saw.z = d.z; saw.t = ctx.currentTime; }));
     off.push(on('onBeat', (d) => play('tie', { ...d, gain: 0.55, rate: 1.35 })));      // a press right on the beat of the pounder (fence/passes/drive.js)
-    off.push(on('money', (d) => d.amount >= 0 && play('money', { fresh: { n: clamp(Math.round(2 + Math.sqrt(d.amount || 25) / 3), 3, 11) } })));
+    off.push(on('money', (d) => { if (!(d.amount >= 0) || (just(pieceAt) && !just(chordAt) && now() - coinsAt < COINS)) return; coinsAt = now(); play('money', { gain: just(noteAt) ? 0.4 : 1, fresh: { n: clamp(Math.round(2 + Math.sqrt(d.amount || 25) / 3), 3, 11) } }); }));
     off.push(on('step', (d) => play(d.wet ? 'splash' : SURFACE[d.surface] || 'stepGrass', { ...d, gain: d.gain ?? 1 })));
-    for (const n of HIT_NAMES) if (!WORK.includes(n) && n !== 'money' && !n.startsWith('grade')) off.push(on(n, (d) => play(n, toned(n, d))));
+    for (const n of HIT_NAMES) if (!WORK.includes(n) && !SELF.has(n) && !n.startsWith('grade')) off.push(on(n, (d) => play(n, toned(n, d))));
     off.push(on('engine', (d) => { if (!ctx) return; const who = d.who || 'truck'; let e = engines.get(who); if (!e) engines.set(who, e = { l: loop(LOOPS[who] ? who : 'truck', d), t: 0 }); e.t = ctx.currentTime; e.l.set({ load: 0.3, ...d }); }));
   }
   if (globalThis.document && !given) {

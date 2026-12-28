@@ -4,7 +4,7 @@
 // Since 2026-12-26 (fence/vary.js): no closing circle. Squeeze the pliers (hold ACT) and let go in the bright part of the dial, still walking. In the groove, and with ?vary=0, it is the tap again.
 // What is done is on the run: ringQ (one per ring, in the order they went on), ringRev, ringed once the side is.
 import { clamp, lane, brake, stride, tapped, wentBy } from './common.js'; import { standOn } from '../route.js';
-import { beatQ, firstQ, beatBands } from '../grade.js'; import { lowOf } from '../model.js'; import { VARY, how, count, squeeze, squeezeQ } from '../vary.js';
+import { beatQ, firstQ, beatBands } from '../grade.js'; import { lowOf } from '../model.js'; import { VARY, how, count, squeeze, squeezeQ } from '../vary.js'; import { handy } from '../now/grammar.js'; import { makeRingsNow } from './now/rings.js';
 
 const LANE = 1.9, HAND = 0.7, W = 0.62; export const RING_GAP = 3.4, RING_Y = 0.22;
 /** The bottom edge of a higher mesh goes on the rail under it, with ties. */
@@ -17,6 +17,7 @@ export const ringList = (f, run, rev) => { const a = run.bays.flatMap((i, j) => 
 export const ringsIn = (len) => Math.max(1, Math.round(len / RING_GAP));
 
 export function makeRings(ctx, run, rev = false) {
+  const N = handy(ctx, run) && makeRingsNow; if (N) return N(ctx, run, rev);
   const foot = !!ctx.foot?.(), f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), bays = run.bays.map((i, j) => ({ b: f.bays[i], s0: run.at[j], len: run.at[j + 1] - run.at[j] })), beats = [], Y0 = ringY(f, run);
   for (const o of bays) { const n = ringsIn(o.len); for (let k = 0; k < n; k++) beats.push({ kind: 'ring', s: o.s0 + o.len * (k + 0.5) / n, bay: o.b, w: W, q: -1 }); }
   if (rev) { for (const b of beats) b.s = run.len - b.s; beats.reverse(); }

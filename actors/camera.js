@@ -10,6 +10,7 @@
 //       The mouse still looks around. null to hand it back. It is the same camera all the time: nothing cuts or jumps.
 //   view.task = () => ({ work, busy }) and view.rig = () => a machine or null: what is going on at the working end, and the machine with the
 //       post pounder while he sits on it. On a machine actors/machineview.js says where the camera wants to be; the numbers are there.
+//   While a walking job has hold of him (me.state.lane, actors/player.js) nothing turns the camera but his own hand: no swing in behind him, no framed shot.
 //   see: SEE from view/leaves.js. While you are in a machine the leaves between it and the camera go thin.
 import * as THREE from 'three';
 import { makeMachineView, VIEW } from './machineview.js';
@@ -58,11 +59,11 @@ export function makeCamera(cam, { world = null, yaw = 0, crowns = [], poles = []
     dt = clamp(dt, 1e-4, 0.1); t += dt; const st = me.state, seated = api.rig?.() || me.on || (st.mode !== 'walk' && me.machines?.find((m) => m.kind === st.mode)) || null, on = seated || me.ride || null, mode = on ? (on.kind === 'truck' && api.tall?.() ? 'haul' : on.kind) : st.speed > 11.5 ? 'run' : 'walk', S = SHOT[mode], kShot = ease(dt, on ? 3.2 : 3.6);
     for (const k of ['dist', 'up', 'side', 'fov', 'lead', 'follow', 'wait']) now[k] = first ? S[k] : lerp(now[k], S[k], kShot);
     tall = cam.aspect < 0.9; const O = on ? on.obj.position : me.person.obj.position, head0 = on ? on.obj.rotation.y : me.person.obj.rotation.y, M = seated && VIEW[seated.kind] ? seated : null, head = head0, v = M ? M.state.speed : st.speed;
-    if (turn.x || turn.y) idle = 0; else idle += dt;
+    const held = !on && !!st.lane; if (turn.x || turn.y || held) idle = 0; else idle += dt;      // held: he works along a line, and his key keeps its meaning. The look stays where he put it
 
     // ── Aim ──
     api.yaw = wrap(api.yaw - turn.x); if (!M) pitch = clamp(pitch + turn.y, -1.15, 0.42);
-    const vx = on ? -sin(head0) * v : st.vx, vz = on ? -cos(head0) * v : st.vz, sp = hypot(vx, vz), H = M ? null : api.hint;
+    const vx = on ? -sin(head0) * v : st.vx, vz = on ? -cos(head0) * v : st.vz, sp = hypot(vx, vz), H = M || held ? null : api.hint;
     if (M) {                                                                   // on a machine: its working end in sight, or the way ahead (actors/machineview.js)
       const m = M.state, sx = O.x - (m.x ?? O.x), sz = O.z - (m.z ?? O.z), e = M.tip?.() || (M.forks ? M.forks.tip() : { x: M.bit.x, y: 1, z: M.bit.z }), J = api.task?.() || {}; if (mOn !== M) { mOn = M; mv.enter(); }
       const s = mv.update(dt, { kind: M.view || M.kind, x: O.x, z: O.z, face: head0 + (m.swing || 0), v, tip: { x: e.x + sx, y: e.y, z: e.z + sz }, work: J.work ?? null, busy: !!J.busy }, { x: turn.hand === false ? 0 : turn.x, y: turn.hand === false ? 0 : turn.y }, api.yaw,

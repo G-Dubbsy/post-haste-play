@@ -18,8 +18,9 @@ export function makeDog(T, seed, { emit = () => {} } = {}) {
   const set = (mode, o = {}) => { d.mode = mode; d.mt = 0; Object.assign(d, { target: null, done: false }, o); };
   const say = (name = 'bark', g = 1) => { d.bark = 1; emit(name, { x: d.x, z: d.z, y: 1.5, gain: g }); };
   const near = (o, r) => o && Math.hypot(o.x - d.x, o.z - d.z) < r;
-  /** Head for a spot, looking for the way again when it moves. */
-  function chase(x, z, speed, dt, stop = 1) { if (!d.path || (t > planAt && d.goal && Math.hypot(d.goal[0] - x, d.goal[1] - z) > 2.5)) { planAt = t + 0.35; if (Math.hypot(x - d.x, z - d.z) > stop && !go(T, d, x, z)) return true; } return walk(T, d, dt, speed, { turn: speed > 12 ? 6.5 : 5, acc: 26, stop }) && Math.hypot(x - d.x, z - d.z) < stop + 2; }
+  /** Head for a spot, looking for the way again when it moves. no: where there was no way to just now. A yard with its mesh up all round shuts it out, and then it looked through the whole street sixty times a second. */
+  const no = { x: 0, z: 0, till: -1 };
+  function chase(x, z, speed, dt, stop = 1) { if (!d.path && t < no.till && Math.hypot(no.x - x, no.z - z) < 2.5) return true; if (!d.path || (t > planAt && d.goal && Math.hypot(d.goal[0] - x, d.goal[1] - z) > 2.5)) { planAt = t + 0.35; if (Math.hypot(x - d.x, z - d.z) > stop && !go(T, d, x, z)) { no.x = x; no.z = z; no.till = t + 1; return true; } } return walk(T, d, dt, speed, { turn: speed > 12 ? 6.5 : 5, acc: 26, stop }) && Math.hypot(x - d.x, z - d.z) < stop + 2; }
 
   // Whose heel it is at. The one it is with, until that one drives off or somebody else is a lot nearer; and now and then it looks the next one up.
   const V = stream(seed, 'dog/round'); let mate = null, turnAt = V.range(...ROUND.stay);

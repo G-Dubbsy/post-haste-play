@@ -14,6 +14,7 @@ import { GRADES, PERFECT, GOOD, beatBands, fallBands, note, row, zone } from '..
 import { VARY, groundOf, GROUND_SAY, isShort, graded } from '../vary.js';
 import { inWay, IN_WAY_SAY } from '../old.js';
 import { LEAN } from '../look.js';
+import { handy, gradeAt } from '../now/grammar.js'; import { POST } from '../now/dials.js'; import { postNow, groundSay, ring, clear, answer, older, stands } from '../now/postsigns.js';
 
 export const CATCH = 2, BAD = 0.9;
 const { hypot, abs, min, max, sin, cos } = Math;
@@ -40,6 +41,8 @@ export function makeDig(ctx, side, rev = false, { any = null, taken = () => '', 
     /** What the ground is (fence/vary.js): 'soft', 'clay', 'rock', 'roots' or ''. lets: it does not stop by itself, he lets go. short: he is in the groove. grab: a root has the bit, seconds. */
     soil: '', lets: false, short: false, grab: null, cut: false,
   };
+  /** On his own feet or on the machine himself (fence/now/): what the ground is stands on the name plate before the bit goes in, and a root is an arc: let go when it is full. Too late costs him nothing. */
+  const N = handy(ctx, { up: mine.some(isTall) }) ? postNow('dig', '', 'hold', POST.rootWin) : null; let late = 0;
   let tried = false, hole = null, g = null, wide = 0, meanLean = 0, kickT = 0, liftT = 0, off = 0, dirt = 0, hx = 0, hz = 0, armed = false, fillT = 0, still = 0, hold = 0, tool = PLAIN, told = -9, ux = 0, uz = -1;
 
   /** An open hole under the bit that could be filled in: a post hole nobody has stood a post in or poured, or a mistake in the lawn. */
@@ -158,18 +161,34 @@ export function makeDig(ctx, side, rev = false, { any = null, taken = () => '', 
   function bite() { P.stall = 0.42; P.load = 0.35; P.bites++; P.leanV += (P.lean >= 0 ? 1 : -1) * 24; wide += 0.1; ctx.emit('bite', { x: hx, y: 0, z: hz, q: 0 }); ctx.kick(0.9); ctx.miss(0.35, 'the bit grabbed'); }
   /** A root has hold of the bit, and nothing goes down till he backs out. Letting go as the ring closes tears it loose. Too soon: it is still there. Too late: it grabs. True when it is over. */
   function rooted(dt, act) {
+    if (N) return root1(dt, act);
     P.grab += dt; P.rpm = near(P.rpm, 0.25, dt * 5); P.load = near(P.load, 0.6, dt * 1.5); const err = P.err = P.grab - V.root.wait; if (act && err <= ROOT[3]) return false;
     P.grab = P.err = null; if (act) { bite(); return true; } if (zone(err, ROOT) >= GOOD) { P.cut = true; P.load = 0.1; ctx.emit('root', { x: hx, y: 0.4, z: hz }); ctx.emit('dirt', { x: hx, y: 0.3, z: hz, q: 1, soil: g.soil, color: g.dirt }); if (zone(err, ROOT) === PERFECT) ctx.kick(0.15); } return true;
   }
+  /** The same for him: an arc that fills. He holds on too long: a jolt and some dust, and the bit goes on. No money, no waiting. */
+  function root1(dt, act) {
+    P.grab += dt; P.rpm = near(P.rpm, 0.25, dt * 5); P.load = near(P.load, 0.6, dt * 1.5); const err = P.err = P.grab - POST.root; if (act && err * 1000 <= POST.rootWin[3]) return false;
+    const k = act ? { step: 0, side: 1 } : gradeAt(err * 1000, N.bands, late), won = k.step >= GOOD; answer(N, k.step, k.side, -err, POST.root, hx, 2.6, hz, P.grab / POST.root); P.grab = P.err = null; P.load = 0.1; if (won) P.cut = true;
+    if (won || err > 0) { ctx.kick(won ? (k.step === PERFECT ? 0.15 : 0) : 0.3); ctx.emit('root', { x: hx, y: 0.4, z: hz }); ctx.emit('dirt', { x: hx, y: 0.3, z: hz, q: 1, soil: g.soil, color: g.dirt }); } return true;
+  }
+  /** What there is to read, after every step. */
+  function signs() {
+    clear(N); const p = P.post, drill = P.phase === 'drill' && !f.snag; N.name = N.say = '';
+    if (drill && P.grab !== null) { N.name = 'Let go'; N.say = 'when it is full'; N.hold = P.grab / POST.root; ring(N, POST.root - P.grab, POST.root, hx, 2.6, hz); }
+    else if (p && (drill ? !P.short && P.t < 1.2 : P.phase === 'drive' && P.near < 16 && !P.check && !P.over && !P.done && !isShort(ctx, 'dig'))) { N.say = groundSay(p); if (N.say) N.name = 'Dig the hole'; }
+    P.now = N.name || drill && stands(N) ? N : null;
+  }
+  if (N) { const step = P.update; P.update = (dt, w) => { P.fresh = false; older(N, dt); late = w.input.late || 0; step(dt, w); signs(); }; }
   /** Step off. The bit comes up, and the hole keeps its depth for whoever comes back. False: not this instant. */
   P.pause = () => {
     if (P.phase === 'lift' || P.check) return false;
     if (P.phase === 'drill') { leave(); P.phase = 'drive'; P.press = P.load = P.lean = P.stall = 0; P.grab = null; off = 0; armed = false; } if (P.phase === 'fill') P.phase = 'drive';
     return true;
   };
-  P.guide = () => {
+  P.guide = () => { const G = guide(); if (N && P.phase === 'drill' && !f.snag && (N.hold !== null || stands(N))) { G.y = 2.6; G.now = N; } return G; };
+  const guide = () => {
     if (P.phase === 'drill' && f.snag) return { x: hx, z: hz, label: '', key: ['Space', `tap to tear the ${f.snag.what} off the bit (${f.snag.taps})`], lean: 0, load: 0, on: true };
-    if (P.phase === 'drill' && P.grab !== null) return { x: hx, y: 2.6, z: hz, ring: true, err: P.err ?? -V.root.wait, bands: ROOT, label: 'Roots! Let go on the ring', on: true, plumb: zone(P.lean, LEAN) };
+    if (P.phase === 'drill' && P.grab !== null) return N ? { x: hx, y: 2.6, z: hz, label: 'Roots! Let go when it is full', lean: P.lean, load: P.load, on: true, plumb: zone(P.lean, LEAN) } : { x: hx, y: 2.6, z: hz, ring: true, err: P.err ?? -V.root.wait, bands: ROOT, label: 'Roots! Let go on the ring', on: true, plumb: zone(P.lean, LEAN) };
     if (P.phase === 'drill' && P.lets) { const d = inch(), k = zone(d, DEPTH); return { x: hx, z: hz, label: d > -V.soft.early[0] ? 'Let go!' : abs(P.lean) > LEAN[2] ? (P.lean > 0 ? 'Steer left' : 'Steer right') : P.short ? 'In the groove. Hold, let go at the depth' : GROUND_SAY.soft, lean: P.lean, load: P.load, on: true, plumb: zone(P.lean, LEAN), live: [row('Depth', d, DEPTH, { fill: true })], sofar: k === PERFECT && abs(P.lean) <= LEAN[2] ? worth() : null }; }
     if (P.phase === 'drill') return { x: hx, z: hz, label: P.load > 0.62 ? 'Let off!' : abs(P.lean) > LEAN[2] ? (P.lean > 0 ? 'Steer left' : 'Steer right') : P.rough && P.soil ? 'It chatters. Hold it steady' : P.t < 2 && GROUND_SAY[P.soil] || 'Hold', lean: P.lean, load: P.load, on: true, plumb: zone(P.lean, LEAN), live: [row('Bit load', P.load, LOAD, { one: true })], sofar: P.depth > P.target * 0.3 && abs(P.lean) <= LEAN[2] ? worth() : null };      // no bar for the lean: the upright line has the colour of it (fence/look.js, LOOK.lean). Nothing to say about a hole that is hardly begun, or while it leans badly
     if (P.phase === 'fill') return { x: hx, z: hz, label: 'Filling it in' };
