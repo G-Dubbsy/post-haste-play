@@ -1,7 +1,7 @@
 // fence/now/hands/press.js: hands that hold the walk key down and press as each ring closes (ties, hog rings, rail, staples), keep Space down while an arc fills (hog rings, clips), and saw the end off a
 // rail (the cut). Reads only now (NEXT-fun.md 4.3). K: fence/now/hands.js.
 export function pressHands(K) {
-  let i = -1, was = 9, aim = 0, skip = false, lit = -1, down = 0, held = 0, done = false, cut = null, prev = null;
+  let i = -1, was = 9, aim = 0, skip = false, lit = -1, down = 0, held = 0, done = false, cut = null, prev = null, side = 1, far = 0.97, rock = 0;
   /** A new ring, or the same one round again: where he presses this time, ms from the moment. */
   const pick = () => { aim = K.bias + K.off(); skip = K.R.chance(K.skip); lit = -1; done = false; };
   return (dt, now, out) => {
@@ -16,9 +16,10 @@ export function pressHands(K) {
     const ms = -m.to * 1000, half = prev === null ? dt * 500 : Math.abs(prev - m.to) * 500; prev = m.to;      // the nearest picture to where he means to press
     if (!done && !skip && (K.react === null ? ms >= aim - half : lit >= K.react + aim - half)) { done = true; down = 0.07; out.act = true; }
   };
-  /** The cut: on the line first, then down, pushing against the way it leans, and up when it is through. */
+  /** The cut: he rocks the saw from one end to the other and leans on it on the way. The surer his hands, the better he eases off before it turns, and the evener his strokes. Up when it is through. */
   function saw(dt, now, out) {
-    const c = now.shot || {}; out.my = 0; if (cut === null || now.state === 'start' && !held) cut = 0.1 + (K.bias + K.off()) / 1000; const x = (c.x || 0) + (c.lean || 0) * 0.02;
-    out.mx = Math.abs(x) > 0.08 ? -Math.sign(x) : 0; held += dt; out.act = held > 0.2 && (c.d > 0 || Math.abs(c.x || 0) < 0.15) && !((c.over ?? -1e9) >= cut * 1000);
+    const c = now.shot || {}, over = c.over ?? -1e9, v = (c.rock - rock) * side; rock = c.rock || 0; out.my = 0; if (cut === null || now.state === 'start' && !held) { cut = 0.1 + (K.bias + K.off()) / 1000; rock = 0; } held += dt;
+    if (rock * side > far) { side = -side; far = 0.97 - Math.min(0.5, Math.abs(K.off()) / 400); } out.mx = side; const ease = K.spread > 50 ? 2 : 0.85;
+    out.act = held > 0.2 && (over >= 0 || c.d > 0.97 ? over < cut * 1000 : (v > 0 && rock * side < ease) || (ease > 1 && c.d > 0));
   }
 }

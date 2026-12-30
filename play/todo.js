@@ -30,6 +30,7 @@ export function split(h) {
 
 /** The work itself, in the order it goes: [{ kind, name, text }]. pass: what he is doing already. */
 export function steps(yard, pass = null) {
+  if (yard.up) { const w = yard.hand?.line(); return w ? [{ kind: 'told', name: w, text: w }] : []; }      // all of it is up: one line is left, and it stays while he has a tool or a piece in his hands (play/handover.js)
   const B = yard.build, bd = B.bd; if (!bd || !B.tasks) return []; const name = (q) => (q.kind === 'dig' && !B.hands ? 'Dig the holes' : q.kind === 'bag' ? 'Put the sandbags and braces on' : B.sayOf?.(q) || COL[q.kind]), seen = new Set(), now = new Map(), later = [];
   for (const q of B.tasks) {
     if (q.kind === 'scrap') continue; const c = COL[q.kind], C = bd.rows[q.side.i]?.cells[c]; if (!C || C.s === 'done' || C.s === 'his' || B.done1?.(q)) continue; const at = `${c} ${q.side.i}`; if (seen.has(at)) continue; seen.add(at);      // where one box stands for a few steps, the first of them that is left
@@ -49,7 +50,7 @@ export function makeTodo({ yard }) {
       const k = `${on}|${next}|${loud}|${first}|${list || ''}`; if ((t -= dt) > 0 && k === was) return; t = 0.25; was = k;      // a new sentence at once, the rest four times a second
       if (first && /dig the holes/i.test(next)) next = '';      // it has to be off the trailer before that
       L = []; const add = (s) => { const w = s && s.split(/[,.]/)[0]; if (s && L.length < MOST && !L.some((o) => o.split(/[,.]/)[0] === w)) L.push(s); };
-      if (list) L = list; else if (on) { add(next); add(first); for (const o of steps(yard, pass)) if (!next.toLowerCase().includes(o.name.toLowerCase())) add(o.text); }
+      if (list) L = list; else if (on) { add(next); add(first); for (const o of steps(yard, pass)) if (!next.toLowerCase().includes(o.name.toLowerCase())) add(o.text); if (yard.up) add(yard.hand?.extra?.()); }
       const h = L.map((s, i) => `<div${loud && next && !i ? ' class="loud"' : ''}>${s}</div>`).join(''); if (h && h !== html) el.innerHTML = html = h; el.classList.toggle('off', !h);
     },
   };

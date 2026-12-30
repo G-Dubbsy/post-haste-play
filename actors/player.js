@@ -130,11 +130,11 @@ export function makePlayer({ x = 0, z = 0, heading = 0, world = null, surface = 
     if (b.hit > 4) emit('clang', { what: 'barrow', x: st.x - sin(st.heading) * b.L, y: 1.2, z: st.z - cos(st.heading) * b.L, q: clamp(b.hit / 28, 0.12, 0.5) });
   }
   /** On the machine with the post pounder (pose 'ride': fence/passes/drive.js, play/rigride.js). It goes the way the skid steer does: W and S along its own nose, A and D turn it, wherever the camera looks. */
-  let turnV = 0; const seated = () => st.pose === 'ride';
+  let turnV = 0; const seated = () => st.pose === 'ride', own = (s) => s.tag === 'yardrig';      // own: the parked machine is solid until the picture knows he sits on it, and it must not push him off its own seat
   function roll(dt, input) {
     const s0 = sin(st.heading), c0 = cos(st.heading), v0 = -(st.vx * s0 + st.vz * c0), top = (st.top || 9) * (1 - 0.3 * abs(input.mx)), want = input.my > 0 ? input.my * top : input.my * top * 0.7, v = near(v0, want, dt * (abs(want) < abs(v0) || want * v0 < 0 ? 24 : 13)), tw = -input.mx * lerp(1.9, 1.25, min(1, abs(v) / 12));
     turnV = near(turnV, tw, dt * (abs(tw) < abs(turnV) ? 14 : 8)); st.heading = wrap(st.heading + turnV * dt); const s = sin(st.heading), c = cos(st.heading); st.vx = -s * v; st.vz = -c * v; let nx = st.x + st.vx * dt, nz = st.z + st.vz * dt;
-    if (world) { const r = world.slide(nx, nz, BODY); if (r.hit) { nx = r.x; nz = r.z; const into = st.vx * r.nx + st.vz * r.nz; if (into < 0) { st.vx -= into * r.nx; st.vz -= into * r.nz; } } if (world.crosses(st.x, st.z, nx, nz)) { nx = st.x; nz = st.z; st.vx = st.vz = 0; } }
+    if (world) { const r = world.slide(nx, nz, BODY, own); if (r.hit) { nx = r.x; nz = r.z; const into = st.vx * r.nx + st.vz * r.nz; if (into < 0) { st.vx -= into * r.nx; st.vz -= into * r.nz; } } if (world.crosses(st.x, st.z, nx, nz)) { nx = st.x; nz = st.z; st.vx = st.vz = 0; } }
     st.x = nx; st.z = nz; st.speed = -(st.vx * s + st.vz * c); spinV = 0;
   }
   function follow(dt, input) {                                                  // beside the line

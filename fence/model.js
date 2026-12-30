@@ -141,8 +141,8 @@ export function makeFence({ points, closed = false, gates = [], spec = {}, groun
   { const t = Math.max(1, ...runs.map((r) => r.tiers || 1)); if (t > 1) F.tall = t; }      // how many heights at most: such a fence needs a lift (actors/lift.js)
   if (slid) F.slide = slid.id;
   if (S.farm) { for (const p of posts) p.ft ||= 'big'; F.braces = farmBraces(F); }
-  // the machine with the post pounder on it (fence/passes/drive.js): dropped off inside the fence, near where the first of its posts goes. Which of the two comes out of where the fence is, so both screens have the same one
-  if (posts.some((p) => p.driven && (p.make === 'fwood' || S.driven === 'machine'))) { const s = sides[0], k = Math.min(9, s.len / 2); F.rig = { kind: Math.abs(Math.round(points[0][0] * 3 + points[0][1] * 7 + s.len)) % 2 ? 'ex' : 'loader', x: s.ax + s.ux * k + s.nx * 13, z: s.az + s.uz * k + s.nz * 13, h: headingOf(s.ux, s.uz) }; }
+  // the machine with the post pounder on it (fence/passes/drive.js): dropped off inside the fence, near where the first of its posts goes. Which of the two comes out of where the fence is, so both screens have the same one. Career says which (spec.rig, play/career.js): there it is always the mini excavator
+  if (posts.some((p) => p.driven && (p.make === 'fwood' || S.driven === 'machine'))) { const s = sides[0], k = Math.min(9, s.len / 2); F.rig = { kind: S.rig || (Math.abs(Math.round(points[0][0] * 3 + points[0][1] * 7 + s.len)) % 2 ? 'ex' : 'loader'), x: s.ax + s.ux * k + s.nx * 13, z: s.az + s.uz * k + s.nz * 13, h: headingOf(s.ux, s.uz) }; }
   return F;
 }
 

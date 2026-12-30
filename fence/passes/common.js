@@ -28,14 +28,14 @@ export const stretch = (len, even = STRETCH.even) => ({ rate: clamp(even / len, 
 /**
  * Tapping something tight (the mesh, farm wire by hand, a temp fence clamp). Every tap pulls it up a bit, and between taps it runs back: the slower he taps, the more he loses.
  * pace: taps a second at which it comes up as fast as the scale says. lose: how many taps' worth run back every second, rusty: how many more with a rusty tool. most: near the top a tap never moves
- * it further than this part of the PERFECT spot is wide, and lower down never more than 40% of what is left. stop: seconds without a tap and it is locked where it is, if it is tight enough.
+ * it further than this part of the PERFECT spot is wide, and lower down never more than 40% of what is left. H.tap: the same for a player on his feet, by the level of his come-along (fence/now/dials.js). stop: seconds without a tap and it is locked where it is, if it is tight enough.
  */
 export const TAP = { pace: 4, lose: 0.4, rusty: 1.6, most: 0.9, stop: 0.7, up: 0.08 };
 export function makeCrank() {
   let gain = 0, size = 0; const C = { since: 0, t: 0, get on() { return C.since < 0.3; }, get still() { return C.since > TAP.stop; }, reset() { gain = size = 0; C.since = 0; },
     /** How far it moves this step. rate: how fast it would come up here, a second. bands: its scale. T: where it is. */
     step(dt, tap, rate, H, bands, T) {
-      const lose = TAP.lose + TAP.rusty * H.jump; if (tap) { size = Math.min(rate / (TAP.pace - TAP.lose), Math.max(TAP.most * (bands[0][0] + bands[1][0]), (1 - T) * 0.4)); gain += size; C.since = 0; } else C.since += dt; if (C.since < 0.25) C.t += dt;
+      const lose = TAP.lose + TAP.rusty * H.jump; if (tap) { size = Math.min(rate / (TAP.pace - TAP.lose), Math.max((H.tap ?? TAP.most) * (bands[0][0] + bands[1][0]), (1 - T) * 0.4)); gain += size; C.since = 0; } else C.since += dt; if (C.since < 0.25) C.t += dt;
       const up = Math.min(gain, size / TAP.up * dt); gain -= up; return up > 0 ? up : -size * lose * dt;
     } };
   return C;

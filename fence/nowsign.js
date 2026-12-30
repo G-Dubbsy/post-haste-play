@@ -122,11 +122,11 @@ export function makeNowSign(root, { flatMat, stepAt = null, me = null }) {
   /** How far it has to go that way to be clear of him all along WAY: from here to where it will be at the press. NEXT: here and a moment on. LAST: at the press. */
   const by = (R, dx, dy, at = WAY, who = whole) => { let s = 0; for (let n = 0; n < 6; n++) { let m = 0; for (const p of at) m = max(m, clearBy(who, p.x + dx * s, p.y + dy * s, R, dx, dy)); if (m < 1e-6) break; s += m; } return s; };
   /** o: the sign to press, to: seconds to its moment, still: he stands and waits for his first one. It is judged where it is, where it will be when he presses and twice in between, so that it is out of the way before that and not on the move at the press. */
-  function moveClear(o, camera, lifted, lane, job, to, dt, still, due) {
-    if (UPWARD.has(job)) return row(o, camera, lane, job, to, dt, still, due);
+  function moveClear(o, camera, lifted, lane, job, to, dt, still, due, pace) {
+    if (UPWARD.has(job)) return row(o, camera, lane, job, to, dt, still, due, pace);
     const f = 1 / Math.tan(camera.fov * Math.PI / 360); let tx = 0, ty = 0;
     if (figure(camera, f, null)) {
-      const k = place(o, camera, lifted, null, null), dial = lane && DIAL[job], go = dial && to > 0 && !still ? dial.pace * to : 0; for (let i = 0; i < 4; i++) spot(WAY[i], camera, f, lane, go * i / 3); spot(NEXT[1], camera, f, lane, min(go, 0.6));
+      const k = place(o, camera, lifted, null, null), dial = lane && DIAL[job], go = dial && to > 0 && !still ? (pace || dial.pace) * to : 0; for (let i = 0; i < 4; i++) spot(WAY[i], camera, f, lane, go * i / 3); spot(NEXT[1], camera, f, lane, min(go, 0.6));
       if (here.d > 0.5 && WAY[3].d > 0.5) { const s = k * f / here.d;
         if (way || by(s * NOWSIGN.touch, 0, 1, NEXT, body) > 0 || by(s * NOWSIGN.soon, 0, 1, WAY, body) > 0) { const R = s * NOWSIGN.rim, high = min(by(R, 0, 1), max(0, NOWSIGN.high - here.y)); let on = Infinity, back = Infinity, ax = 0, ay = 0;
           if (lane) { spot(aim, camera, f, lane, -0.1); ax = aim.x - here.x; ay = aim.y - here.y; const n = Math.hypot(ax, ay); if (n * here.d / f > 0.05) { ax /= n; ay /= n; on = by(R, ax, ay, LAST); back = by(R, -ax, -ay); } }
@@ -141,10 +141,10 @@ export function makeNowSign(root, { flatMat, stepAt = null, me = null }) {
   }
   /** The top wire: all the signs of the row stand up by one amount, or none does. Up as soon as he will cover one of the next three on its way to its press (now.due, fence/now/grammar.js: how far ahead of his feet each will be), so a sign is up there before its turn comes. Down, slowly, once all three are well clear of him. */
   const here1 = { x: 0, y: 0, d: 1 }, HERE = [here1], THERE = WAY.slice(0, 3), ONE = [{ from: 0, to: 0 }];
-  function row(o, camera, lane, job, to, dt, still, due) {
+  function row(o, camera, lane, job, to, dt, still, due, pace) {
     const f = 1 / Math.tan(camera.fov * Math.PI / 360); let on = false;
     if (lane && figure(camera, f, lane)) {
-      const k = place(o, camera, 0, null, null) / (o.big || 1), tall = job === 'ties' ? SIGN.post : 1, P = whose.obj.position, rel = (at.x - P.x) * lane.ux + (at.z - P.z) * lane.uz; if (!due?.length) { due = ONE; ONE[0].to = rel - (to > 0 && !still ? DIAL[job].pace * to : 0); }
+      const k = place(o, camera, 0, null, null) / (o.big || 1), tall = job === 'ties' ? SIGN.post : 1, P = whose.obj.position, rel = (at.x - P.x) * lane.ux + (at.z - P.z) * lane.uz; if (!due?.length) { due = ONE; ONE[0].to = rel - (to > 0 && !still ? (pace || DIAL[job].pace) * to : 0); }
       spot(here1, camera, f, lane, 0); const e = camera.matrixWorld.elements, view = e[8] * lane.ux + e[10] * lane.uz; if (Math.abs(view - down1) > 0.12) { down1 = 9; wait1 = job === 'ties' ? 0.4 : 0; } const first = NOWSIGN.row[down1 < 9 ? 2 : 0], near = still ? NOWSIGN.touch : down1 < 9 ? NOWSIGN.row[4] : NOWSIGN.soon; let need = false, clear = true, want = 0; if (here1.d > 0.5) {
         for (let j = to > 0 || still ? 0 : 1; j < due.length; j++) { const a = j ? due[j].from : rel; for (let i = 0; i < 4; i++) spot(WAY[i], camera, f, lane, rel - a - (due[j].to - a) * i / 3); if (WAY[0].d < 0.5 || WAY[3].d < 0.5) continue; const s = k * f / WAY[3].d; need ||= by(s * first, 0, 1, WAY, usual) > 0 || by(s * near, 0, 1, WAY, body) > 0; clear &&= !by(s * NOWSIGN.row[1], 0, 1, WAY, usual) && !by(s * NOWSIGN.rim, 0, 1, THERE, usual) && !by(s * NOWSIGN.row[1], 0, 1, WAY, body); want = max(want, by(s * tall * NOWSIGN.rim, 0, 1, WAY, usual)); }      // as high as a post's big ring wants, so that the row does not hop at a post
         const s = k * f / here1.d; if (!need && by(s * near, 0, 1, HERE, body) > 0) { need = true; if (!up1) wait1 = 1.2; } clear &&= !by(s * NOWSIGN.row[1], 0, 1, HERE, body) && !(job === 'ties' && by(s * NOWSIGN.row[3], 0, 1, LAST, bent)); want = max(want, by(s * tall, 0, 1, HERE, body)); free1 = clear ? free1 + dt : 0; if (!up1 && need) { up1 = true; high1 = 0; if (down1 < 9) wait1 = Infinity; } else if (up1 && clear && free1 > wait1 && !(still && was)) { up1 = false; down1 = view; } if (up1) high1 = max(high1, want);
@@ -182,7 +182,7 @@ export function makeNowSign(root, { flatMat, stepAt = null, me = null }) {
       if (tail && (!over || tail.last.age > SIGN.freeze / 1000 + NOWSIGN.fade)) tail = null; now ||= tail; if (!now && !mem.now) return null;
       const had = mem.now, O = readSign(now, G, mem); if (mem.now !== had) { up1 = false; high1 = 0; wait1 = now?.job === 'ties' ? 0.4 : 0; down1 = 9; } if (!now && !had) return null; hide(); if (!now) { was = false; word(O.word, camera, 0); return O; }
       if (O.fresh) { const K = mem.kept; if (K && !(held.at && held.at.x === K.x && held.at.y === K.y && held.at.z === K.z)) { held.x = cur.x; held.y = cur.y; if (!UPWARD.has(now.job)) rest(); } held.at = K; }      // the click of a hog ring is the same piece again
-      const main = now.bars ? null : O.rings[0].on ? O.rings[0] : O.arc.on && !O.arc.old ? O.arc : null; if (main) moveClear(main, camera, O.lift, lane, now.job, now.marks[0]?.to ?? 0, dt, now.state === 'start', now.due); else rest(); was = !!main;      // the posts (now.bars) have a camera of their own that keeps the post in sight
+      const main = now.bars ? null : O.rings[0].on ? O.rings[0] : O.arc.on && !O.arc.old ? O.arc : null; if (main) moveClear(main, camera, O.lift, lane, now.job, now.marks[0]?.to ?? 0, dt, now.state === 'start', now.due, now.pace); else rest(); was = !!main;      // the posts (now.bars) have a camera of their own that keeps the post in sight
       O.rings.forEach((o, i) => { if (!o.on) return; const { m, u } = two[i]; m.visible = true; place(o, camera, O.lift, m, stems[i], i && !UPWARD.has(now.job) ? null : cur); u.uR.value = o.r; u.uA.value = o.a * (NOWSIGN.rest + (1 - NOWSIGN.rest) * o.lit / 2); u.uGlow.value = max(o.lit / 2, i ? 0 : O.glow); u.uC.value.set(o.color); u.uMark.value = i ? 0.6 : 1; });
       for (let i = 1; i < two.length; i++) if (two[i - 1].m.visible && two[i].m.visible) two[i].u.uA.value *= apart(two[i - 1].m, two[i].m, camera);
       if (O.freeze.on) { const o = O.freeze, { m, u } = freeze; m.visible = true; place(o, camera, O.lift, m, stems[3], held); u.uR.value = o.r; u.uA.value = o.a; u.uGlow.value = o.lit / 2; u.uC.value.set(o.color); }

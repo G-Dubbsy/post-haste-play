@@ -9,11 +9,11 @@
 // each board of the bay, 99 where none is on yet. b.pan = 1 once a board is on (it is a wall then); b.q when the bay is full.
 // Two players can each take part of the same run (from, to: bays, in run order).
 // Since round 30, for a player on his own feet (handy() in fence/now/grammar.js): onHisFeet(), at the end of this file. Everybody else gets what stands above it, unchanged.
-import { clamp, lerp, lane, brake, wob, stride, tapped, handOn, shaky } from './common.js';
+import { clamp, lane, brake, wob, stride, tapped, handOn, shaky } from './common.js';
 import { beatQ, beatBands, fallBands, note, row, tighten } from '../grade.js';
 import { standOn } from '../route.js';
 import { boardsIn } from '../wood.js'; import { VARY, how as how1, count, isShort } from '../vary.js';
-import { GRADES, PERFECT, LETGO } from '../grade.js'; import { handy, bandsOf, wideOf, gradeAt, logPress, bestSide } from '../now/grammar.js'; import { BOARD, SIGN, GRAB, LANE as WALK } from '../now/dials.js';
+import { GRADES, PERFECT, LETGO } from '../grade.js'; import { handy, bandsOf, wideOf, gradeAt, logPress, bestSide } from '../now/grammar.js'; import { BOARD, SIGN, GRAB, LANE as WALK } from '../now/dials.js'; import { toolOf } from '../now/tool.js';
 
 const LANE = 2.1, HAND = 1.0, EMPTY = 99;
 /** How good one board is from what it left behind. */
@@ -113,7 +113,8 @@ export function marksIn(at, spots, pitch) {
 }
 
 function onHisFeet(ctx, run, { f, L, P, beats, W, land, finish, from, to, rev, seed }) {
-  const v = P.pitch * BOARD.rate, y = Math.min(f.spec.height - 0.7, 4.6), end = beats.at(-1)?.s ?? 0, open = beats.map((o, i) => i).filter((i) => beats[i].b.wb[beats[i].k * 3] === EMPTY);      // some may be on already from the other end
+  let T = toolOf(ctx, 'board'), v = P.pitch * BOARD.rate * T.pace;      // the nailer in his hands, or hammer and nails: how fast the boards go on
+  const y = Math.min(f.spec.height - 0.7, 4.6), end = beats.at(-1)?.s ?? 0, open = beats.map((o, i) => i).filter((i) => beats[i].b.wb[beats[i].k * 3] === EMPTY);      // some may be on already from the other end
   // ---- the marks
   const spots = []; for (let j = from; j < to; j++) { const b = f.bays[run.bays[j]], n = partsOf(b.wb.length / 3); for (let k = 0; k <= n; k++) { const s = run.at[j] + b.len * k / n; spots.push(rev ? run.len - s : s); } }
   const found = open.length ? marksIn(open.map((i) => beats[i].s), spots, P.pitch) : { marks: [], tail: false }, M = found.marks.map((k) => ({ i: open[k], s: beats[open[k]].s, bay: beats[open[k]].b, tail: false, step: -1 }));
@@ -127,7 +128,7 @@ function onHisFeet(ctx, run, { f, L, P, beats, W, land, finish, from, to, rev, s
   Object.assign(P, { now, walks: true, frame: false, marks: M }); if (!P.done) P.hand = hand;
 
   const where = (o, s) => { const [x, z] = L.at(s); o.x = x; o.z = z; return o; }, place = () => ({ x: ring.x, y, z: ring.z });
-  const aim = () => { const jump = handOn(ctx, 'board').jump, b = bandsOf(BOARD.best.map((w, k) => lerp(w, BOARD.rusty[k], jump)), { wide: wideOf(ctx, 'board') }); for (let e = 0; e < 2; e++) for (let k = 0; k < 4; k++) now.bands[e][k] = b[e][k]; now.hot = isShort(ctx, 'board'); };
+  const aim = () => { const b = bandsOf(T.win(BOARD.best), { wide: wideOf(ctx, 'board') }); for (let e = 0; e < 2; e++) for (let k = 0; k < 4; k++) now.bands[e][k] = b[e][k]; now.hot = isShort(ctx, 'board'); };
   const dots = () => { const b = (M[m] || M.at(-1))?.bay; now.dots.length = 0; for (const o of M) if (o.bay === b && !o.tail) now.dots.push(o.step); };
   /** One that somebody else put on in the meantime is passed over. */
   const skip = () => { while (P.beat && P.beat.b.wb[P.beat.k * 3] !== EMPTY) P.beat = beats[++P.i] || null; if (!P.beat && !P.done) finish(); };
@@ -145,7 +146,7 @@ function onHisFeet(ctx, run, { f, L, P, beats, W, land, finish, from, to, rev, s
   }
 
   function start(player) {
-    begun = true; const s = L.along(player), r = (player.x - L.ox) * L.rx + (player.z - L.oz) * L.rz; if (Math.abs(r) > 0.5) L.st = r < 0 ? -1 : 1;
+    begun = true; T = toolOf(ctx, 'board'); lane.v = v = P.pitch * BOARD.rate * T.pace; now.tool = T.title; const s = L.along(player), r = (player.x - L.ox) * L.rx + (player.z - L.oz) * L.rz; if (Math.abs(r) > 0.5) L.st = r < 0 ? -1 : 1;
     lane.nx = L.rx * L.st; lane.nz = L.rz * L.st; lane.lo = Math.min(0, P.beat.s) - REACH; lane.grab = { s: s + clamp(clamp(P.beat.s - REACH, lane.lo, lane.hi) - s, -GRAB.slide, GRAB.slide), t: GRAB.secs }; where(ring, P.beat.s); ctx.emit('jobOpen', place()); aim(); dots();
   }
   function shut(player) { now.state = 'done'; now.left = 'Left off here'; now.marks.length = 0; now.hold = null; now.lit = 0; P.quit = true; if (player?.lane === lane) player.lane = null; ctx.emit('jobLater', { ...place(), text: now.left }); }
@@ -157,7 +158,7 @@ function onHisFeet(ctx, run, { f, L, P, beats, W, land, finish, from, to, rev, s
   P.leave = (player) => { if (!P.done && !P.quit) shut(player); };
   P.update = (dt, { input, player }) => {
     if (P.done || P.quit) return; if (P.fresh && begun && !lane.grab) P.fresh = false;      // the start press counts for boards: the plate says hold Space and walk, so he who does just that gets boards as soon as he stands there
-    P.t += dt; last.age += dt; late = input.late || 0; player.mode = 'walk'; player.pose = 'tie'; player.carry = ctx.has?.('nailer') === false ? 'hammer' : 'nailer'; player.path = null;
+    P.t += dt; last.age += dt; T.spent(); late = input.late || 0; player.mode = 'walk'; player.pose = 'tie'; player.carry = ctx.has?.('nailer') === false ? 'hammer' : 'nailer'; player.path = null;
     const held = !!(input.act?.down || input.alt?.down); if (!held) armed = true; const down = armed && held; if (!begun) start(player); player.lane = lane;
     skip(); if (P.done) return over(player); while (M[m] && M[m].i < P.i) { m++; soon = null; }      // somebody else has put that board on: what he did before it is not told at the next
     const s = L.along(player), r = (player.x - L.ox) * L.rx + (player.z - L.oz) * L.rz; if (lane.push >= WALK.away - 1e-6 || Math.abs(r) > AWAY || s < (now.state === 'go' ? Math.min(hand, P.beat.s) : P.beat.s) - AWAY || s > L.len + AWAY) return shut(player);

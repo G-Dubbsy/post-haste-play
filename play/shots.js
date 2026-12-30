@@ -7,8 +7,10 @@ import { riseAt } from '../shared/rise.js';
 const { min, max, hypot, exp, sin, cos } = Math, clamp = (v, a = 0, b = 1) => max(a, min(b, v)), lerp = (a, b, t) => a + (b - a) * t;
 export function makeShots({ cam, view, world, build, me, folk = () => [] }) {
   const p = new THREE.Vector3(), l = new THREE.Vector3(), L3 = new THREE.Vector3(), wantP = new THREE.Vector3(), wantL = new THREE.Vector3(), eye = new THREE.Vector3(), p0 = new THREE.Vector3(), q0 = new THREE.Quaternion(), dir = new THREE.Vector3();
-  let held = false, back = 0, kick = 0, t = 0, yaw = 0, pitch = 0, idle = 9, reach = 1, fov = 58, glide = -1, duck = 0, over = 0, cut = false;
+  let held = false, back = 0, kick = 0, t = 0, yaw = 0, pitch = 0, idle = 9, reach = 1, fov = 58, glide = -1, duck = 0, over = 0, cut = false, leapt = false;
   const sides = build.fence.sides, long = sides.reduce((a, s) => a + s.len, 0);
+  /** He has walked along it himself by now, and told them he is done (play/handover.js): a short look, and the card. Pages that end by themselves have the long one. */
+  const LOOK = { run: 2.6, back: 1.5, feet: 46 }, brief = () => !!build.told;
   const along = (d, r) => { d = clamp(d, 0, long - 0.01); let i = 0; while (d > sides[i].len) d -= sides[i++].len; const s = sides[i]; return [s.ax + s.ux * d + s.nx * r, s.az + s.uz * d + s.nz * r]; };
 
   /** The end: low along the steel with the sun coming through it, then stand back. Returns false once it is over. */
@@ -18,10 +20,16 @@ export function makeShots({ cam, view, world, build, me, folk = () => [] }) {
       const dx = (o.ox - o.ix) / 14, dz = (o.oz - o.iz) / 14; let at = null; for (const [r, s] of [[12, 8], [12, -8], [7, 9], [7, -9], [4, 7], [4, -7]]) { const x = o.ox + dx * r - dz * s, z = o.oz + dz * r + dx * s; if (!at || (world.free(x, z, 1.5) && !at[2])) at = [x, z, world.free(x, z, 1.5)]; }
       wantP.set(at[0], 8, at[1]); wantL.set((o.ix + o.ox) / 2, 2, (o.iz + o.oz) / 2); if (!cut) { cut = true; p.copy(wantP); l.copy(wantL); } return 3;
     }
-    glide += dt; const T = clamp(long / 11, 12, 17), k = clamp((glide - 0.8) / T), e = k * k * (3 - 2 * k), d = long * (1 - e), [x, z] = along(d + 3, 6.4 - 1.4 * sin(e * 3.14)), [lx, lz] = along(d - 15, 0.4);
+    glide += dt; if (brief()) return briefShot(); const T = clamp(long / 11, 12, 17), k = clamp((glide - 0.8) / T), e = k * k * (3 - 2 * k), d = long * (1 - e), [x, z] = along(d + 3, 6.4 - 1.4 * sin(e * 3.14)), [lx, lz] = along(d - 15, 0.4);
     wantP.set(x, 4.8 + 1.2 * cos(e * 6.28), z); wantL.set(lx, 3.3, lz);
     if (k >= 1) { const s = sides.reduce((a, b) => (b.len > a.len ? b : a)), a = clamp((glide - 0.8 - T) / 3), m = s.len * 0.45; wantP.set(s.ax + s.nx * lerp(5, 20, a) + s.ux * 14, lerp(5, 7.5, a), s.az + s.nz * lerp(5, 20, a) + s.uz * 14); wantL.set(s.ax + s.ux * m, 2.6, s.az + s.uz * m); return 1.1; }
     return 2;
+  }
+  /** The last of the longest side, a slow walk's worth of it, and a step back to see it all. */
+  function briefShot() {
+    const s = sides.reduce((a, b) => (b.len > a.len ? b : a)), k = clamp(glide / LOOK.run), e = k * k * (3 - 2 * k), a = clamp((glide - LOOK.run) / LOOK.back), run = min(LOOK.feet, s.len * 0.6), d = s.len / 2 + run * (0.5 - e), r = lerp(7, 20, a * a * (3 - 2 * a)), look = d - 15 * (1 - a);
+    wantP.set(s.ax + s.ux * d + s.nx * r, lerp(4.8, 7.5, a), s.az + s.uz * d + s.nz * r); wantL.set(s.ax + s.ux * look + s.nx * 0.4, lerp(3.3, 2.6, a), s.az + s.uz * look + s.nz * 0.4);
+    if (!leapt) { leapt = true; if (p.distanceTo(wantP) > 45) { p.copy(wantP); l.copy(wantL); } } return 3;      // he stands at the front door: there at once, not through the house
   }
   function passShot() {
     const P = build.pass, st = me.state, c = P.cam?.() || { dist: 14, height: 7, yaw: 0, look: null, k: 2 }, L = P.lane, h = L ? Math.atan2(-L.ux, -L.uz) : st.heading;
@@ -56,5 +64,5 @@ export function makeShots({ cam, view, world, build, me, folk = () => [] }) {
     cam.position.copy(eye); cam.position.x += sin(w) * s; cam.position.y += sin(w * 1.37 + 1) * s; cam.up.set(0, 1, 0); cam.lookAt(l.x, ly + sin(w * 1.1) * s * 0.5, l.z); me.person.mesh.visible = true;
     fov += ((cam.aspect < 0.9 ? 66 : 53) - fov) * (1 - exp(-dt * 3)); if (Math.abs(cam.fov - fov) > 0.02) { cam.fov = fov; cam.updateProjectionMatrix(); }
   }
-  return { update, get glided() { const T = clamp(long / 11, 12, 17); return glide > T + 4; }, get gliding() { return glide >= 0; } };
+  return { update, get glided() { if (brief()) return glide > LOOK.run + LOOK.back + 0.4; const T = clamp(long / 11, 12, 17); return glide > T + 4; }, get gliding() { return glide >= 0; } };
 }

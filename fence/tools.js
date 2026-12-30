@@ -18,7 +18,7 @@ export const toolFor = (kind, phase) => TASK[kind]?.[phase] ?? TASK[kind]?.['*']
 const { min, max } = Math;
 /** Ties, for a player on his feet: his hands stay on the tie he has just made while the hook turns (on a post until its five ties are on), then go over to the next one, stretched out ahead of him. */
 function tieHands(now, m, H, H0) {
-  const L = now.last, post = L?.big > 1 && !L.miss, t = post ? TIES.zip : L?.miss ? 0 : 0.12, v = L ? max(0, min(1, (L.age - t) / (post ? 0.09 : 0.16))) : 1, u = v * v * (3 - 2 * v), top = H - 0.05, y = post ? max(H0 + 1, top - min(1, L.age / TIES.zip) * (H - H0 - 1)) : top;
+  const L = now.last, post = L?.big > 1 && !L.miss, zip = now.zip || TIES.zip, t = post ? zip : L?.miss ? 0 : 0.12, v = L ? max(0, min(1, (L.age - t) / (post ? 0.09 : 0.16))) : 1, u = v * v * (3 - 2 * v), top = H - 0.05, y = post ? max(H0 + 1, top - min(1, L.age / zip) * (H - H0 - 1)) : top;
   return u >= 1 ? { x: m.x, y: top, z: m.z } : { x: L.x + (m.x - L.x) * u, y: y + (top - y) * u, z: L.z + (m.z - L.z) * u };
 }
 /** The end of a side's walk nearest the hand of whoever is on it. */

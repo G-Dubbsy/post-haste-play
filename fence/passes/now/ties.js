@@ -45,12 +45,12 @@ export function makeTiesNow(ctx, run, rev = false) {
   }
   /** The five ties of a post, one after the other, the first with the press. all: no waiting (he left, or he is at the next post already). */
   function zip(dt, all = false) {
-    const z = P.zip; if (!z) return; z.k = all ? 1 : z.k + dt / TIES.zip; const n = min(ONPOST, 1 + floor(z.k * (ONPOST - 1) + 1e-6));
+    const z = P.zip; if (!z) return; z.k = all ? 1 : z.k + dt * K / TIES.zip; const n = min(ONPOST, 1 + floor(z.k * (ONPOST - 1) + 1e-6));
     while (z.n < n) { z.n++; z.post.ties = z.n; if (!all) ctx.emit('tie', { x: z.post.x, y: H0 + (H - H0) * (1 - z.n / TALL), z: z.post.z, q: z.q, zip: z.n, quick: 1 }); } if (z.k >= 1) P.zip = null;
   }
 
-  const R = makeRun({ ctx, job: 'ties', name: 'Tie the mesh', pieces, i0, L, commit, perk: f.perk?.ties ?? 1, seed: run.id ?? 0 }); P.now = R.now;
-  R.now.shot = { tool: { name: 'twister' }, post: false, posts: [false, false], way: 1, spin: 0, next: [null, null], loose: 0, tail: 0, od: f.spec.od.rail, odPost: 0, black: f.spec.colour === 'black' };
+  const R = makeRun({ ctx, job: 'ties', name: 'Tie the mesh', pieces, i0, L, commit, perk: f.perk?.ties ?? 1, seed: run.id ?? 0 }); P.now = R.now; const K = R.tool.pace;      // the pliers' pace: the hook turns by it, and the ties run down a post by it
+  R.now.zip = TIES.zip / K; R.now.shot = { tool: { name: 'twister' }, post: false, posts: [false, false], way: 1, spin: 0, next: [null, null], loose: 0, tail: 0, od: f.spec.od.rail, odPost: 0, black: f.spec.colour === 'black' };
 
   // ---- 4. each step
   P.enter = (st) => { standOn(f, L, st, TIES.lane); return L.at(max(0, P.hand), L.st * TIES.lane); };
@@ -64,10 +64,10 @@ export function makeTiesNow(ctx, run, rev = false) {
 
   // ---- 5. what is shown
   /** The close-up (view/shots/ties.js). spin: 0 the hook waits, over 0 from the picture of the press on, 1 the tie is done, and back to 0. While it is over 0, post, loose and tail are the tie's he has just made, else the next one's.
-   *  next: seconds to the next two pieces, null where there is none; posts: is each of them a post. way: -1 when he walks to the left as he sees the fence. */
+   *  next: seconds to the next two pieces, null where there is none, as they would be at the pace in dials.js: so the picture is the same with every tool, only slower or faster; posts: is each of them a post. way: -1 when he walks to the left as he sees the fence. */
   function shown() {
-    const S = R.now.shot, turns = was.post ? TIES.zip : SPIN, made = spun < turns + (was.post ? 0 : LOOK), p = made ? was : R.next || was, k = R.i; S.spin = made ? min(1, max(0.02, spun / turns)) : 0; S.way = (L.ux * L.rz - L.uz * L.rx) * L.st < 0 ? -1 : 1; S.tail = tail; S.post = !!p.post; S.loose = p.loose; if (p.post) S.odPost = odOf(f, p.post);
-    for (let j = 0; j < 2; j++) { S.next[j] = R.secs(k + j); S.posts[j] = !!pieces[k + j]?.post; }
+    const S = R.now.shot, turns = (was.post ? TIES.zip : SPIN) / K, made = spun < turns + (was.post ? 0 : LOOK / K), p = made ? was : R.next || was, k = R.i; S.spin = made ? min(1, max(0.02, spun / turns)) : 0; S.way = (L.ux * L.rz - L.uz * L.rx) * L.st < 0 ? -1 : 1; S.tail = tail; S.post = !!p.post; S.loose = p.loose; if (p.post) S.odPost = odOf(f, p.post);
+    for (let j = 0; j < 2; j++) { { const to = R.secs(k + j); S.next[j] = to === null ? null : to * K; } S.posts[j] = !!pieces[k + j]?.post; }
   }
   const G = { x: 0, y: H, z: 0, on: true, label: '', now: R.now }; P.guide = () => { const p = R.next || was; G.x = p.x; G.z = p.z; return G; };
   shown(); return P;

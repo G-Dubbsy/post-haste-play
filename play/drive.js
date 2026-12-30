@@ -2,6 +2,7 @@
 //
 //   route: from play/route.js, or null (no drive: ?drive=0, or the friend, whose host has it)
 //   const drive = makeDrive({ S, route, truck, trailer, me, build, scene });
+//   seated: he skips it from the driver's seat only: on foot nothing changes round him (Career, play/careerplay.js)
 //   drive.step(dt)   fixed step while it lasts. drive.on: still driving. drive.hint(K): { h, mark, loud } for the bottom line.
 // Its own clock: never the build clock, never the medal. A tip for a quick drive, $100 more when nothing fell off.
 // Hold Enter to skip it (parked at the curb, no tip). Stuck for 12 s: it says so.
@@ -11,7 +12,7 @@ import { thePad } from '../shared/pads.js';
 
 const { hypot, sin, cos, abs, max, min, round } = Math;
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-export function makeDrive({ S, route, truck, trailer, me, build, scene, most = { quick: 150, clean: 100 }, say = () => {}, look = () => {} }) {
+export function makeDrive({ S, route, truck, trailer, me, build, scene, most = { quick: 150, clean: 100 }, seated = false, say = () => {}, look = () => {} }) {
   const T = S.truck, C = S.customer, num = S.num, addr = `${num} ${S.name}`;
   const box = { x: T.x, z: T.z, h: T.heading, hl: 34, hw: 9 };
   // the parking box: orange paint on the road, glowing while you're on your way
@@ -43,7 +44,7 @@ export function makeDrive({ S, route, truck, trailer, me, build, scene, most = {
       { const rest = (k) => { let d = hypot(p[k][0] - s.x, p[k][1] - s.z); for (let j = k; j < p.length - 1; j++) d += hypot(p[j + 1][0] - p[j][0], p[j + 1][1] - p[j][1]); return d; }; for (let k = p.length - 1; k > wp; k--) if (rest(k) < rest(wp) - 20) { wp = k; break; } }      // took a short cut: the arrow follows
       const d = left(); if (d < best - 5) { best = d; still = 0; } else still += dt;
       const pad = !!thePad()?.buttons[9]?.pressed; if (pad && !padHeld) held = 1e-6; else if (!pad && padHeld) held = 0; padHeld = pad;
-      if (held > 0) { held += dt; if (held > 0.9) { D.skip(); return; } }
+      if (held > 0 && seated && me.on !== truck) held = 0; if (held > 0) { held += dt; if (held > 0.9) { D.skip(); return; } }
       if (abs(s.speed) < 1.5 && (inBox(s.x, s.z) || onLot(s.x, s.z)) && hypot(s.x - T.x, s.z - T.z) < 90) D.end(false);
       mat.opacity = 0.18 + 0.1 * (0.5 + 0.5 * sin(t * 4));
     },
@@ -51,6 +52,7 @@ export function makeDrive({ S, route, truck, trailer, me, build, scene, most = {
       if (!on) return null; const p = route.points[wp], last = wp === route.points.length - 1, d = round(left() / 10) * 10, mark = [p[0], last ? 4 : 8, p[1], addr, last ? `${addr}, ${d.toLocaleString('en-CA')} ft` : `${addr}, ${d.toLocaleString('en-CA')} ft`];
       if (truck.taken) return { h: held > 0 ? 'Not while your friend is driving' : '', mark };      // the friend at the wheel: just the way there
       if (held > 0) return { h: 'Skipping the drive…', mark, loud: true };
+      if (seated && me.on !== truck) return { h: hypot(me.state.x - truck.state.x, me.state.z - truck.state.z) > 6 ? 'Back to the truck' : '', mark: [truck.state.x, 8, truck.state.z, 'Truck'], loud: false };
       if (still > 12 || me.on !== truck) return { h: me.on !== truck && hypot(me.state.x - truck.state.x, me.state.z - truck.state.z) > 6 ? `Back to the truck. ${K('hold Enter', 'skip the drive')}` : K('hold Enter', 'skip the drive'), mark: me.on === truck ? mark : [truck.state.x, 8, truck.state.z, 'Truck'], loud: still > 12 };
       return { h: last && d < 200 ? 'Park in the orange box' : '', mark };
     },

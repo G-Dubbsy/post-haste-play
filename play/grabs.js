@@ -69,7 +69,7 @@ export function makeGrabs({ me, world, truck, trailer, rigs, yard, kit, load, ha
   function step(m, L) {
     const h = m.state.heading, c = cos(h), s = sin(h), back = (d) => (d.x - m.state.x) * s + (d.z - m.state.z) * c, left = (d) => (d.x - m.state.x) * c - (d.z - m.state.z) * s, D = m.doorsAt(); if (m === truck) return D.find((d) => left(d) < 0) || D[0];
     if (m.kind === 'ex' || m.kind === 'loader') {      // these two are climbed on from the front: a front corner past the arms, then in front, then the side toward the front. Only then anywhere else
-      const X = m.solid.hx, Z = m.solid.hz + 1.3, put = (x, z) => ({ side: sign(x), x: m.state.x + x * c - z * s, z: m.state.z - x * s - z * c }), gapAt = (d) => (world.free(d.x, d.z, 0.85) ? roomAt(d, L) : -1);
+      const X = m.solid.hx, Z = m.solid.hz + 1.3, put = (x, z) => ({ side: sign(x), x: m.state.x + x * c - z * s, z: m.state.z - x * s - z * c }), gapAt = (d) => (world.free(d.x, d.z, 0.85) && !world.cross?.(m.state.x, m.state.z, d.x, d.z) ? roomAt(d, L) : -1);      // never on the far side of a fence
       for (const T of [[put(-X, Z), put(X, Z), put(0, Z)], [put(-X - 1.4, Z * 0.5), put(X + 1.4, Z * 0.5)], D]) { let b = null, bs = 2.58; for (const d of T) { const n = gapAt(d); if (n > bs + 0.01) { bs = n; b = d; } } if (b) return b; } return D[0];
     }
     D.sort((a, b) => back(b) - back(a)); const wide = max(...D.map((d) => abs(left(d)))), long = back(D[0]); for (const [x, z] of [[-1, 0.9], [1, 0.9], [-1, 0], [1, 0], [-1, -0.7], [1, -0.7], [-0.5, 1.5], [0.5, 1.5], [-1.5, 0.5], [1.5, 0.5], [-1.5, -0.4], [1.5, -0.4], [0, 1.9], [-1.4, 1.4], [1.4, 1.4]]) D.push({ side: sign(x), x: m.state.x + x * wide * c + z * long * s, z: m.state.z - x * wide * s + z * long * c });

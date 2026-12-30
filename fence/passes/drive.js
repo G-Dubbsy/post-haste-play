@@ -26,9 +26,9 @@ import { clamp, lerp, ramp, lane, brake, wob, pullTo, handOn, jumps } from './co
 import { makeOf, tallOf, byMachine, driveDepth } from '../driven.js';
 import { leanRight, setLeanRight, lineQ, refit, isTall } from '../model.js';
 import { RUNGS, backAt } from '../../actors/rungs.js';
-import { PERFECT, GOOD, stepOf, beatBands, beatQ, fallBands, note, row, tighten, capped, zone } from '../grade.js';
+import { GRADES, PERFECT, GOOD, stepOf, beatBands, beatQ, fallBands, note, row, tighten, capped, zone } from '../grade.js';
 import { VARY, beaten, beatIn, dealt, isShort, graded } from '../vary.js';
-import { handy, gradeAt } from '../now/grammar.js'; import { POST } from '../now/dials.js'; import { postNow, ring as putRing, clear, answer, older } from '../now/postsigns.js';
+import { handy, gradeAt } from '../now/grammar.js'; import { toolOf, widen } from '../now/tool.js'; import { POST } from '../now/dials.js'; import { postNow, ring as putRing, clear, answer, older } from '../now/postsigns.js';
 import { vary } from '../../play/groove.js';
 
 export { driveDepth };
@@ -64,8 +64,8 @@ export const LADDER = { over: [7.7, 6.9], reach: [6.1, 5.5], handle: [0.55, -0.8
 const HIGH = new WeakMap();
 export function ladderHigh(f) { if (!HIGH.has(f)) { let n = 0; for (const p of f.posts) if (p.driven) n = max(n, stepFor(f, { ...p, state: 'stake' }, true)); HIGH.set(f, max(5, n + 1.2)); } return HIGH.get(f); }
 export { stepOut } from '../../actors/rungs.js';
-/** The machine: how far from the post it stands, how far its arm sits to one side, how fast it rolls and turns, and what it changes in DRIVE. */
-export const MACH = { loader: { reach: 6.9, side: 0, seat: [0, 2.95, 0.35] }, ex: { reach: 8.2, side: 0.55, seat: [-1.32, 2.5, 0.2] }, roll: 9, turn: 2.6, beat: 0.42, tune: { drift: 2.1, run: 0.3, feet: 0.85 } };
+/** The machine: how far from the post it stands, how far its arm sits to one side, how fast it rolls and turns, and what it changes in DRIVE. body: half its width and length, what has to be clear of everything solid (roomFor). */
+export const MACH = { loader: { reach: 6.9, side: 0, seat: [0, 2.95, 0.35], body: [2.95, 3.85] }, ex: { reach: 8.2, side: 0.55, seat: [-1.32, 2.5, 0.2], body: [2.8, 3.7] }, roll: 9, turn: 2.6, beat: 0.42, tune: { drift: 2.1, run: 0.3, feet: 0.85 } };
 // What the ground does to a post going in. fast: speed. grip: how far down before it starts to hold and when it is solid. drift: wander.
 const FEEL = {
   loam: {},
@@ -121,9 +121,14 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
   const across = pusher(-L.uz, L.ux, 'mx'), along = (p) => (p.mx - L.ox) * L.ux + (p.mz - L.oz) * L.uz, rig = () => rigOf(f, side), K = () => MACH[rig().kind] || MACH.loader;
   /** Which side of the line the machine works from: the yard side, unless there is no room for it there. */
   let lat = mach ? (() => { const r = K().reach, ok = (k) => !f.freeAt || mine.every((p) => { const [x, z] = L.at(along(p), k * r); return f.freeAt(x, z); }); return r * (ok(L.inR) || !ok(-L.inR) ? L.inR : -L.inR); })() : 0;
-  const tool = () => { P.gas = mach || (ctx.has?.('pounder') ?? true); const k = () => ctx.pace?.('drive') ?? 1; return P.gas ? (mach ? 1 : Y.first === 'hand' && Y.hand ? lerp(Y.hand, 1, k()) : k()) : Y.hand ?? k(); };      // which driver he has, and how fast it goes with it. Posts that go in well by hand: every level of the gas pounder still beats that
+  let TL = null; const tool = () => { P.gas = mach || (ctx.has?.('pounder') ?? true); if (N && !mach) { TL = toolOf(ctx, 'drive'); N.tool = P.gas ? TL.title : 'Hand driver'; } const k = () => (TL ? TL.pace : ctx.pace?.('drive') ?? 1); return P.gas ? (mach ? 1 : Y.first === 'hand' && Y.hand ? lerp(Y.hand, 1, k()) : k()) : Y.hand ?? k(); };      // which driver he has, and how fast it goes with it. Posts that go in well by hand: every level of the gas pounder still beats that
   /** He faces the post, looking down the line. Close to the house he stands past it and looks back: the camera is behind him and must not be in the wall. The machine stands square to the line. */
   const stand = (p) => { const s = along(p); if (mach) return [s + K().side * (lat < 0 ? 1 : -1), s < HOUSE && s + BEHIND < L.len - 0.5 ? -1 : 1]; return s < HOUSE && s + BEHIND < L.len - 0.5 ? [s + BEHIND, -1] : [s - BEHIND, 1]; };
+  /** The machine's place for post p: square to the line where all of it fits (rigFits), else turned round the post as little as it takes: clear of the posts that stand and with room to back out, if there is such a place. from: the machine as it stands, and then it can roll there in a straight line. null: there is none. */
+  let slot = null; const place1 = (p, k, sd = sign(lat || 1)) => { const r = sd * K().reach, e = K().side * (r < 0 ? 1 : -1), c = cos(k), n = sin(k), turn = (x, z) => [p.mx + x * c + z * n, p.mz - x * n + z * c], [ax, az] = turn(L.ux * e, L.uz * e), [x, z] = turn(L.ux * e + L.rx * r, L.uz * e + L.rz * r); return { p, x, z, ax, az, h: atan2(x - ax, z - az), s: (x - L.ox) * L.ux + (z - L.oz) * L.uz, r: (x - L.ox) * L.rx + (z - L.oz) * L.rz }; };
+  const findSlot = (p, from, sd) => { for (const bare of [2, 1, 0]) for (let i = 0; i < 46; i++) for (const q of i ? [place1(p, i * 0.07, sd), place1(p, -i * 0.07, sd)].sort((a, b) => (from ? hypot(a.x - from.x, a.z - from.z) - hypot(b.x - from.x, b.z - from.z) : 0)) : [place1(p, 0, sd)]) if (roomFor(f, q.x, q.z, q.h) && !f.wallTo?.(p.mx, p.mz, q.x, q.z) && (!bare || !i || !onPost(f, q)) && (bare < 2 || backs(f, q)) && (!from || (hypot(q.x - from.x, q.z - from.z) < 9 && (q.how = rolls(f, from, q))))) return q; return null; }, slotOf = (p) => (slot?.p === p ? slot : slot = findSlot(p, null) || place1(p, 0));
+  /** Both places for a post, one from each side of the line, looked at again every so often: something may have come to stand there. */
+  const both = new Map(), bothOf = (p) => { let b = both.get(p); if (!b || P.t - b.t > 1.5) both.set(p, b = { t: P.t, at: [1, -1].map((sd) => findSlot(p, null, sd) || place1(p, 0, sd)) }); return b.at; };
   const tally = () => { P.progress = mine.length ? mine.filter((p) => p.state === 'set').length / mine.length : 1; };
   const sees = (p) => { p.high = (T - P.deep) * 12; p.depth = P.deep; setLeanRight(p, P.lean, L.ux, L.uz); };
   const refits = (p) => { for (const r of f.runs) if (r.posts.includes(p.id)) refit(f, r); };
@@ -159,11 +164,11 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
     p.state = 'post'; P.deep = 0; P.lean = P.bias = P.short ? 0 : p.ground.tilt * 1.6; p.drop = 1; up = 0; sees(p); P.phase = 'stand'; ctx.emit('carryGrab', { x: p.x, y: 2, z: p.z, q: 0.5 });
   };
   /** What it is worth. The live word and the pay both come from here. Too deep costs more than too high: the fence comes out low there. */
-  const small = (b) => tighten(b, HD.spot), worth = (high) => { const q = clamp(0.68 * (1 - ramp(abs(P.lean), 0.6, 6)) + 0.32 * (1 - ramp(abs(high), 0.8, 7)) - 0.3 * ramp(-high, 1.4, 6) - loose); return HD.spot < 1 ? capped(capped(q, P.lean, small(PLUMB)), high, small(DEEP)) : q; };
+  const small = (b) => tighten(b, HD.spot), deeps = () => (HD.deep ? widen(DEEP, HD.deep) : small(DEEP)), /** On his feet with the gas pounder: he is on the ring where the depth bar says PERFECT, at every level (D.ok, an inch and a quarter, with Black). With any other level than Black the post is worth no more than its depth bar says, and PERFECT when both bars do. */ ok = () => (HD.deep ? deeps()[0] : D.ok), byBar = () => HD.deep !== undefined && (HD.spot !== 1 || HD.deep !== 1), worth = (high) => { const q = clamp(0.68 * (1 - ramp(abs(P.lean), 0.6, 6)) + 0.32 * (1 - ramp(abs(high), 0.8, 7)) - 0.3 * ramp(-high, 1.4, 6) - loose); if (byBar()) { const k = zone(high, deeps()), up = zone(P.lean, small(PLUMB)) === PERFECT; return k < PERFECT ? min(q, GRADES[k].q) : up ? max(q, GRADES[PERFECT].from) : capped(q, P.lean, small(PLUMB)); } return HD.spot < 1 ? capped(capped(q, P.lean, small(PLUMB)), high, deeps()) : q; };
   const finish = () => {
-    const p = P.post; if (abs(P.lean) < 0.25) P.lean = 0; if (abs(p.high) <= D.ok) p.high = Math.round(p.high * 40) / 100;      // on the mark, near enough
+    const p = P.post; if (abs(P.lean) < 0.25) P.lean = 0; if (abs(p.high) <= ok()) p.high = Math.round(p.high * 40) / 100;      // on the mark, near enough
     setLeanRight(p, P.lean, L.ux, L.uz); refits(p); p.state = 'set'; p.drop = 0; p.off = 0;
-    const two = vary.on && heldT > 0.8, q = min(1, worth(p.high) + (two ? VARY.two.bonus : 0)); note(abs(P.lean) > 1.5 ? 'leaning' : p.high > 1.4 ? 'too high' : p.high < -1.4 ? 'too deep' : two && stepOf(q) >= GOOD ? 'two on it' : ''); p.setQ = q; graded(ctx, 'drive', q); if (ctx.who !== undefined) p.who = ctx.who; p.q = q * lerp(0.5, 1, lineQ(p));
+    const two = vary.on && heldT > 0.8, far = byBar() ? ok() : 1.4, q = min(1, worth(p.high) + (two ? VARY.two.bonus : 0)); note(abs(P.lean) > 1.5 ? 'leaning' : p.high > far ? 'too high' : p.high < -far ? 'too deep' : two && stepOf(q) >= GOOD ? 'two on it' : ''); p.setQ = q; graded(ctx, 'drive', q); if (ctx.who !== undefined) p.who = ctx.who; p.q = q * lerp(0.5, 1, lineQ(p));
     if (p.lean > 5) ctx.emit('crooked', { x: p.x, y: 3, z: p.z, q: lineQ(p), lean: p.lean });
     ctx.emit('postSet', { x: p.x, y: 0.1, z: p.z, q, terminal: false, driven: true, wood: Y.wood, ...(two ? { two: stepOf(q) + 1 } : {}) }); ctx.hit(q, Y.pay, { x: p.x, y: tall + 0.9, z: p.z });      // pays what the hole and the concrete would have
     next();
@@ -197,7 +202,7 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
   /** The same for a player. up1: the ring of the blow to come is up and not pressed yet. past: the one that just landed can still be pressed, late. A ring he would see for less than POST.seen does not come up. */
   function beat1(input, on, beat, tool) {
     const n = VARY.beat.every[tool], all = n * beat, was = P.be === null ? null : P.at, y = 3.6, p = P.post, lead = min(all, POST.blow); clear(N); if (!ring || !on || all < POST.seen || P.deep > T - VARY.beat.quiet || P.rock) { P.be = null; up1 = past = false; return; }
-    const at = P.at = ((blows - (P.swing >= LAND ? 1 : 0)) % n + P.swing + n - LAND) % n * beat, to = all - at; P.be = at > all * 0.5 ? -to : at; P.all = all; if (was === null) { up1 = to >= POST.seen; past = false; } else if (at < was) { past = up1; up1 = true; } if (past && at * 1000 > POST.beat[3] + mist) past = false;
+    const at = P.at = ((blows - (P.swing >= LAND ? 1 : 0)) % n + P.swing + n - LAND) % n * beat, to = all - at; P.be = at > all * 0.5 ? -to : at; P.all = all; if (was === null) { up1 = to >= POST.seen; past = false; } else if (at < was) { past = up1; up1 = true; } if (past && at * 1000 > N.bands[1][3] + mist) past = false;
     if (input.act?.pressed && was !== null && (past || up1)) { const ms = (past ? at : -to) * 1000, g = gradeAt(ms, N.bands, mist), k = g.step; answer(N, k, g.side, -ms / 1000, lead, p.x, y, p.z); if (past) past = false; else up1 = false; hot = k >= 2 ? k : 0; if (hot) tapped = P.t; if (k === PERFECT) ctx.emit('onBeat', { x: p.x, y, z: p.z }); }
     if (past) putRing(N, -at, lead, p.x, y, p.z); if (up1) putRing(N, to, lead, p.x, y, p.z);
   }
@@ -211,7 +216,7 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
       band = b; if (rock) { knock(b.dir * ROCK.first * (1 - 0.4 * help)); clash(p, 1); ctx.kick(0.5); bang = ROCK.every; P.note = 'A rock! It goes in slowly and kicks over. Push it back'; if (!P.said) { P.said = true; ctx.emit('digNote', { text: 'A rock! Keep going, and push it back plumb' }); } }
       else { knock(b.dir * (b.kind === 'stiff' ? 6 : 15) * (1 - 0.7 * P.grip)); ctx.emit(b.kind === 'brick' ? 'rock' : 'root', { x: p.x, y: 0.2, z: p.z, q: 0.4 }); ctx.kick(0.25); }
     }
-    HD = gas && !mach ? handOn(ctx, 'drive') : STILL;      // the hand driver is slow, not shaky. What kicks the post over comes with a blow too
+    HD = !gas || mach ? STILL : N ? { spot: TL.wide, jump: TL.shake, deep: TL.through } : handOn(ctx, 'drive'); if (N) { const w = HD === STILL ? POST.beat : TL.win(POST.beat); N.bands[0] = N.bands[1] = w; if (!mach && on) TL.spent(); }      // the hand driver is slow, not shaky. What kicks the post over comes with a blow too
     if (HD.jump && on && !rock) { rattle -= dt; if (hit && rattle <= 0) { rattle = max(0, rattle + RATTLES); knock(jumps(p.id + 21, P.t) * RATTLE * HD.jump * (1 - 0.7 * P.grip) * (1 - 0.5 * help)); } }
     if (rock && on) { bang -= dt; if (hit && bang <= 0) { bang = max(0, bang + ROCK.every * (gas ? 1 : 1.3)); clash(p, 0.45); knock(b.dir * (wob(p.id + 11, P.t * 1.7) > -0.25 ? 1 : -0.8) * ROCK.knock * (0.6 + 0.6 * abs(wob(p.id, P.t * 5))) * (1 - 0.4 * help)); ctx.kick(0.3); } }
     sway(dt, input, hit && open ? beat * (gas ? min(1, pace * 1.4) : pace * 1.4) : 0);
@@ -224,10 +229,11 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
     if (mach && !P.on) {      // to the machine, and on
       const R = rig(); player.gas = 0; if (P.phase !== 'mount') { P.phase = 'walk'; P.near = 9; const [x, z] = door(); if (hypot(player.x - R.x, player.z - R.z) > 6.2 && !(foot ? pullTo(P, player, x, z, dt) : goTo(player, x, z))) return; P.phase = 'mount'; up = 0; ctx.emit('step', { surface: 'concrete', x: player.x, y: 1, z: player.z, q: 0.7 }); }
       player.path = { ax: player.x, az: player.z, bx: player.x - (R.x - player.x) * 0.01 + 0.01, bz: player.z, side: 0, max: 0, auto: true }; player.pose = 'idle'; if ((up += dt) < 0.35) return;
-      P.on = R.on = true; h = R.h; player.x = R.x; player.z = R.z; player.heading = h; P.phase = foot ? 'ride' : 'walk'; first = p; if (foot) { player.path = null; climbs = 1.1; return; } const to = L.at(stand(p)[0], lat); if (hypot(to[0] - R.x, to[1] - R.z) > 9) ctx.walk?.go(player, to); return;
+      P.on = R.on = true; h = R.h; player.x = R.x; player.z = R.z; player.heading = h; P.phase = foot ? 'ride' : 'walk'; first = p; if (foot) { player.path = null; climbs = 1.1; return; } const to = [slotOf(p).x, slotOf(p).z]; if (hypot(to[0] - R.x, to[1] - R.z) > 9) ctx.walk?.go(player, to); return;
     }
     if (P.phase === 'ride') return ride(dt, input, player);
-    const [to, way] = stand(p), s = L.along(player), d = to - s, out = abs((player.x - L.ox) * L.rx + (player.z - L.oz) * L.rz - lat); P.near = max(abs(d), out > (mach ? 0.3 : 0.5) ? out : 0);      // along the line and on it
+    const [to0, way] = stand(p), q = mach ? slotOf(p) : null, to = q ? q.s : to0, s = L.along(player), d = to - s; if (q) lat = q.r; const out = abs((player.x - L.ox) * L.rx + (player.z - L.oz) * L.rz - lat); P.near = max(abs(d), out > (mach ? 0.3 : 0.5) ? out : 0);      // along the line and on it
+    if (mach && foot && P.phase === 'walk') return rollTo(dt, player, p, q);
     if (P.phase === 'walk') {
       if (player.up > 0) { player.path = null; return; } if (take) { take = false; f.lad.at = null; P.lad = true; }
       player.pose = 'carry'; player.gas = 0; player.facing = 1; const v = brake(abs(d) + 0.05, mach ? MACH.roll : (P.lad ? 6.5 : 7.5) + 2 * ctx.flow());
@@ -235,10 +241,10 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
       inHand(); player.carry = P.lad ? 'stepladder' : p.state === 'stake' && !mach ? Y.carry : null;
       const beside = mach ? lat : abs(d) > 1.8 ? L.inR * 1.6 : 0; player.path = d >= 0 ? { ...L.path(-6, L.len + 6, beside, v), auto: true } : { ...L.path(L.len + 6, -6, -beside, v), auto: true };      // round the posts that stand, not through them
       stall = abs(d) < 0.3 && (mach || out < 3) ? stall + dt : 0;      // something is in the way: near enough
-      if (mach) { const at = P.near < 0.25 || stall > 2.5; if (at) square(player, p, to); turnTo(dt, at ? atan2(-(p.mx + L.ux * (to - along(p)) - player.x), -(p.mz + L.uz * (to - along(p)) - player.z)) : player.heading, player); if (at && P.sq) { P.near = 0; if (act && (first === null || input.act.pressed || P.ask) || foot) start(p); P.ask = !act; } else P.near = max(P.near, 0.3); return; }
+      if (mach) { const at = P.near < 0.25 || stall > 2.5; if (at) square(player, q); turnTo(dt, at ? atan2(player.x - q.ax, player.z - q.az) : player.heading, player); if (at && P.sq) { P.near = 0; if (act && (first === null || input.act.pressed || P.ask) || foot) start(p); P.ask = !act; } else P.near = max(P.near, 0.3); return; }
       if (P.near < 0.25 || stall > 2) { P.near = 0; player.facing = way; if (P.lad) { P.phase = 'lset'; beat = 0; return; } if (act && (first === null || input.act.pressed || P.ask) || foot) start(p); P.ask = !act; } return;
     }
-    if (mach) { square(player, p, to); turnTo(dt, atan2(-(p.mx + L.ux * (to - along(p)) - player.x), -(p.mz + L.uz * (to - along(p)) - player.z)), player); } else { player.path = L.path(-6, L.len + 6, 0, 0); player.facing = way; player.carry = 'none'; player.pose = 'pound'; } player.gas = 0;
+    if (mach) { square(player, q); turnTo(dt, atan2(player.x - q.ax, player.z - q.az), player); } else { player.path = L.path(-6, L.len + 6, 0, 0); player.facing = way; player.carry = 'none'; player.pose = 'pound'; } player.gas = 0;
     if (P.phase === 'lset') {      // its feet in the grass: it rocks from one pair to the other, and stands level where the ring closes
       player.pose = 'set'; perch(player, false, dt); beat += dt; P.err = beat % LADDER.beat - LADDER.beat * 0.62; P.tiltL = P.err / LADDER.beat; f.lad = { x: player.x, z: player.z, h: player.heading, at: null, on: 1 };
       if (input.act?.pressed && beat > 0.12) { const q = beatQ(P.err, LADDER.ring); wobble = (1 - q) * LADDER.rock; f.lad = { x: player.x, z: player.z, h: player.heading, at: p.id, rock: 1 - q }; P.lad = false; P.err = null; P.tiltL = 0; ctx.grade?.(q, { x: player.x, y: 4, z: player.z }); ctx.emit('railStep', { x: player.x, y: 1, z: player.z, q }); if (q < 0.5) ctx.emit('digNote', { text: 'The ladder rocks. The post is harder to keep plumb from up there' }); P.phase = 'walk'; P.ask = false; first = p; } return;
@@ -257,21 +263,28 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
     if (p.state === 'stake') p.state = 'post';      // two players: the other one laid it down as he let go of it, and it is in your hands
     if (act && !held) owed = true; if (act) downAt = P.t; held = act; const keeps = !act && P.be !== null && (P.t - downAt < VARY.beat.lift || P.t - tapped < P.all * VARY.beat.keep), on = act || owed || keeps;      // tapping along: between two taps it goes on
     P.phase = on ? 'pound' : 'hold'; pound(dt, input, on);      // owed: a tap is one whole blow
-    P.close = P.phase === 'pound' && P.deep > T - 0.12; sees(p); if (P.step || (!mach && laid(p))) { if (P.step) P.step = max(min(P.step, stepFor(f, p, !P.gas, true)), P.step - 2.2 * dt); perch(player, false, dt); if (!on && input.my < -0.3 && !across.deep) { P.phase = 'climb'; pace1 = 0; return; } }      // he comes down as it goes down, and by himself with S
+    P.close = P.phase === 'pound' && (HD.deep ? P.deep >= T - ok() / 12 : P.deep > T - 0.12); sees(p); if (P.step || (!mach && laid(p))) { if (P.step) P.step = max(min(P.step, stepFor(f, p, !P.gas, true)), P.step - 2.2 * dt); perch(player, false, dt); if (!on && input.my < -0.3 && !across.deep) { P.phase = 'climb'; pace1 = 0; return; } }      // he comes down as it goes down, and by himself with S
     if (!(input.my > 0.3)) away = 0; else if (!on && !across.deep) away += dt;      // walking on leaves it as it stands
-    if (!on && abs(off) <= D.ok) finish(); else if (!on && off > D.ok) { P.phase = 'deep'; away = 0; } else if (away > 0.5 && P.deep > T * 0.6) finish();
+    if (!on && abs(off) <= ok()) finish(); else if (!on && off > ok()) { P.phase = 'deep'; away = 0; } else if (away > 0.5 && P.deep > T * 0.6) finish();
   };
   /** He drives it himself, wherever there is room for it. Close to a post Space squares it up and drives that one. */
   function ride(dt, input, player) {
     if (climbs > 0) { climbs -= dt; player.x = rig().x; player.z = rig().z; player.vx = player.vz = player.speed = 0; player.heading = h; }      // still climbing on (actors/aboard.js): it does not roll yet
     h = rollRig(f, player, h, dt); put(player); P.walks = true;
-    let b = null, bd = 1e9; const far = (p) => { const s = stand(p)[0], a = [K().reach, -K().reach].map((r) => L.at(s, r)).map(([x, z]) => hypot(x - player.x, z - player.z)); return min(...a); }; for (const p of left()) { const d = far(p); if (d < bd) { bd = d; b = p; } }
-    P.post = b; P.near = bd; P.can = !!b && bd < 8; if (!b) { next(); return; } P.want = () => { const [x, z] = L.at(stand(b)[0], lat); return { x, z }; };
-    if (!P.can || !input.act?.pressed) return; pick(b); P.target = T; first = b; stall = 0; P.ask = false; P.walks = false; P.phase = 'walk'; const sd = (player.x - L.ox) * L.rx + (player.z - L.oz) * L.rz < 0 ? -1 : 1, [x, z] = L.at(stand(b)[0], sd * K().reach); if (!f.freeAt || f.freeAt(x, z)) lat = sd * K().reach;
+    let b = null, bd = 1e9; const far = (p) => { const d = hypot(p.mx - player.x, p.mz - player.z); return d > 30 ? d - K().reach : min(...bothOf(p).map((q) => hypot(q.x - player.x, q.z - player.z))); }; for (const p of left()) { const d = far(p); if (d < bd) { bd = d; b = p; } }
+    P.post = b; P.near = bd; P.can = !!b && (bd < 8 || hypot(b.mx - player.x, b.mz - player.z) < K().reach + 4); if (!b) { next(); return; } P.want = () => { const [q, r] = bothOf(b), d = (o) => hypot(o.x - player.x, o.z - player.z), o = d(q) < d(r) ? q : r; return { x: o.x, z: o.z }; };
+    if (!P.can || !input.act?.pressed) return; lat = ((player.x - L.ox) * L.rx + (player.z - L.oz) * L.rz < 0 ? -1 : 1) * K().reach; const q = findSlot(b, { x: player.x, z: player.z, h }); if (!q) { ctx.emit('digNote', { text: 'No room to bring the machine up to that post from here. Drive it round and try again', who: 'you' }); return; }
+    slot = q; pick(b); P.target = T; first = b; stall = 0; P.ask = false; P.walks = false; P.phase = 'walk';
+  }
+  /** The last few feet to its place, in a straight line, turning as it goes. Never into anything: where it is stopped for half a second he has the sticks again. */
+  function rollTo(dt, player, p, q) {
+    const R = rig(), h0 = h, d = hypot(q.x - player.x, q.z - player.z), at = d < 0.25; if (!roomFor(f, player.x, player.z, h) && roomFor(f, R.x, R.z, h)) { player.x = R.x; player.z = R.z; } const went = hypot(player.x - R.x, player.z - R.z); player.pose = 'carry'; player.gas = 0; player.facing = 1; P.near = d;
+    if (at) square(player, q); else player.path = { ax: R.x, az: R.z, bx: q.x, bz: q.z, side: 0, max: q.how === 2 && abs(wrap(q.h - h)) > 0.05 ? 0 : brake(d + 0.05, MACH.roll), auto: true }; const was = h; turnTo(dt, atan2(player.x - q.ax, player.z - q.az), player, at ? null : q.how === 3 ? h : q.h); if (!roomFor(f, player.x, player.z, h) && roomFor(f, player.x, player.z, was)) { h = was; put(player); }
+    stall = went > 0.01 || abs(wrap(h - h0)) > 0.002 ? 0 : stall + dt; if (at && P.sq) { P.near = 0; start(p); } else if (stall > 0.5) { stall = 0; slot = null; player.path = null; P.phase = 'ride'; ctx.emit('digNote', { text: 'Something is in the way of the machine. Back it out and come at the post from another side', who: 'you' }); }
   }
   /** The machine square to its post. */
-  function square(player, p, to) { const ax = p.mx + L.ux * (to - along(p)), az = p.mz + L.uz * (to - along(p)), [x, z] = L.at(to, lat * 2); player.path = { ax: x, az: z, bx: ax, bz: az, side: 0, max: 0, auto: true }; player.facing = 1; }
-  function turnTo(dt, to, player) { const d = wrap(to - h); h += clamp(d, -MACH.turn * dt, MACH.turn * dt); P.sq = abs(d) < 0.07; put(player); }
+  function square(player, q) { player.path = { ax: q.x * 2 - q.ax, az: q.z * 2 - q.az, bx: q.ax, bz: q.az, side: 0, max: 0, auto: true }; player.facing = 1; }
+  function turnTo(dt, to1, player, end = null) { const to = end ?? to1, d = wrap(to - h); h += clamp(d, -MACH.turn * dt, MACH.turn * dt); P.sq = abs(d) < 0.07; put(player); }
   /** Stepped off: it keeps where it is. One only leaned up there is laid down again. */
   P.pause = () => {
     if (P.phase === 'stand' || P.phase === 'mount') return false; const p = P.post;
@@ -285,17 +298,17 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
   }
   if (N) { const step = P.update; P.update = (dt, w) => { P.fresh = false; older(N, dt); mist = clamp(w.input.late || 0, 0, 30); step(dt, w); signs(); }; }
   P.guide = () => {
-    const p = P.post; if (!p) return { x: 0, z: 0, label: '' }; const at = { x: p.x, z: p.z, lean: P.lean }, togo = Math.round((T - P.deep) * 12), n = `${max(0, togo)} in. to go`, R = mach && !P.on ? rig() : null;
+    const p = P.post; if (!p) return { x: 0, z: 0, label: '' }; const at = { x: p.x, z: p.z, lean: P.lean }, togo = Math.round((T - P.deep) * 12), n = togo > 0 || !HD.deep ? `${max(0, togo)} in. to go` : 'a hair to go', R = mach && !P.on ? rig() : null;
     if (R) return { x: R.x, y: 4, z: R.z, label: `To the ${rigName(f)}` };
     if (P.phase === 'ride') return { x: p.mx, z: p.mz, label: P.can ? '' : 'Drive it up to a post', key: P.can ? ['Space', p.state === 'post' ? 'carry on with this post' : 'drive this post'] : null, or: P.can ? ['E', 'get off'] : null, mark: [p.mx, 4, p.mz, 'Drive this post'] };
     if (P.phase === 'lset') return { ...at, y: 3.4, ring: true, err: P.err, bands: LEVEL, key: ['Space', 'stand the ladder level, tap on the ring'] };
     if (P.phase === 'climb') return { ...at, on: true, label: '', key: P.step > 0.05 ? ['W S', 'up and down the ladder'] : ['W', 'hold to climb the ladder'] };
     if (P.phase === 'walk') return { ...at, x: p.mx, z: p.mz, label: P.near > 0.3 ? (P.lad ? 'Ladder to the post' : P.post === first ? 'To the post' : 'To the next post') : '', key: P.near > 0.3 ? null : ['Space', p.state === 'post' ? 'carry on with this post' : 'stand the post up'] };
     if (P.phase === 'stand') return { ...at, on: true, label: 'Up it goes' };
-    const high = (T - P.deep) * 12; Object.assign(at, { live: [row('Plumb', P.lean * (stand(p)[1] < 0 ? -1 : 1), small(PLUMB)), row('Depth', -high, small(DEEP), { fill: true })], sofar: worth(min(0, high)) });
-    if (P.phase === 'deep') return { ...at, on: true, label: '', key: ['Q', `hold to pull it back up, ${-togo} in. too deep`], or: ['Space', 'leave it'] };
+    const high = (T - P.deep) * 12; Object.assign(at, { live: [row('Plumb', P.lean * (stand(p)[1] < 0 ? -1 : 1), small(PLUMB)), row('Depth', -high, deeps(), { fill: true })], sofar: worth(min(0, high)) });
+    if (P.phase === 'deep') return { ...at, on: true, label: '', key: ['Q', `hold to pull it back up, ${togo < 0 ? `${-togo} in.` : 'a hair'} too deep`], or: ['Space', 'leave it'] };
     if (P.be !== null) Object.assign(at, N ? { y: 3.6, now: N } : { y: 3.6, ring: true, err: P.be, bands: bandsOf(P.all) });      // the ring stays while he pushes it plumb: he can do both
-    if (P.close || togo <= 0) return { ...at, on: true, label: 'Let go!' };
+    if (P.close || (HD.deep ? P.phase === 'pound' && P.deep > T : togo <= 0)) return { ...at, on: true, label: 'Let go!' };
     if (abs(P.lean) > 1 && P.grip < 0.9) return { ...at, on: true, label: '', key: [across.key(-P.lean), P.rock ? 'a rock! Push it back plumb' : 'push it plumb'], or: ['Space', n] };
     if (P.short) return { ...at, on: true, label: '', key: ['Space', `in the groove. Hold, let go on the mark, ${n}`] };
     if (P.be !== null) return { ...at, on: true, label: '', key: ['Space', `tap on the ring and it goes further, ${n}`] };
@@ -309,21 +322,42 @@ export function makeDrive(ctx, side, rev = false, mach = false) {
   Object.defineProperty(P, 'waits', { get: () => P.phase === 'walk' && P.post === first && !(mach && !P.on) });
   return P;
 }
-/** He is off it: it rolls back out of everybody's way, 12 ft or so from the line. The same on every screen, because it goes by where it stood. */
-export function parkRig(f) {
-  const R = f.rig; if (!R) return; let b = null, bd = 12; for (const s of f.sides) { const k = clamp((R.x - s.ax) * s.ux + (R.z - s.az) * s.uz, 0, s.len), x = R.x - s.ax - s.ux * k, z = R.z - s.az - s.uz * k, d = hypot(x, z); if (d < bd) { bd = d; b = d > 0.5 ? [x / d, z / d] : [s.nx, s.nz]; } } if (!b) return;
-  for (let d = 12.5 - bd; d > 0.5; d -= 1.5) { const x = R.x + b[0] * d, z = R.z + b[1] * d; if (!f.freeAt || (f.freeAt(x, z) && f.freeAt(x + b[0] * 3.6, z + b[1] * 3.6))) { R.x = x; R.z = z; return; } }
+/** Is there room for all of it at x, z, pointing a (play/yard.js)? */
+const roomFor = (f, x, z, a) => !f.rigFits || f.rigFits(x, z, a);
+/** Would it stand on one of our own posts there? */
+const onPost = (f, q) => f.posts.some((o) => { if (o === q.p || (o.state !== 'post' && o.state !== 'set')) return false; const c = cos(q.h), n = sin(q.h), dx = o.x - q.x, dz = o.z - q.z; return abs(dx * c - dz * n) < 3.4 && abs(dx * n + dz * c) < 4.3; });
+/** Can it back straight out of there? */
+const backs = (f, q) => sweep(f, q, { x: q.x + sin(q.h) * 5, z: q.z + cos(q.h) * 5, h: q.h });
+/** Can it roll from a to b in a straight line with all of it clear of everything? a, b: { x, z, h }. 0: no. 1: turning on the way. 2: it has to turn first. 3: it has to turn last. */
+function rolls(f, a, b) {
+  if (!f.rigFits) return 1; if (f.wallTo?.(a.x, a.z, b.x, b.z)) return 0; const A = { x: a.x, z: a.z, h: b.h }, B = { x: b.x, z: b.z, h: a.h }; return sweep(f, a, b) ? 1 : sweep(f, a, A) && sweep(f, A, b) ? 2 : sweep(f, a, B) && sweep(f, B, b) ? 3 : 0;
 }
-/** Is there room for it at x, z, pointing a? */
-const roomFor = (f, x, z, a) => !f.freeAt || [[0, 0], [0, 4], [0, -4], [2.4, 2.6], [-2.4, 2.6], [2.4, -2.6], [-2.4, -2.6]].every(([u, v]) => f.freeAt(x + u * cos(a) - v * sin(a), z - u * sin(a) - v * cos(a)));
+function sweep(f, a, b) {
+  if (!f.rigFits) return true;
+  const d = hypot(b.x - a.x, b.z - a.z), w = wrap(b.h - a.h), T = max(d / 6, abs(w) / MACH.turn), n = max(1, ceil(T / 0.1)); let was = roomFor(f, a.x, a.z, a.h);
+  for (let i = 1; i <= n; i++) { const t = T * i / n, k = d ? min(1, t * 6 / d) : 1, ok = roomFor(f, a.x + (b.x - a.x) * k, a.z + (b.z - a.z) * k, a.h + clamp(w, -MACH.turn * t, MACH.turn * t)); if (!ok && was) return false; was = ok; } return true;      // it may start out in something, and then it only has to get out of it once
+}
+/** It stands in something (put down there, or something came up round it): out, to the nearest place it fits, on its own side of a fence. */
+export function easeRig(f) {
+  const R = f.rig; if (!R || roomFor(f, R.x, R.z, R.h)) return;
+  for (let d = 0.5; d < 20; d += 0.5) for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2, x = R.x + sin(a) * d, z = R.z + cos(a) * d; if (roomFor(f, x, z, R.h) && !f.wallTo?.(R.x, R.z, x, z)) { R.x = x; R.z = z; return; } }
+}
+/** He is off it: it rolls back out of everybody's way, 12 ft or so from the line, and never through anything. The same on every screen, because it goes by where it stood. */
+export function parkRig(f) {
+  const R = f.rig; if (!R) return; easeRig(f); let b = null, bd = 12; for (const s of f.sides) { const k = clamp((R.x - s.ax) * s.ux + (R.z - s.az) * s.uz, 0, s.len), x = R.x - s.ax - s.ux * k, z = R.z - s.az - s.uz * k, d = hypot(x, z); if (d < bd) { bd = d; b = d > 0.5 ? [x / d, z / d] : [s.nx, s.nz]; } } if (!b) return;
+  for (let d = 12.5 - bd; d > 0.5; d -= 1.5) { const x = R.x + b[0] * d, z = R.z + b[1] * d; if (roomFor(f, x, z, R.h) && rolls(f, R, { x, z, h: R.h })) { R.x = x; R.z = z; return; } }
+}
 /** Somebody drives it about. actors/player.js (roll) moved him by the machine's own nose, h is how it stood before; here it stops where there is no room for it. Gives back how it stands now. */
 export function rollRig(f, st, h, dt) {
   const R = f.rig, to = h + clamp(wrap(st.heading - h), -MACH.turn * 0.8 * dt, MACH.turn * 0.8 * dt); let a = to;
   if (!roomFor(f, st.x, st.z, to) && roomFor(f, R.x, R.z, h)) { if (roomFor(f, st.x, st.z, h)) a = h; else { st.x = R.x; st.z = R.z; st.vx = st.vz = 0; if (!roomFor(f, R.x, R.z, to)) a = h; } }
   st.path = null; st.facing = 0; st.top = MACH.roll; st.gas = clamp(abs(st.speed || 0) / 6); return a;
 }
-/** Where somebody who gets off it stands: x, z. */
-export function rigStep(f) { const R = f.rig, c = cos(R.h), n = sin(R.h), a = [[-4.3, -3], [4.3, -3], [-4.7, 0], [4.7, 0]].map(([x, z]) => [R.x + x * c + z * n, R.z - x * n + z * c]); return a.find(([x, z]) => !f.freeAt || f.freeAt(x, z)) || a[0]; }
+/** Where somebody who gets off it stands: x, z. Beside it, else round it, else the nearest open ground: never in something, and never on the far side of a fence. */
+export function rigStep(f) {
+  const R = f.rig, c = cos(R.h), n = sin(R.h), at = ([x, z]) => [R.x + x * c + z * n, R.z - x * n + z * c], a = [[-4.3, -3], [4.3, -3], [-4.7, 0], [4.7, 0], [-4.5, 3], [4.5, 3], [0, 5.4], [0, -5.6]].map(at), open = f.standAt || f.freeAt, ok = ([x, z]) => (!open || open(x, z)) && !f.wallTo?.(R.x, R.z, x, z); let b = a.find(ok); if (b) return b;
+  for (let d = 5.6; d < 40; d += 0.8) for (let i = 0; i < 32; i++) { b = [R.x + sin(i * Math.PI / 16) * d, R.z + cos(i * Math.PI / 16) * d]; if (ok(b)) return b; } return a.find(([x, z]) => open(x, z)) || a[0];
+}
 /** The machine itself. */
 export const rigOf = (f, side) => (f.rig ||= { kind: 'loader', x: side.ax + side.nx * 12, z: side.az + side.nz * 12, h: 0 });
 /** The machine with the post pounder on it, by name. */

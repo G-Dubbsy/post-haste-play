@@ -91,6 +91,15 @@ export function makeCollider(solids = [], y = () => 0) {
   const wall = (s) => (s.top ?? 9) >= 2 && !LOOSE.test(s.tag || ''), cross = (ax, az, bx, bz) => !!through(ax, az, bx, bz, wall, true);
   /** True when a circle fits here. lies: what lies about in the yard counts too (actors/way.js: a way round it). */
   const free = (x, z, r, skip = null, lies = false) => { const f = typeof skip === 'function'; slide(x, z, r, (s) => (s.lies && !lies) || s === skip || (f && skip(s))); return !out.hit; };
+  /** True when a whole box fits here: x, z its middle, hx, hz half sizes, rot the way it is turned. Edges are straight, so it slides along a wall without catching. What lies about never counts. */
+  function fits(x, z, hx, hz, rot, skip = null) {
+    const c = Math.cos(rot), n = Math.sin(rot), R = Math.hypot(hx, hz), done = new Set(), { abs, max, floor } = Math;
+    for (let i = floor((x - R) / CELL); i <= floor((x + R) / CELL); i++) for (let j = floor((z - R) / CELL); j <= floor((z + R) / CELL); j++) for (const s of grid.get(key(i, j)) || []) {
+      if (done.has(s) || s.off || s.cam || s.lies || (s.top ?? 9) < 0.6 || skip?.(s)) continue; done.add(s); const dx = s.x - x, dz = s.z - z, lx = abs(dx * c - dz * n), lz = abs(dx * n + dz * c);
+      if (s.r != null) { if (Math.hypot(max(0, lx - hx), max(0, lz - hz)) < s.r) return false; continue; }
+      const p = Math.cos(s.rot || 0), q = Math.sin(s.rot || 0), a = abs(c * p + n * q), b = abs(c * q - n * p); if (lx < hx + s.hx * a + s.hz * b && lz < hz + s.hx * b + s.hz * a && abs(dx * p - dz * q) < s.hx + hx * a + hz * b && abs(dx * q + dz * p) < s.hz + hx * b + hz * a) return false;
+    } return true;
+  }
   /** Somebody whose middle is inside something: the nearest spot where he fits, on his own side of a fence when there is one. null: he is not inside anything, or there is none. */
   function wayOut(x, z, r, skip = null) {
     slide(x, z, 0.01, skip); if (!out.hit || out.hit.lies) return null; const over = (s) => !!s.rail || (typeof skip === 'function' && skip(s));
@@ -99,5 +108,5 @@ export function makeCollider(solids = [], y = () => 0) {
   }
   /** Every one there is now (play/boxes.js draws them). */
   const all = () => where.keys();
-  return Object.assign(api, { add, remove, slide, ray, crosses, free, cross, wayOut, all, y });
+  return Object.assign(api, { add, remove, slide, ray, crosses, free, fits, cross, wayOut, all, y });
 }

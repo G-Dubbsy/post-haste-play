@@ -1,9 +1,9 @@
 // view/shots/saws.js: the two saws of the cut, as near as they are seen there. Everything in code: at this size the kit's band saw is too plain (its blade is a strip, its housing five flat faces).
 // The kit is not needed, so the cut never waits for it. Colours and finish of each tool level: shared/skins.js, the same as the saw in his hands.
 //
-//   bandSaw({ mix, lv })  hackSaw({ mix })      { obj, tall, run(dt, speed, stroke), dispose() }
+//   bandSaw({ mix, lv })  hackSaw({ mix })      { obj, tall, run(dt, speed, rock), dispose() }
 //   obj      the middle of its cutting edge at 0,0,0. The blade runs along z, teeth down. +z is the side he stands on
-//   run      speed 0..1: how fast the blade goes by. stroke 0..1: where the hacksaw is in its stroke (forward, -z, on the first half)
+//   run      speed 0..1: how fast the blade goes by. rock -1..1: where the hacksaw is in its stroke (1: pushed all the way forward, -z)
 import * as THREE from 'three';
 import { SKINS } from '../../shared/skins.js';
 import { build } from './cutparts.js';
@@ -62,6 +62,6 @@ export function hackSaw({ mix }) {
   }
   grip().prism([[L + 0.045, 0.06], [L + 0.045, -0.02], [L + 0.13, -0.17], [L + 0.24, -0.17], [L + 0.17, 0.05], [L + 0.12, 0.10]], -0.05, 0.035, 0.016);
   const body = new THREE.Mesh(b.done(0.2), mat); body.name = 'frame'; body.frustumCulled = false; const bl = blade({ len: 0.60, high: 0.042, thick: 0.0044, pitch: 0.0095, mark: 11, steel: '#4f78b4', edge: '#c9d4dc', mat, fin: [0.75, 0.5, 1] });
-  obj.add(body, bl); return { obj, tall: UP, /** Forward (away from him) on the first half of the stroke, back on the other. */ run(dt, speed, stroke = 0.25) { obj.position.z = 0.16 * cos(stroke * 2 * PI); }, dispose: free(obj) };
+  obj.add(body, bl); return { obj, tall: UP, run(dt, speed, rock = 0) { obj.position.z = -0.16 * rock; }, dispose: free(obj) };
 }
 

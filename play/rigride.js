@@ -8,7 +8,7 @@
 //   R.step(dt, input, down)   once a step, after the work.    R.on   he drives it with no work on it (build.riding says the same)
 import { mine as myE, E as EP } from '../shared/press.js';
 import { emit } from '../shared/bus.js';
-import { rollRig, rigStep, parkRig, rigName } from '../fence/passes/drive.js';
+import { rollRig, rigStep, parkRig, easeRig, rigName } from '../fence/passes/drive.js';
 
 const { sin, cos, hypot } = Math, CLIMB = 1.1, LOST = 4, STALE = 1, NONE = [];
 
@@ -20,7 +20,7 @@ export function makeRigRide({ fence, me, build, duo = null }) {
   const M = { kind: 'loader', solid: { hx: 3.1, hz: 4 }, state: { x: 0, z: 0, heading: 0 }, doorsAt: () => [at(-4.5, -1.2), at(4.5, -1.2), at(0, 6.4)] };
   function getOn() {
     if (!fence.rig || on || working() || fence.rig.on || seated().length || me.on || me.hopping || st.busy || st.path || build.pass) return false;
-    build.kit?.begin?.('drivem'); const R = fence.rig; on = build.riding = R.on = true; climb = CLIMB; h = R.h; sit(); emit('step', { surface: 'concrete', x: R.x, y: 1, z: R.z, q: 0.7 }); return true;
+    build.kit?.begin?.('drivem'); easeRig(fence); const R = fence.rig; on = build.riding = R.on = true; climb = CLIMB; h = R.h; sit(); emit('step', { surface: 'concrete', x: R.x, y: 1, z: R.z, q: 0.7 }); return true;
   }
   /** In the seat where the machine stands. */
   function sit() { const R = fence.rig; st.x = R.x; st.z = R.z; st.heading = h; st.vx = st.vz = st.speed = st.gas = 0; put(); }

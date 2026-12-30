@@ -37,11 +37,11 @@ export function makeRingsNow(ctx, run, rev = false) {
     say(!sq?.side ? '' : sq.side < 0 ? 'too soon' : 'too late'); ctx.hit(q, PAY, place); count(ctx, 'ring', q);
   }
 
-  const R = makeRun({ ctx, job: 'rings', name: 'Ring the bottom wire', pieces, i0, L, commit, later: true, seed: run.id ?? 0, far: FAR }); P.now = R.now;
+  const R = makeRun({ ctx, job: 'rings', name: 'Ring the bottom wire', pieces, i0, L, commit, later: true, seed: run.id ?? 0, far: FAR }); P.now = R.now; const K = R.tool.pace;      // the pliers' pace: they shut by it
   R.now.shot = { tool: { name: 'hogrings' }, shut: 0, next: null, ok: true, way: 1, black: f.spec.colour === 'black' };
 
   // ---- the squeeze
-  function begin(hit) { const secs = hit.side > 0 ? RINGS.lateShut : RINGS.shut; at = hit.piece; sq = { p: at, step: hit.step, side: hit.side, t: 0, secs, up }; P.grip = at; jaw = LEAST; ctx.emit('squeeze', { x: at.x, y: Y, z: at.z, rate: RINGS.shut / secs }); }
+  function begin(hit) { const secs = (hit.side > 0 ? RINGS.lateShut : RINGS.shut) / K; at = hit.piece; sq = { p: at, step: hit.step, side: hit.side, t: 0, secs, up }; P.grip = at; jaw = LEAST; ctx.emit('squeeze', { x: at.x, y: Y, z: at.z, rate: RINGS.shut / secs }); }
   /** The click. early: he let go before it. */
   function click(early = false) {
     let k = sq.step; if (early) { R.now.say = 'Hold till it clicks'; tell = TELL; if (free > 0) free--; else { k = max(BAD, k - RINGS.drop); sq.side = -1; if (R.now.last) R.now.last.side = -1; } } else if (tell > 0) { tell = 0; R.now.say = ''; }
@@ -63,7 +63,7 @@ export function makeRingsNow(ctx, run, rev = false) {
 
   // ---- 5. what is shown
   /** The close-up (view/shots/rings.js). shut: of the last press, over 0 from its picture on, 1 at the click, and there it stays until the next press starts it again. next: seconds to the next ring, null after the last. ok: false when the last one was left off. */
-  function shown() { const S = R.now.shot; S.shut = jaw; S.next = R.secs(); S.ok = !R.now.last?.miss; S.way = (L.ux * L.rz - L.uz * L.rx) * L.st < 0 ? -1 : 1; }
+  function shown() { const S = R.now.shot; S.shut = jaw; { const to = R.secs(); S.next = to === null ? null : to * K; } S.ok = !R.now.last?.miss; S.way = (L.ux * L.rz - L.uz * L.rx) * L.st < 0 ? -1 : 1; }
   const G = { x: 0, y: Y, z: 0, on: true, label: '', now: R.now }; P.guide = () => { const p = R.next || at; G.x = p.x; G.z = p.z; return G; };
   shown(); return P;
 }

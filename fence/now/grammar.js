@@ -26,6 +26,7 @@
 // The run sends 'jobOpen', 'tick', 'pieceMiss', 'jobDone' and 'jobLater'. The sound of a piece and its note are the pass's: note(k, clean) is the pitch. Read R.clean at the first piece of a bay and keep it for that bay: at its last piece the bay is counted already when commit comes.
 import { vary, groove } from '../../play/groove.js';
 import { GRADES, PERFECT, stepOf, zone, note as say } from '../grade.js';
+import { toolOf } from './tool.js';
 import { START, SIGN, LANE, MISS, GROOVE_WIDE, PERK_WIDE, NOTES, TIES, RINGS, RAIL, GRAB } from './dials.js';
 
 const { abs, min, max, sin, sign } = Math, clamp = (v, a, b) => max(a, min(b, v));
@@ -77,22 +78,22 @@ const AHEAD = 1.5;       // ft past the reach that setting off again and again c
 const AWAY = 7;          // ft: carried this far off the line, or this far back from the work, and it lets go (as in fence/passes/common.js)
 
 export function makeRun({ ctx, job, name = '', how = 'press', pieces, i0 = 0, pace, reach, lead, L, commit = () => {}, close = () => {}, seed = 0, perk = 1, side, later = false, far = SLACK + CORNER }) {
-  const D = DIAL[job] || DIAL.ties; pace ??= D.pace; reach ??= D.reach; lead ??= D.lead; side ??= D.lane;
+  const D = DIAL[job] || DIAL.ties, tool = toolOf(ctx, job), K = tool.pace, SLOW = min(1, K), RING = START.ring / SLOW, TICK = START.tick / SLOW, OFF = LANE.off * K; pace = (pace ?? D.pace) * K; reach ??= D.reach; lead = (lead ?? D.lead) / SLOW; side ??= D.lane;      // the level of the tool in his hands: everything that goes by the clock goes at its pace, and what is in feet stays. SLOW: with a slow one the rings close as slowly as he walks, with a fast one they stay up as long as ever
   const n = pieces.length, at = pieces.map((p) => { const [x, z] = L.at(p.s); return [p.x ?? x, p.y ?? 4, p.z ?? z]; }), got = pieces.map((p, i) => (i < i0 && p.q >= 0 ? stepOf(p.q) : -1)), missed = new Set();      // got: the step each one came to, -1 open. missed: bays with one left off
   pieces.forEach((p, i) => { if (i < i0 && !(p.q > 0)) missed.add(p.bay); });
   const M = [0, 1].map(() => ({ to: 0, lead, x: 0, y: 0, z: 0, big: 1 })), last = { step: 0, side: 0, age: 9, to: 0, miss: false, n: 0, x: 0, y: 0, z: 0, big: 1, lead }, held = [], stats = { missed: 0, clean: 0, best: false };
   const DUE = [0, 1, 2].map(() => ({ from: 0, to: 0 }));
-  const now = { job, name, how, state: 'start', i: i0, marks: [], bands: [[0, 0, 0, 0], [0, 0, 0, 0]], hold: null, lit: 0, last: null, run: 0, hot: false, dots: [], sum: null, shot: null, left: '', due: [] };
+  const now = { job, name, how, state: 'start', i: i0, marks: [], bands: [[0, 0, 0, 0], [0, 0, 0, 0]], hold: null, lit: 0, last: null, run: 0, hot: false, dots: [], sum: null, shot: null, left: '', due: [], tool: tool.title, pace, speed: K };      // tool: what the plate calls the one in his hands. pace: ft/s his hand goes. speed: the tool's part in it
   const lane = { ox: L.ox, oz: L.oz, ux: L.ux, uz: L.uz, nx: 0, nz: 0, r: side, v: pace, lo: 0, hi: 0, hold: true, steer: false, grab: null, push: 0, fwd: 0 };
   let i = i0, t = 0, open = false, armed = false, stay = false, backing = 0;      // armed: Space has been up since the start press. backing: seconds he has been pushing straight back with Space up, planted
   let T = 0, empty = 0, any = false;                                   // the count-in: seconds into this round, rounds in a row with no press, was there one in this round
-  let vh = 0, floor = -1e9, sWas = null, on = 0, fresh = false, ease = LANE.off, heavy = false;        // heavy: his feet are still setting off (HEAVY). vh: where the hand would be if it could go back past what is done. on: seconds since he set off. ease: ft/s, picked while he stands and then kept, so the beat has one tempo
+  let vh = 0, floor = -1e9, sWas = null, on = 0, fresh = false, ease = OFF, heavy = false;        // heavy: his feet are still setting off (HEAVY). vh: where the hand would be if it could go back past what is done. on: seconds since he set off. ease: ft/s, picked while he stands and then kept, so the beat has one tempo
   const plant = (k) => !!pieces[k]?.plant, brakes = pace * LANE.down / 2, short = (p) => (p.plant ? p.reach ?? reach : reach);      // short: how far before it his feet are.
   // brakes: ft his feet need to stop
   let wait = null, sumQ = 0, sumN = 0, clean = 0, bandI = -1, bandW = 0, ticked = -1, late = 0;      // wait: a press the pass still has to settle
 
   const R = {
-    now, held, stats, hand: 0, state: 'start', quit: false, done: n <= i0, combo: 0, to: 0,
+    now, held, stats, tool, hand: 0, state: 'start', quit: false, done: n <= i0, combo: 0, to: 0,
     /** The piece he is at, or null. */ get next() { return pieces[i] || null; }, get i() { return i; }, /** Bays in a row with nothing left off, up to now. */ get clean() { return clean; },
     /** Seconds until his hand is at piece k (left out: the next one), below 0 when it is past; null when there is none. For the close-up: unlike marks it knows what is still far off. */ secs(k = i) { return k < n ? secs(pieces[k].s) : null; },
     /** The hold of the lane (5.1): on, and he stands still until it is off again, whatever he presses. Walking off is a push straight back with Space up: A and D are the blade's, and with Space down he is busy. E leaves it too. */
@@ -107,7 +108,7 @@ export function makeRun({ ctx, job, name = '', how = 'press', pieces, i0 = 0, pa
   };
   /** One step. Returns null, or { piece, i, step, q, side, ms } for a press that landed. */
   function step(dt, input, player) {
-    if (R.done || R.quit) { last.age += dt; return null; } t += dt; last.age += dt;
+    if (R.done || R.quit) { last.age += dt; return null; } t += dt; last.age += dt; tool.spent();
     const act = input?.act, alt = input?.alt, down = !!(act?.down || alt?.down), tap = armed && !!(act?.pressed || alt?.pressed); if (!down) armed = true;
     if (!open) start(player); put(player);
     const s = L.along(player), r = (player.x - L.ox) * L.rx + (player.z - L.oz) * L.rz, back = min(pieces[i]?.s ?? 1e9, pieces[i - 1]?.s ?? 1e9);
@@ -119,7 +120,7 @@ export function makeRun({ ctx, job, name = '', how = 'press', pieces, i0 = 0, pa
   function start(player) {
     open = true; const p = pieces[i], s = L.along(player), r = (player.x - L.ox) * L.rx + (player.z - L.oz) * L.rz; if (abs(r) > 0.5) L.st = r < 0 ? -1 : 1;      // he works from the side he stands on, whatever there is behind him
     lane.lo = min(0, p.s) - min(reach, BEHIND); lane.hi = plant(n - 1) ? pieces[n - 1].s - short(pieces[n - 1]) : L.len; const to = clamp(p.s - short(p), min(0, p.s) - reach, lane.hi) - s;
-    lane.grab = { s: s + clamp(to, -GRAB.slide, GRAB.slide), t: GRAB.secs }; sWas = s; R.hand = p.s - pace * START.ring; ctx.emit('jobOpen', place(i)); dots();
+    lane.grab = { s: s + clamp(to, -GRAB.slide, GRAB.slide), t: GRAB.secs }; sWas = s; R.hand = p.s - pace * RING; ctx.emit('jobOpen', place(i)); dots();
   }
   const place = (k) => ({ x: at[k][0], y: at[k][1], z: at[k][2] });
   function put(player) { const d = L.st || 1; lane.nx = L.rx * d; lane.nz = L.rz * d; lane.hold = R.state === 'start' || stay; lane.steer = stay; if (player) player.lane = lane; }
@@ -132,10 +133,10 @@ export function makeRun({ ctx, job, name = '', how = 'press', pieces, i0 = 0, pa
   }
   /** Held still. The ring closes, a moment of nothing, and round again. */
   function count(dt, tap, player) {
-    const was = T, p = pieces[i]; T += dt; for (const k of [START.ring - START.tick, START.ring]) if (was < k && T >= k) ctx.emit('tick', place(i));
-    const ms = (T - START.ring) * 1000; R.hand = p.s + pace * min(0, T - START.ring); vh = p.s + pace * (T - START.ring); R.to = START.ring - T;
+    const was = T, p = pieces[i]; T += dt; for (const k of [RING - TICK, RING]) if (was < k && T >= k) ctx.emit('tick', place(i));
+    const ms = (T - RING) * 1000; R.hand = p.s + pace * min(0, T - RING); vh = p.s + pace * (T - RING); R.to = RING - T;
     if (tap) { any = true; const g = gradeAt(ms, bandsFor(i), late); if (g.step >= 2) { R.state = now.state = 'go'; vh = R.hand = p.s + ms / 1000 * pace; floor = min(p.s, vh); sWas = L.along(player); ease = easeOf(vh - sWas); heavy = vh - sWas - reach < -far; on = 0; fresh = true; return land(g, ms); } }
-    if (T >= START.ring + START.rest - 1e-9) { T -= START.ring + START.rest; empty = any ? 0 : empty + 1; any = false; if (empty >= START.rounds) shut(player); }
+    if (T >= RING + START.rest - 1e-9) { T -= RING + START.rest; empty = any ? 0 : empty + 1; any = false; if (empty >= START.rounds) shut(player); }
     return null;
   }
 
@@ -164,10 +165,10 @@ export function makeRun({ ctx, job, name = '', how = 'press', pieces, i0 = 0, pa
     vh += d; const e = vh - s - reach; if (!clock && !heavy && d > 0 && abs(e) > SLACK) vh -= sign(e) * min(abs(e) - SLACK, ease * d / pace);
     R.hand = max(floor, vh); if (i > 0) floor = max(floor, min(pieces[i - 1].s, R.hand));
   }
-  const easeOf = (off) => (abs(off - reach) - SLACK <= CORNER ? GENTLE * pace : LANE.off);
+  const easeOf = (off) => (abs(off - reach) - SLACK <= CORNER ? GENTLE * pace : OFF);
   /** Seconds until the hand is at x, at the set speed and with what is still to be eased away counted in. Below 0: past it. */
   function secs(x) {
-    if (R.state === 'start') return START.ring - T + (x - pieces[i].s) / pace; const d = x - vh, e = sWas === null ? 0 : vh - sWas - reach, m = abs(e) - SLACK; if (heavy || d <= 0 || m <= 0) return d / pace;
+    if (R.state === 'start') return RING - T + (x - pieces[i].s) / pace; const d = x - vh, e = sWas === null ? 0 : vh - sWas - reach, m = abs(e) - SLACK; if (heavy || d <= 0 || m <= 0) return d / pace;
     const v = pace - sign(e) * ease, T1 = m / ease, t1 = d / v; return t1 <= T1 ? t1 : T1 + (d - v * T1) / pace;
   }
 
@@ -192,7 +193,7 @@ export function makeRun({ ctx, job, name = '', how = 'press', pieces, i0 = 0, pa
   // ---- what is shown
   function bandsFor(k) {
     now.hot = inGroove(ctx, job) && !held.length; const w = held.length ? (perk > 1 ? PERK_WIDE : 1) : wideOf(ctx, job, perk); if (bandI === k && bandW === w) return now.bands;
-    const p = pieces[k], gap = (a, b) => (a && b && !b.plant ? abs(b.s - a.s) / pace * 500 : Infinity); bandI = k; bandW = w; const b = bandsOf(p.win || D.win, { wide: w, narrow: p.narrow || 1, least: p.least, half: [gap(pieces[k - 1], p), gap(p, pieces[k + 1])] });
+    const p = pieces[k], gap = (a, b) => (a && b && !b.plant ? abs(b.s - a.s) / pace * 500 : Infinity); bandI = k; bandW = w; const b = bandsOf(tool.win(p.win || D.win), { wide: w, narrow: p.narrow || 1, least: tool.least(p.least), half: [gap(pieces[k - 1], p), gap(p, pieces[k + 1])] });
     for (let e = 0; e < 2; e++) for (let j = 0; j < 4; j++) now.bands[e][j] = b[e][j]; return now.bands;
   }
   function signs() {

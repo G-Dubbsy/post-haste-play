@@ -5,13 +5,13 @@
 //   endDay(co)   the end-of-day card's numbers; the next morning gets a new board      tick(co, dt, calm)   the clock
 // The company never goes broke and never ends. Saved under 'ph3d.career'; Quick Build's 'ph3d.town' is never touched.
 import { makeStreet, lineOf } from '../gen/street.js';
-import { projectAt } from './town.js';
+import { projectAt, jobSeed } from './town.js';
 import { stream } from '../gen/rand.js';
 import { tidyTools } from './toolrules.js';
 import { billOf, MATERIAL } from './paid.js';
 import { FAME, WORD, ASK, RANKS, LONG, HARD, HILL, TALL, GATE, BENT } from './prices.js';
 import { wins, take, overnight } from './rival.js';
-import { tidySites, idleOn } from './site.js';
+import { tidySites, idleOn, siteFence } from './site.js';
 import { tidyCrew } from './hire.js';
 import { tidyOut, tidyBack } from './out.js';
 import { nextBeat, tidyStory } from './story.js';
@@ -20,7 +20,9 @@ import { moodOf, MOODS } from './moods.js';
 import { lvlOf } from '../gen/places.js';
 import { lotSoil, soilWords } from '../fence/ground.js';
 import { BEND } from '../fence/bend.js';
-import { tidyOwn, tidyDay, newDay, book, closeDay, has, payLawn } from './spend.js';
+import { tidyOwn, tidyDay, newDay, book, closeDay, has, payLawn, wasMachine } from './spend.js';
+import { makeFence } from '../fence/model.js';
+import { byMachine } from '../fence/driven.js';
 
 export const KEY = 'ph3d.career', V = 1;
 // The day: 7 am to 8 pm in about 36 minutes of play. An hour before the end the sun is low. Guesses, to be played in.
@@ -28,7 +30,7 @@ export const DAY = { start: 7, end: 20, mins: 36, low: 19 };
 // What a call pays, about: dollars a foot for a good fence, as fence/check.mjs pays them (chain 70 ft $1,008, U yard 160 ft $2,394,
 // pool 136 ft $1,952, temp $996, tear-out about $9 a foot more). It is the price: agreed on the board, and paid when the fence is up.
 export const RATE = { chain: 14.5, barb: 14.8, panel: 14.3, wood: 14.6, temp: 6.5, tear: 9, farm: 9.4 };      // farm: about 65 % of chain link, it is so long. A guess
-export const MACHINES = [{ id: 'auger', name: 'Auger', note: 'Digs the post holes' }, { id: 'loader', name: 'Skid steer', note: 'Forks for bundles. Digs with its own auger on' }, { id: 'ex', name: 'Mini excavator', note: 'Digs with its boom' }];
+export const MACHINES = [{ id: 'auger', name: 'Auger', note: 'Digs the post holes' }, { id: 'loader', name: 'Skid steer', note: 'Forks for bundles. Digs with its own auger on' }, { id: 'ex', name: 'Mini excavator', note: 'Digs with its boom. The post pounder attachment goes on it' }];
 export const BOARD = [3, 5];
 
 export const kindOf = (J) => (J.spec?.farm ? 'farm' : J.spec?.temp ? 'temp' : J.spec?.wood || J.spec?.kind === 'wood' ? 'wood' : J.spec?.panel || J.spec?.kind === 'panel' ? 'panel' : J.spec?.barb ? 'barb' : 'chain');
@@ -62,10 +64,17 @@ export const ALL = 9;
 export const material = (J) => Math.round((J.feet * RATE[kindOf(J)] * MATERIAL[kindOf(J)] + over(J) * TALL.material + extraMat(J)) / 10) * 10;
 /** Does it need post holes dug? Temp panels stand on feet. */
 export const digs = (J) => !J.spec?.temp && !(allIn(J) && !J.old);
+/** Does it take the mini excavator with the post pounder on it? Every post driven by machine, or a farm with wood line posts. */
+export function pounds(J) { const s = J.spec || {}; return s.driven === 'machine' || (!!s.farm && makeFence({ points: J.points, gates: J.gates, closed: J.closed, pads: J.pads || [], spec: s, gaps: J.gaps, house: J.house, inside: J.inside }).posts.some((p) => byMachine({ spec: s }, p))); }
+/** Does he still need it on this call today? Not at a yard he has begun where every post the machine drives is in already. S0: the town. */
+export function needsPounder(co, S0, c) {
+  if (!pounds(c.J)) return false; const r = co.sites?.[c.at], lot = r && S0.sites.find((l) => l.key === c.at); if (!lot) return true;
+  try { const f = siteFence(S0, lot, c.J, r, jobSeed(S0, co.seed, lot)); return f.posts.some((p) => p.state !== 'set' && byMachine(f, p)); } catch { return true; }
+}
 /** Every post driven: the ones on a deck are bolted down, so nothing here is dug. */
 const allIn = (J) => J.spec?.driven === 'all' || J.spec?.driven === 'machine';
 
-export function newCompany(seed) { return { v: V, seed, day: 1, money: 0, built: 0, name: 0, top: 0, known: 0, lvl: 0, done: {}, board: null, today: fresh(), moves: 0, machine: 'auger', wear: null, tools: tidyTools(null, null), stars: tidyStars(), sent: {}, bids: {}, sites: {}, theirs: {}, crew: [], out: [], back: [], story: {}, ...tidyOwn() }; }
+export function newCompany(seed) { return { v: V, seed, day: 1, money: 0, built: 0, name: 0, top: 0, known: 0, lvl: 0, done: {}, board: null, today: fresh(), moves: 0, machine: 'auger', wear: null, tools: tidyTools(null, null), stars: tidyStars(), sent: {}, bids: {}, sites: {}, theirs: {}, crew: [], out: [], back: [], story: {}, att: 1, ...tidyOwn() }; }      // att: from after the post pounder became an attachment (play/spend.js wasMachine)
 const fresh = () => ({ earned: 0, n: 0, hour: DAY.start, late: false, at: null, ...newDay() });
 const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
 /** Its name and its level. From before there were stars: five points for every Project, and the day that was begun keeps its board. known, lvl: as they were this morning, so the board stays the same all day. */
@@ -79,14 +88,15 @@ export function loadCompany(store) {
   let c = null; try { c = JSON.parse(store?.getItem(KEY) || 'null'); } catch { return null; }
   if (!c || typeof c !== 'object' || !Number.isInteger(c.seed)) return null;
   const own = tidyOwn(c), today = { ...fresh(), ...(c.today && typeof c.today === 'object' ? c.today : {}) }; Object.assign(today, tidyDay(today)); if (Math.round(today.earned) && !today.lines.length) today.lines.push({ k: 'in', t: 'Earlier today', m: Math.round(today.earned) });      // own, use, spent: what it bought (play/spend.js). A machine it only had because they were free then stays at the rental place
-  return { v: V, seed: c.seed >>> 0, day: Math.max(1, num(c.day, 1) | 0), money: Math.round(num(c.money)), built: Math.max(num(c.built) | 0, c.done && typeof c.done === 'object' ? Object.values(c.done).filter(Boolean).length : 0), ...nameIn(c), done: c.done && typeof c.done === 'object' ? c.done : {}, board: Array.isArray(c.board) ? c.board.filter((k) => typeof k === 'string') : null, today, moves: num(c.moves) | 0, machine: MACHINES.some((m) => m.id === c.machine) && has({ ...own, today }, c.machine) ? c.machine : 'auger', wear: c.wear && typeof c.wear === 'object' ? { truck: c.wear.truck || null, trailer: c.wear.trailer || null } : null, tools: tidyTools(c.tools?.own, c.tools?.loaded, c.tools?.lv, c.tools?.fresh), stars: tidyStars(c.stars), sent: tidySent(c.sent), bids: tidyBids(c.bids), sites: tidySites(c.sites), theirs: tidyTheirs(c.theirs), crew: tidyCrew(c.crew), out: tidyOut(c.out), back: tidyBack(c.back), story: tidyStory(c.story), ...own };      // tools: the big ones it owns, their levels and what is on the truck (play/toolrules.js; fresh: a save from before there were levels). wear: the truck's and the trailer's dents and dirt; actors/wear.js puts odd numbers right
+  const back = c.att ? 0 : wasMachine(own, today);
+  return { v: V, seed: c.seed >>> 0, day: Math.max(1, num(c.day, 1) | 0), money: Math.round(num(c.money)) + back, built: Math.max(num(c.built) | 0, c.done && typeof c.done === 'object' ? Object.values(c.done).filter(Boolean).length : 0), ...nameIn(c), done: c.done && typeof c.done === 'object' ? c.done : {}, board: Array.isArray(c.board) ? c.board.filter((k) => typeof k === 'string') : null, today, moves: num(c.moves) | 0, machine: MACHINES.some((m) => m.id === c.machine) && has({ ...own, today }, c.machine) ? c.machine : 'auger', wear: c.wear && typeof c.wear === 'object' ? { truck: c.wear.truck || null, trailer: c.wear.trailer || null } : null, tools: tidyTools(c.tools?.own, c.tools?.loaded, c.tools?.lv, c.tools?.fresh), stars: tidyStars(c.stars), sent: tidySent(c.sent), bids: tidyBids(c.bids), sites: tidySites(c.sites), theirs: tidyTheirs(c.theirs), crew: tidyCrew(c.crew), out: tidyOut(c.out), back: tidyBack(c.back), story: tidyStory(c.story), att: 1, ...own };      // tools: the big ones it owns, their levels and what is on the truck (play/toolrules.js; fresh: a save from before there were levels). wear: the truck's and the trailer's dents and dirt; actors/wear.js puts odd numbers right
 }
 export function saveCompany(co, store) { try { store?.setItem(KEY, JSON.stringify(co)); return true; } catch { return false; } }
 
 /** old: a yard he began before there were slide gates and lines at an angle stays as it was (play/site.js sg). Of the works yards, the ones that want a slide gate. */
 const slidesAt = (seed, lot) => stream(seed, `slidegate/${lot.key}`).next() < 0.6;
 /** One call on the board: the address and what it is. A company that isn't known for that kind yet: the houses ask it for plain chain link, the farm, the storage yard, the park, the school and the ball diamond don't ring at all. From the top level on the farmer wants the whole field done. */
-export function callOf(S0, seed, lot, lvl = ALL, old = false) { let J = projectAt(S0, seed, lot, lot.field && lvl === RANKS.length - 1 ? { big: true } : lot.plan?.tall ? { shape: lvl >= lvlOf('tallstop') && lvl < ALL ? 'tallstop' : 'backstop' } : lot.works || lot.shop ? { shape: lvl >= lvlOf('slidegate') && lvl < ALL && !old && slidesAt(seed, lot) ? 'slidegate' : 'compound' } : old ? { square: true } : {}); if (J && needs(J) > lvl) J = lot.field || lot.works || lot.shop || lot.place ? null : projectAt(S0, seed, lot, { kind: 'chain', old: 'none' }); if (J) J.soil = lotSoil(seed, lot, J, S0.trees); return J && { at: lot.key, num: lot.num, street: S0.name, words: J.words, kind: kindWord(J), feet: Math.round(J.feet), pays: pays(J), mat: material(J), digs: digs(J), hard: hardOf(J), hill: hillOf(J), slide: J.slide || 0, bends: bendsIn(J), ground: digs(J) || J.spec?.driven ? soilWords(J.soil) : '', mood: moodOf(seed, lot), who: lot.who || '', J }; }
+export function callOf(S0, seed, lot, lvl = ALL, old = false) { let J = projectAt(S0, seed, lot, lot.field && lvl === RANKS.length - 1 ? { big: true } : lot.plan?.tall ? { shape: lvl >= lvlOf('tallstop') && lvl < ALL ? 'tallstop' : 'backstop' } : lot.works || lot.shop ? { shape: lvl >= lvlOf('slidegate') && lvl < ALL && !old && slidesAt(seed, lot) ? 'slidegate' : 'compound' } : old ? { square: true } : {}); if (J && needs(J) > lvl) J = lot.field || lot.works || lot.shop || lot.place ? null : projectAt(S0, seed, lot, { kind: 'chain', old: 'none' }); if (J) J.soil = lotSoil(seed, lot, J, S0.trees); if (J?.spec) J.spec = { ...J.spec, rig: 'ex' }; /* the post pounder is on the mini excavator, never on a skid steer (fence/model.js) */ return J && { at: lot.key, num: lot.num, street: S0.name, words: J.words, kind: kindWord(J), feet: Math.round(J.feet), pays: pays(J), mat: material(J), digs: digs(J), hard: hardOf(J), hill: hillOf(J), slide: J.slide || 0, bends: bendsIn(J), ground: digs(J) || J.spec?.driven ? soilWords(J.soil) : '', mood: moodOf(seed, lot), who: lot.who || '', J }; }
 /** The addresses still waiting for a fence, as calls. The shop is home, never a call. */
 export const openCalls = (S0, seed, done, lvl = ALL) => S0.sites.filter((l) => !l.shop && done[l.key] === undefined).map((l) => callOf(S0, seed, l, lvl)).filter(Boolean);
 /** Today's board: 3 to 5 of them, the same all day (a reload keeps it). */
@@ -112,7 +122,7 @@ function giveUp(co, S0, at) {
 /** The morning: the town, and today's board. Fewer than three left to fence here and the company moves on to a new part of town. While some of them are for a better known company, he does the ones he can get first. */
 export function morning(co, newSeed) {
   let S0 = makeStreet(co.seed), moved = false; if (!co.board) co.lvl = co.top = Math.max(num(co.top), rankAt(num(co.name)));
-  const at = (l) => co.sites[l.key]; co.sites ||= {}; co.theirs ||= {}; for (const k of Object.keys(co.sites)) if (co.done[k] !== undefined || !S0.sites.some((l) => l.key === k)) delete co.sites[k]; if (!co.board) { co.today = fresh(); for (const k of Object.keys(co.sites)) { const n = idleOn(co.sites[k], co.day); if (n) co.sites[k].cold = num(co.sites[k].cold) + 1; if (n >= LONG.wait) giveUp(co, S0, k); } } const held = Object.keys(co.sites);
+  const at = (l) => co.sites[l.key]; co.sites ||= {}; co.theirs ||= {}; for (const k of Object.keys(co.sites)) if (co.done[k] !== undefined || !S0.sites.some((l) => l.key === k)) delete co.sites[k]; if (!co.board) { const was = co.today; co.today = fresh(); if (was?.swap !== undefined) Object.assign(co.today, { swap: was.swap, rented: was.rented, lines: was.lines }); /* put right a moment ago, in loadCompany */ for (const k of Object.keys(co.sites)) { const n = idleOn(co.sites[k], co.day); if (n) co.sites[k].cold = num(co.sites[k].cold) + 1; if (n >= LONG.wait) giveUp(co, S0, k); } } const held = Object.keys(co.sites);
   if (!co.board && !held.length && (openCalls(S0, co.seed, co.done).length < BOARD[0] || openCalls(S0, co.seed, co.done, co.lvl).length < 2)) { co.seed = newSeed() >>> 0; co.done = {}; co.theirs = {}; co.back = []; co.moves++; moved = true; S0 = makeStreet(co.seed); }
   if (!co.board) { co.board = [...held, ...makeBoard(S0, co.seed, co.day, co.done, co.lvl).filter((k) => !co.sites[k])].slice(0, BOARD[1]); co.known = num(co.name); co.bids = Object.fromEntries(held.map((k) => [k, co.sites[k].bid])); spread(co, S0, moved); nextBeat(co); }
   const calls = co.board.map((k) => S0.sites.find((l) => l.key === k)).filter(Boolean).map((l) => callOf(S0, co.seed, l, at(l) ? at(l).lvl : co.lvl, !!at(l) && !at(l).sg)).filter(Boolean); for (const c of calls) { const w = co.sent?.[c.at]; if (w) { c.sent = w; c.mood = w.m || c.mood; } c.full = c.pays; c.pays = Math.round(c.full * (fame(co.known) + (w ? WORD[w.k] : 0)) / 10) * 10; c.offer = co.sites[c.at]?.offer || c.pays; } priceAll(co, calls);      // known: its name this morning, so the board stays the same all day. co.sites: the Projects of several days he has begun (play/site.js), first on the board till they are done, the same Project at the price he agreed on
@@ -140,7 +150,8 @@ export const sundown = (co, calm) => !calm && co.today.hour >= DAY.end;
 /** "2:35 pm" */
 export function clockWords(h) { const H = Math.floor(h), m = Math.floor((h - H) * 60), p = H >= 12 ? 'pm' : 'am', h12 = ((H + 11) % 12) + 1; return `${h12}:${String(m).padStart(2, '0')} ${p}`; }
 /** The day is over: wages and the shop are paid, and what the card says. The next morning starts with a new board. */
-export function endDay(co) { const took = closeDay(co); overnight(co); const card = { day: co.day, n: co.today.n, earned: co.today.earned, money: co.money, late: co.today.late, today: co.today }; co.out = []; co.back = (co.back || []).filter((b) => b.d === co.day); co.day++; co.board = null; co.today = fresh(); if (took.length) card.took = co.today.took = took; return card; }
+/** unseen: the day ended with the game closed, so what an old save was told and given for the day (play/spend.js wasMachine) goes on to the next morning. */
+export function endDay(co, unseen = false) { const was = co.today, took = closeDay(co); overnight(co); const card = { day: co.day, n: co.today.n, earned: co.today.earned, money: co.money, late: co.today.late, today: co.today }; co.out = []; co.back = (co.back || []).filter((b) => b.d === co.day); co.day++; co.board = null; co.today = fresh(); if (unseen && was.swap !== undefined && has(co, 'pounder')) Object.assign(co.today, { swap: was.swap, rented: has(co, 'ex') ? [] : ['ex'] }); if (took.length) card.took = co.today.took = took; return card; }
 
 /** Where the truck parks at the curb in front of a lot: the same rule the street uses for the customer's (gen/street.js). */
 export function curbOf(lot) { const H = lot.house, { cw } = lineOf(lot), s = lot.side > 0 ? -1 : 1, dm = (H.drive.x0 + H.drive.x1) / 2, tx = lot.curb !== undefined ? lot.curb : dm > 0 ? -cw + 13 : cw - 13; return { x: lot.u + s * tx, z: lot.side * 10.9, heading: lot.side > 0 ? -Math.PI / 2 : Math.PI / 2 }; }

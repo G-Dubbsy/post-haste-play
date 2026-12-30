@@ -2,12 +2,12 @@
 // dev/tools-check.mjs can run it. The game side is play/tools.js; the shop's side is play/careerplay.js.
 //
 // Small hand tools (pliers, tie twister, hog ring pliers, ratchet, impact driver, hammer, tape, levels, paint, line reel) are on your belt: never
-// fetched, never bought, not in here. A big tool rides in the truck, comes off at the orange box and is in one pair of hands at a time.
+// fetched, never bought, not in here. The twister, the pliers and the hammer are as good as the company's come-along: one level for both (fence/now/dials.js TOOL_OF). A big tool rides in the truck, comes off at the orange box and is in one pair of hands at a time.
 //
 //   BIG[id]          id is also the name of the thing in the hand (actors/props.js)
 //     name, the      what the shop and the hint call it        for: the pieces of work that want it (pass.kind)
 //     slow           how fast the work goes without it, 1 = as fast. null: there is no doing it without, so it is always on the truck
-//     bare           the same in a company of your own (Career): under every level that tool can have, so having it always beats not having it
+//     bare           the same in a company of your own (Career): under every level that tool can have, so having it always beats not having it. A player who nails boards on his own feet with a hammer goes by TOOL_OF.board.hand (fence/now/dials.js) instead, in both
 //     shared         how fast when somebody else on the crew has it in his hands, 1 = as fast as he goes with it: he passes you things
 //     without        what you do instead, said once            room: how much of the truck it takes
 //     price          what the first one costs at the shop. The steps up from there are this times LEVELS.cost. No price: it has no levels
@@ -33,13 +33,13 @@ export const LEVELS = [
 export const TOP = LEVELS.length - 1, WORN = LEVELS[0].speed;
 export const BIG = {
   mixbarrow: { name: 'Wheelbarrow and shovel', the: 'the wheelbarrow', for: ['set'], slow: 0.065, bare: 0.065, shared: 0.6, without: 'No wheelbarrow: you mix it by hand and carry it over. That takes a long time', price: TOOL.mixbarrow, room: 2, start: true, worn: true },      // without it is by far the slowest, slower than the rusty one too (his note, 2026-12-24). Seconds a hole: dev/barrow-time.mjs
-  winch: { name: 'Come-along and stretcher bar', the: 'the come-along', for: ['mesh', 'fwire'], slow: null, price: TOOL.winch, room: 0, start: true, always: true, worn: true },
+  winch: { name: 'Come-along and hand tools', the: 'the come-along', for: ['mesh', 'fwire'], slow: null, price: TOOL.winch, room: 0, start: true, always: true, worn: true },
   bandsaw: { name: 'Portable band saw', the: 'the band saw', for: ['rail'], slow: 0.35, bare: 0.3, shared: 0.6, without: 'No band saw: you cut the last rail with a hacksaw', by: 'a hacksaw', price: TOOL.bandsaw, room: 1 },      // it was a cut-off saw until 2026-12-22 (OLD, below)
   nailer: { name: 'Framing nailer', the: 'the nailer', for: ['stringer', 'board'], slow: 0.45, bare: 0.3, shared: 0.6, without: 'No nailer: hammer and nails', by: 'a hammer and nails', price: TOOL.nailer, room: 1 },
   saw: { name: 'Circular saw', the: 'the circular saw', for: ['tops'], slow: 0.4, bare: 0.3, shared: 0.6, without: 'No circular saw: you cut the tops with a hand saw', by: 'a hand saw', price: TOOL.saw, room: 1 },
   drill: { name: 'Rotary hammer', the: 'the rotary hammer', for: ['plate'], slow: null, price: 0, room: 0, start: true, always: true },
   clamshell: { name: 'Clamshell and digging bar', the: 'the clamshell', for: ['handdig'], slow: null, price: 0, room: 0, start: true, always: true },
-  pounder: { name: 'Gas post pounder', the: 'the post pounder', for: ['drive'], slow: 0.35, bare: 0.3, without: 'No post pounder: the hand driver, one blow at a time', by: 'the hand driver', price: TOOL.pounder, room: 1 },      // driven line posts (fence/passes/drive.js). Last: the link sends tools by their place in this list
+  pounder: { name: 'Gas post pounder', the: 'the gas post pounder', for: ['drive'], slow: 0.35, bare: 0.3, without: 'No gas post pounder: the hand driver, one blow at a time', by: 'the hand driver', price: TOOL.pounder, room: 1 },      // driven line posts (fence/passes/drive.js). Last: the link sends tools by their place in this list
 };
 export const IDS = Object.keys(BIG);
 const BY = new Map(IDS.flatMap((id) => BIG[id].for.map((k) => [k, id]))), uniq = (a) => [...new Set(a)];

@@ -4,12 +4,13 @@
 //   tidyOwn(c)              what a save says about it, put right: { own, use, spent } and today's { rented, crew, driven, lines }
 //   buy(co, id)             true when there was the money for it and it wasn't his yet. A truck or trailer he buys is the one he takes
 //   rent(co, id)            true when there was the money for today. short(co, price): what is missing, 0 when there is enough
+//   pairOf(co, id, how)      an attachment and the machine it goes on: what of the two he hasn't got, and the sum      rentPair, buyPair: both at once
 //   terms(id)               on payments: { down, day, days, all, more } in dollars, or null      lend(co, id)   true when he has it on payments now
 //   loadOf(co, machine)     feet of fence the crew gets on for one trip      fill(total, feet, room, bulk)   which pieces that is
 //   lines: every dollar in and out today, { k, t, m }: k is one of KINDS, t the words, m dollars (in +, out -). The day sheet adds them up
 // The company never goes broke. Buying and renting stop at what is there; wages, the shop and a fine can put it under $0, and then he earns it back.
 import { wages } from './hire.js';
-import { TRUCKS, TRAILERS, RIGS, EXTRAS, COST, PERK, BULK, PAY } from './prices.js';
+import { TRUCKS, TRAILERS, RIGS, EXTRAS, COST, PERK, BULK, PAY, POUNDER_WAS } from './prices.js';
 
 export const GOODS = [...TRUCKS, ...TRAILERS, ...RIGS, ...EXTRAS], START = ['old', 'small', 'auger'];
 const BY = new Map(GOODS.map((g) => [g.id, g])), { max, min, round, floor } = Math, num = (v, d = 0) => (Number.isFinite(v) ? v : d);
@@ -67,8 +68,29 @@ function payLoans(co) {
   } return took;
 }
 export function rent(co, id) { const g = BY.get(id); if (!g || !(g.rent > 0) || has(co, id) || without(co, id) || short(co, g.rent)) return false; pay(co, 'rent', g.name, g.rent); co.today.rented.push(id); return true; }
-/** A machine that comes with the Project and has to be there (the post pounder machine): a day's rent, whether or not there is money for it now. */
-export function dropOff(co, id) { const g = BY.get(id); if (!g || has(co, id)) return false; pay(co, 'rent', g.name, g.rent); co.today.rented.push(id); return true; }
+// ── An attachment and its machine ── the post pounder goes on the mini excavator: one press takes both, and each stands on the bill on its own line
+/** What of the two he hasn't got: the machine first. how: 'rent' for today, 'buy' for good. { parts: [{ id, name, m }], sum }: nothing and 0 when he has both. */
+export function pairOf(co, id, how = 'rent') { const g = BY.get(id), parts = [BY.get(g?.needs), g].filter((q) => q && !(how === 'buy' ? owns : has)(co, q.id)).map((q) => ({ id: q.id, name: q.name, m: how === 'buy' ? q.price : q.rent })); return { parts, sum: parts.reduce((a, q) => a + q.m, 0) }; }
+/** In words: "mini excavator $340 + post pounder attachment $90 = $430". cash: dollars as the page writes them. */
+export const pairWords = (P, cash) => P.parts.map((q) => `${q.name[0].toLowerCase()}${q.name.slice(1)} ${cash(q.m)}`).join(' + ') + (P.parts.length > 1 ? ` = ${cash(P.sum)}` : '');
+const rentAll = (co, P) => { for (const q of P.parts) { pay(co, 'rent', q.name, q.m); co.today.rented.push(q.id); } return P.sum; };
+/** Both for today, or neither. */
+export function rentPair(co, id) { const P = pairOf(co, id); return P.sum > 0 && !short(co, P.sum) && rentAll(co, P) > 0; }
+/** Both for good, or neither. */
+export function buyPair(co, id) { const P = pairOf(co, id, 'buy'); return P.sum > 0 && !short(co, P.sum) && !P.parts.some((q) => locked(co, q.id)) && P.parts.every((q) => buy(co, q.id)); }
+/** What a Project has to have there (the mini excavator with the post pounder on it): a day's rent for each of the two he hasn't got, whether or not there is money for it now. Gives back what it came to, 0 when he has both. */
+export const dropOff = (co, id) => rentAll(co, pairOf(co, id));
+/** A save from before the post pounder was an attachment. Bought: he keeps it, and what it costs less now comes back to him, off what he has paid when it is on payments. His or rented today: a mini excavator is along for the rest of that day, for nothing. Changes own and today, gives back the dollars. */
+export function wasMachine(own, today) {
+  const his = own.own.includes('pounder'); if (!his && !today.rented.includes('pounder')) return 0; if (!own.own.includes('ex') && !today.rented.includes('ex')) today.rented.push('ex'); today.swap = 0; if (!his) return 0;
+  const l = own.loans.find((q) => q.id === 'pounder'), T = terms('pounder'), back = max(0, l ? POUNDER_WAS.down - T.down + max(0, T.days - l.left) * (l.day - T.day) : POUNDER_WAS.price - BY.get('pounder').price); if (l) l.day = T.day;
+  today.swap = back; if (back) { today.lines.push({ k: 'buy', t: 'Money back on the post pounder', m: back }); own.spent.buy = max(0, own.spent.buy - back); } return back;
+}
+/** What the first morning after that says to him. '' when there is nothing to say. */
+export function swapWords(co, cash) {
+  const T = co.today, x = BY.get('ex'); if (T.swap === undefined) return ''; const lent = !owns(co, 'ex') && T.rented.includes('ex') && !T.lines.some((l) => l.k === 'rent' && l.t === x.name);      // lent: nobody paid for it
+  return `<b>The post pounder is an attachment for the mini excavator now.</b> ${T.swap ? `You keep yours, and ${cash(T.swap)} came back to you.` : 'You have yours today, as you paid for it.'}${lent ? ' Today a mini excavator comes with it for nothing.' : ''}${owns(co, 'ex') ? '' : ` From tomorrow on it takes your own, or a rented one for ${cash(x.rent)} a day.`}`;
+}
 /** Which of his trucks or trailers he takes. */
 export function useIt(co, id) { if (!owns(co, id) || (co.out || []).some((o) => o.truck === id)) return false; if (isTruck(id)) co.use.truck = id; else if (isTrailer(id)) co.use.trailer = id; else return false; return true; }
 export const inUse = (co, id) => co.use.truck === id || co.use.trailer === id;

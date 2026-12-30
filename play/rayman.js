@@ -86,14 +86,14 @@ export function makeRayman(X) {
     if (st !== p.was) { p.was = st; p.st = 0; p.told = false; p.goalAt = null; if (st === 'look') { stops = plan(); p.nr = 0; p.tt = 0; p.spot = null; } }
     if (st === 'off') { p.leave = car ? beside() : [p.x, p.z]; return; }
     if (st === 'look') {
-      const o = stops[p.nr]; if (!o) { stand(p, dt, N.s); return; } p.spot ||= by(o) || [p.x, p.z]; if (!p.tt && !to(p, p.spot, dt, W)) return; p.tt += dt; if (o.k === 'roll') { if (roll(p, dt, o)) { p.nr++; p.tt = 0; p.spot = null; p.goalAt = null; } return; } stand(p, dt, o); p.lookAt = o; if (o.k !== 'fine' && o.k !== 'again') p.pose = p.tt < 0.4 ? 'idle' : o.y > RAYMAN.high ? 'pointup' : 'point';
+      if (!p.met && yard.hand && !yard.hand.old) p.met = ((quiet() || p.st > 1) && speak('hello', 5, true)) || p.st > 3; const o = stops[p.nr]; if (!o) { stand(p, dt, N.s); return; } p.spot ||= by(o) || [p.x, p.z]; if (!p.tt && !to(p, p.spot, dt, W)) return; p.tt += dt; if (o.k === 'roll') { if (roll(p, dt, o)) { p.nr++; p.tt = 0; p.spot = null; p.goalAt = null; } return; } stand(p, dt, o); p.lookAt = o; if (o.k !== 'fine' && o.k !== 'again') p.pose = p.tt < 0.4 ? 'idle' : o.y > RAYMAN.high ? 'pointup' : 'point';
       if (!p.said && p.tt > 0.35) p.said = speak(`see_${o.k}`, 2.6, true) || true; if (p.tt > RAYMAN.at) { p.nr++; p.tt = 0; p.spot = null; p.said = false; p.goalAt = null; } return;
     }
     if (st === 'pass') { stand(p, dt, N.s); p.lookAt = N.s; p.carry = 'pass'; p.pose = 'board'; if (!p.told) { p.told = true; speak(yard.ray.tries < 2 ? 'pass_first' : yard.ray.posts ? 'pass_posts' : 'pass', 5, true); } if (p.st > RAYMAN.hold) { p.leave = car ? beside() : [p.x, p.z]; } return; }
     if (st === 'fail') { stand(p, dt, N.s); p.lookAt = N.s; p.carry = 'fail'; p.pose = 'board'; if (!p.told) { p.told = true; speak('fail', 5, true); } else if (p.st > 26 && N.d < 45 && speak('waiting')) p.st = 6; return; }
     // nothing to look at yet: he waits by the fence and reads his own list
     const f = X.fence, G = slideOf(f), PG = G && partsOf(f, G); if (PG) p.wait ||= open(PG.front.x - PG.sd.nx * 5, PG.front.z - PG.sd.nz * 5, 8); const o = PG ? { x: PG.front.x, z: PG.front.z } : f.sides.reduce((b, s) => { const q = { x: s.ax + s.ux * s.len / 2, z: s.az + s.uz * s.len / 2 }, d = hypot(q.x - car.c.x, q.z - car.c.z); return !b || d < b.d ? { ...q, d, s } : b; }, null); p.wait ||= open(o.x + sign(car.c.x - o.x) * 4, o.z + (car.c.z - o.z) / max(1, abs(car.c.z - o.z)) * RAYMAN.near, 8) || beside(); if (!to(p, p.wait, dt, W)) return; stand(p, dt, o);
-    if (!p.told && N.d < 60 && speak('hello', 5)) p.told = true; else if (p.told && p.st > 30 && N.d < 40 && speak('waiting')) p.st = 0; if (N.d < 14) { p.lookAt = N.s; A.kit.face(p, N.s.x, N.s.z, dt, 4); }
+    if (!p.told && N.d < 60 && speak('hello', 5)) p.told = p.met = true; else if (p.told && p.st > 30 && N.d < 40 && speak('waiting')) p.st = 0; if (N.d < 14) { p.lookAt = N.s; A.kit.face(p, N.s.x, N.s.z, dt, 4); }
   }
   return {
     get man() { return man; }, get car() { return car?.c || null; }, get stops() { return stops; }, get there() { return !!car?.there; }, curb,

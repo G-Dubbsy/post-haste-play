@@ -2,12 +2,14 @@
 // side of the loose end: through its open mouth you see the blade come down inside. Everything is drawn from now.shot (plans/NEXT-fun.md 4.3); nothing here decides anything.
 //
 //   shot: { tool: { name: 'bandsaw' | 'hacksaw', lv: 0..5 }, d: 0..1, over: ms past 100% or null, x: -1.3..1.3, lean: degrees, path: Float32Array(64), sag: degrees, fell: seconds or -1,
-//           end: 'plain' | 'loop' | 'swivel', od: ft, black, stroke: 0..1, bands: [[early P G O B], [late P G O B]] in ms, secs: how long this saw takes for a whole cut (may be left out: from CUT) }
-//   rim(now): the gauge round the window. The hand goes by depth for the first 70% of the way round, then by time. PERFECT is lit from 290 ms before the cut is through.
+//           end: 'plain' | 'loop' | 'swivel', od: ft, black, rock: -1..1 where the saw is on its stroke, press: 0..1 how hard he is on it, bite: 0..1 how fast it cuts, bind: 0..1 how stuck it is (all four may be left out),
+//           bands: [[early P G O B], [late P G O B]] in ms, line: [P G O B] how far off level each ends, in x, secs: how long this saw takes for a whole cut (may be left out: from CUT) }
+//   rim(now): the two gauges round the window. Over the top how level the cut is: its hand stands straight up while it is level. Along the bottom, from left to right, how deep it is, and then the second after it is through: when to ease off.
+//   PERFECT there is lit from 290 ms before the cut is through.
 import * as THREE from 'three';
 import { CUT } from '../../fence/now/dials.js';
 import { TONE } from '../../fence/look.js';
-import { TURN, stopsOf, handAt, secsOf as usualSecs } from '../../fence/now/cutmath.js';
+import { TURN, GRADE_AT, stopsOf, handAt, lineBands, secsOf as usualSecs } from '../../fence/now/cutmath.js';
 import { mixed, cutPipe, build, glints, stream, steelAt, timing, clamp, mix, soft, SLOT } from './cutparts.js';
 import { bandSaw, hackSaw } from './saws.js';
 import { lookOf } from '../../shared/rust.js';
@@ -20,6 +22,8 @@ export { TURN };
 /** The camera: where from (the middle of the cut is 0,0,0), what it looks at, how it comes nearer with the cut, and where it goes once the end has dropped, to look at the cut end. */
 const CAM = { fov: 30, from: [0.462, 0.270, 0.520], at: [0.006, -0.012, 0], near: 0.05, end: [0.485, 0.195, 0.405], endAt: [-0.022, -0.028, 0] };
 const FITTING = { gap: 0.034, z: -0.055, from: -0.140, to: 0.110, post: 0.205 };
+/** The band saw rocked over the pipe: how far it tips and slides, radians and feet, all the way out. */
+const ROCK = { turn: 0.13, slide: 0.055 };
 /** What is left of an early cut tears: how far the lip sticks out, feet. */
 const LIPS = { least: 0.012, most: 0.030 };
 
@@ -28,10 +32,15 @@ export const secsOf = (shot) => { const T = shot.tool || {}; return shot.secs ||
 const usual = (lv) => [0, 1].map((e) => CUT.best[e].map((b, i) => mix(CUT.rusty[e][i], b, clamp(lv / 5))));
 /** ms still to go until it is through. */
 export const toGo = (shot) => (1 - timing(shot.d || 0)) * secsOf(shot) * 1000;
-/** Fills arcs: nine of them, REALLY BAD up to PERFECT and out again. */
-function lay(arcs, bands, secs) {
-  const stops = stopsOf(bands, secs);
-  for (let i = 0; i < 9; i++) { arcs[i].from = stops[i]; arcs[i].to = max(stops[i], stops[i + 1]); }
+/** The two gauges on the rim, in turns from the top. SIDE: as far as the level goes each way, EDGE: x there. FROM, TO: the drop, from the left end of the bottom to the right one. NOTYET: its colour up to where he may ease off. */
+export const RIM = { side: 0.2, edge: CUT.edge, from: 0.72, to: 0.28 }; const NOTYET = '#59646c';
+export const levelAt = (x) => RIM.side * clamp(x / RIM.edge, -1, 1), dropAt = (u) => mix(RIM.from, RIM.to, u);
+/** What each of the sixteen arcs is, clockwise from the top: the level to the right, the drop from its far end back, the level from the left up to the top. */
+const ARCS = [4, 3, 2, 1, 0, ...[...GRADE_AT].reverse(), 0, 1, 2, 3, 4], LIT = 5 + GRADE_AT.length - 2;
+function lay(arcs, bands, secs, line) {
+  const stops = stopsOf(bands, secs), off = [0, ...line.map((v) => levelAt(v)), RIM.side], n = GRADE_AT.length;
+  for (let i = 0; i < 5; i++) { arcs[i].from = off[i]; arcs[i].to = max(off[i], off[i + 1]); const o = arcs[arcs.length - 1 - i]; o.from = 1 - arcs[i].to; o.to = 1 - off[i]; }
+  for (let i = 0; i < n; i++) { const o = arcs[5 + n - 1 - i]; o.from = dropAt(max(stops[i], stops[i + 1])); o.to = dropAt(stops[i]); }
 }
 
 export function make({ parts, mats }) {
@@ -67,7 +76,7 @@ export function make({ parts, mats }) {
   let s = {}, tool = null, bandIs = '', kind = '', end = null, t = 0, was = { d: 0, over: null }, idle = 9, away = 0, spin = 0, sag0 = 0, stay = 0; const eye = new THREE.Vector3(), to = new THREE.Vector3(), a1 = new THREE.Vector3(), a2 = new THREE.Vector3();
   /** Where along the pipe the blade was at depth q: his path as far as it goes, then where the blade is now. */
   const X = (q) => { const p = s.path, d = s.d || 0, x = s.x || 0; if (!p?.length || d <= 0) return x * WIDE; const n = p.length - 1, u = clamp(q) * n, last = d * n, i = floor(u), a = i <= last ? p[i] : x, j = i + 1, b = j <= last ? p[min(n, j)] : x, span = min(1, max(1e-6, last - i)); return (j <= last ? mix(a, b, u - i) : mix(a, x, clamp((u - i) / span))) * WIDE; };
-  const arcs = [0, 1, 2, 3, 4, 3, 2, 1, 0].map((g) => ({ from: 0, to: 0, colour: TONE[g] })), gauge = { arcs, hand: 0, glow: 0 }, laid = { secs: 0, k: '' }; let own = null;
+  const arcs = ARCS.map((g) => ({ from: 0, to: 0, colour: TONE[g] || NOTYET })), gauge = { arcs, hand: 0, hand2: 0, glow: 0 }, laid = { secs: 0, k: '' }; let own = null;
 
   function pick(shot) {
     const T = shot.tool || {}, k = T.name === 'hacksaw' ? 'hacksaw' : `bandsaw ${clamp(Math.round(T.lv ?? 5), 0, 5)}`; if (k !== kind) { const hack = k === 'hacksaw', had = hack ? 'hack' : 'band'; if (!hack && bandIs !== k) { saws.band?.dispose(); saws.band = null; bandIs = k; } kind = k; tool = saws[had]; if (!tool) { tool = saws[had] = hack ? hackSaw({ mix: stuff }) : bandSaw({ mix: stuff, lv: +k.slice(8) }); } saw.clear(); saw.add(tool.obj); }
@@ -79,8 +88,9 @@ export function make({ parts, mats }) {
   function step(dt, now) {
     s = now.shot || s; pick(s); t += dt; const d = clamp(s.d || 0), R = pipe.R, hack = kind === 'hacksaw', rusty = !hack && !(s.tool?.lv ?? 5), fell = s.fell ?? -1, gone = fell >= 0, over = s.over || 0;
     // is it cutting? Only by looking: the depth or the time past the end moved since the last picture
-    if (dt > 0) { idle = abs(d - was.d) > 1e-7 || (s.over != null && s.over !== was.over) ? 0 : idle + dt; was.d = d; was.over = s.over; } const on = idle < 0.09 && (d > 0 || over > 0), load = on ? (d < 1 ? steelAt(d) : gone && over > 400 ? 0.5 : 0) : 0;
-    spin += ((on ? 1 : 0) - spin) * (1 - Math.exp(-dt * (on ? 14 : 5))); away = gone && !on ? min(1, away + dt / 0.42) : 0;
+    if (dt > 0) { idle = abs(d - was.d) > 1e-7 || (s.over != null && s.over !== was.over) ? 0 : idle + dt; was.d = d; was.over = s.over; }
+    const on = s.bite === undefined ? idle < 0.09 && (d > 0 || over > 0) : d < 1 ? s.bite > 0.02 : idle < 0.09, bite = s.bite === undefined || d >= 1 ? 1 : s.bite, load = on ? (d < 1 ? steelAt(d) * bite : gone && over > 400 ? 0.5 : 0) : 0, push = s.press ?? (on ? 1 : 0), stuck = s.bind || 0, rock = clamp(s.rock || 0, -1, 1), runs = s.press === undefined ? on : push > 0.3 && !(gone && !on);
+    spin += ((runs ? 1 - 0.85 * stuck : 0) - spin) * (1 - Math.exp(-dt * (runs ? 14 : 3))); away = gone && !on ? min(1, away + dt / 0.42) : 0;
 
     // the slot, along the way he steered, and the lip where it tore
     const early = gone && d < 0.985, lip = early ? mix(LIPS.least, LIPS.most, soft(0.985, 0.6, d)) * soft(0, 0.05, fell) : 0, x = (s.x || 0) * WIDE; pipe.cut(d, X, lip, x);
@@ -91,13 +101,14 @@ export function make({ parts, mats }) {
 
     // the saw. It leans half as far again as the number says, so it is seen; about the middle of the blade, so it stays in its slot
     const tilt = (s.lean || 0) * 1.5 * RAD;
-    const hover = 0.013 * (1 - soft(0, 0.012, d)), press = d >= 1 ? 0.004 + (FITTING.gap - 0.0035) * soft(0, 420, over) : 0, up = away * away * (3 - 2 * away), shake = (rusty ? 0.0024 : 0.0007) * spin * (0.35 + load), j = (a, b) => sin(t * a) * 0.6 + sin(t * b + 1.7) * 0.4;
-    saw.position.set(x + j(171, 263) * shake * 0.6, Yb - press + hover + j(197, 311) * shake + up * 0.34, 0); saw.rotation.set(up * 0.12 + (rusty ? j(37, 61) * 0.006 * spin : 0), 0, -tilt); saw.position.x -= sin(tilt) * 0.024; saw.visible = away < 1; tool.run(dt, spin, s.stroke ?? 0.25);
+    const hover = 0.013 * (1 - soft(0, 0.012, d)) * (1 - 0.6 * push) + 0.011 * (1 - push) * (gone ? 0 : 1),      // it sinks as he leans on it, and comes up a little when he eases off
+       press = d >= 1 ? 0.004 + (FITTING.gap - 0.0035) * soft(0, 420, over) : 0, up = away * away * (3 - 2 * away), shake = (rusty ? 0.0024 : 0.0007) * spin * (0.35 + load) + 0.0022 * stuck, j = (a, b) => sin(t * a) * 0.6 + sin(t * b + 1.7) * 0.4;
+    saw.position.set(x + j(171, 263) * shake * 0.6, Yb - press + hover + j(197, 311) * shake + up * 0.34, 0); saw.rotation.set(up * 0.12 + (rusty ? j(37, 61) * 0.006 * spin : 0) - (hack ? 0.03 : ROCK.turn) * rock, 0, -tilt); saw.position.x -= sin(tilt) * 0.024; if (!hack) saw.position.z = -ROCK.slide * rock; saw.visible = away < 1; tool.run(dt, spin, rock);
 
     under.position.set(gone ? -0.06 : 0.01, FY, FITTING.z); under.rotation.x = -PI / 2 + 0.25; under.material.opacity = 0.85 - 0.25 * look0(fell, gone); shade.position.set(-0.185, 0, 0); shade.rotation.x = -PI / 2 + 0.45; shade.visible = saw.visible && !hack; shade.material.opacity = 0.75 * (1 - up);
 
-    // sparks: thick in the walls, thin in the hollow, thrown the way the blade runs (at him). A hacksaw only drops filings on its way forward
-    const bite = Yb, zo = sqrt(max(0, R * R - min(R, abs(bite)) ** 2)), much = !on ? 0 : hack ? ((s.stroke ?? 0.25) < 0.5 ? 26 * (0.2 + load) : 0) : d < 1 ? 45 + 700 * load : gone && over > 400 ? 90 : 0, scar = d >= 1 && gone, sy = scar ? FY + RC : bite, sz = scar ? FITTING.z + 0.06 : zo;
+    // sparks: thick in the walls, thin in the hollow, thrown the way the blade runs (at him). A hacksaw only drops filings
+    const cutY = Yb, zo = sqrt(max(0, R * R - min(R, abs(cutY)) ** 2)), much = !on ? 0 : hack ? (d < 1 ? 34 * bite * (0.4 + load) : 0) : d < 1 ? 45 * bite + 700 * load : gone && over > 400 ? 90 : 0, scar = d >= 1 && gone, sy = scar ? FY + RC : cutY, sz = scar ? FITTING.z + 0.06 : zo;
     if (much) { hot.emit(x, sy + 0.001, sz + 0.004, much * dt * 0.8, hack ? [0.1, -0.7, 0.35] : [-0.25, 0.25, 2.3]); if (d < 1) hot.emit(x, sy, -zo * 0.9, much * dt * 0.2, hack ? [0, -0.5, -0.4] : [0.5, 0.9, 0.7]); } hot.step(dt);
     const glow = much ? (hack ? 0.12 : 0.45 + 0.9 * load) * (0.8 + 0.2 * sin(t * 90)) : 0; stay += (glow - stay) * min(1, dt * 24 + (dt ? 0 : 1)); hotAt.obj.visible = stay > 0.02; hotAt.face(cam); hotAt.put(0, x, sy, sz + 0.004, 0.075 * stay); hotAt.put(1, x, sy, scar ? sz : -zo, 0.05 * stay); lamp.position.set(x + 0.03, sy + 0.015, sz + 0.035); lamp.intensity = 0.022 * stay;
 
@@ -109,9 +120,9 @@ export function make({ parts, mats }) {
   }
 
   function rim(now) {
-    const q = now.shot || s, bands = q.bands?.[0]?.length ? q.bands : own, secs = secsOf(q), k = laid; if (k.secs !== secs || k.a !== bands[0][0] || k.b !== bands[1][0] || k.c !== bands[0][3] || k.e !== bands[1][2]) { k.secs = secs; k.a = bands[0][0]; k.b = bands[1][0]; k.c = bands[0][3]; k.e = bands[1][2]; lay(arcs, bands, secs); }
-    const through = q.over != null && q.over >= 0 && (q.d || 0) >= 0.9999, ms = through ? -q.over : toGo(q), lit = ms <= CUT.light && -ms <= bands[1][0]; gauge.hand = handAt(q.d || 0, q.over);
-    gauge.glow = !lit ? 0 : ms <= bands[0][0] ? 1 : 0.45 + 0.3 * (CUT.light - ms) / max(1, CUT.light - bands[0][0]); arcs[4].colour = lit ? TONE[4] : '#cfe6c4'; return gauge;
+    const q = now.shot || s, bands = q.bands?.[0]?.length ? q.bands : own, secs = secsOf(q), k = laid, line = q.line?.length === 4 ? q.line : lineBands(1); if (k.secs !== secs || k.f !== line[0] || k.g !== line[3] || k.a !== bands[0][0] || k.b !== bands[1][0] || k.c !== bands[0][3] || k.e !== bands[1][2]) { k.secs = secs; k.a = bands[0][0]; k.b = bands[1][0]; k.c = bands[0][3]; k.e = bands[1][2]; k.f = line[0]; k.g = line[3]; lay(arcs, bands, secs, line); }
+    const through = q.over != null && q.over >= 0 && (q.d || 0) >= 0.9999, ms = through ? -q.over : toGo(q), lit = ms <= CUT.light && -ms <= bands[1][0]; gauge.hand = dropAt(handAt(q.d || 0, q.over)); gauge.hand2 = levelAt(q.x || 0);
+    gauge.glow = !lit ? 0 : ms <= bands[0][0] ? 1 : 0.45 + 0.3 * (CUT.light - ms) / max(1, CUT.light - bands[0][0]); arcs[LIT].colour = lit ? TONE[4] : '#cfe6c4'; return gauge;
   }
   
   /** Before he needs them: the hacksaw and the band saw he will have (3: the red one, as in fence/passes/now/cut.js) are built, some 20 ms each, which used to fall in the picture the cut opens in. The window then draws the stage once out of sight

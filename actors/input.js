@@ -13,6 +13,7 @@
 //   choose  -1, 0 or 1: one step to the left or right in a list, once for each press. Q and R, on a pad LB and RB or the d-pad. Whoever has a list open reads it and then
 //           takes alt and swap away, and runOnly (run without RB) for run. Never the walking keys: he walks with those, list or no list.
 //   pad  -1, 0 or 1: the d-pad's left or right is down now (choose is the same press, once). For work he does standing still (the cut).
+//   both  -1, 0 or 1: a key for left and one for right are down together, and this is the side pressed last (mx is 0 then). Only the cut reads it.
 //   input.eye: C (pad: the right stick pressed in) is held: looking round is for the camera only, even where it steers something (the boom).
 //   input.device: keys, pad or touch, whichever he touched last. input.padId: what the browser calls the controller. input.onDevice: called when either changes (play/keys.js).
 //   input.card(pad, dt): set by play/main.js. True while a card is up: then the controller works the card (play/padcard.js) and none of it gets here, and a button that
@@ -28,10 +29,10 @@ const typing = (e) => { const t = e.target; return !!t && (/^(INPUT|TEXTAREA|SEL
 
 export function createInput(el, opts = {}) {
   const button = () => ({ down: false, pressed: false, released: false, held: 0 });
-  const state = { mx: 0, my: 0, lookX: 0, lookY: 0, run: false, act: button(), alt: button(), use: button(), honk: button(), swap: button(), leap: button(), pad: 0 };
+  const state = { mx: 0, my: 0, lookX: 0, lookY: 0, run: false, act: button(), alt: button(), use: button(), honk: button(), swap: button(), leap: button(), pad: 0, both: 0 };
   const raw = Object.fromEntries(BTN.map((b) => [b, { src: new Set(), taps: 0 }]));
   const keys = new Set(), tapped = new Set(), look = { x: 0, y: 0 }, stepLook = { x: 0, y: 0 };
-  let chose = 0, padWas = 0; const stick = { x: 0, y: 0, run: false }; let device = 'keys', clean = [], padEye = false, padId = '', padDown = '', mute = false, optT = 0, told = 'keys', moved = 0, movedAt = 0, rtWas = false;
+  let chose = 0, padWas = 0; const stick = { x: 0, y: 0, run: false }; let device = 'keys', clean = [], padEye = false, padId = '', padDown = '', mute = false, optT = 0, told = 'keys', moved = 0, movedAt = 0, rtWas = false, side = 0;
   const api = { state, step, takeLook, turn, dispose, press, release, sens: 1, onDevice: null, foot: null, card: null, tap: null, get device() { return device; }, get padId() { return padId; }, get eye() { return keys.has('KeyC') || padEye; }, get locked() { return document.pointerLockElement === el; } };
 
   function press(b, src = 'code') { const r = raw[b]; if (!r.src.has(src)) { r.src.add(src); if (r.src.size === 1) r.taps++; } }
@@ -45,7 +46,7 @@ export function createInput(el, opts = {}) {
     if (typing(e) || e.ctrlKey || e.metaKey) return;
     if (MOVE[e.code] || e.code === 'Space') e.preventDefault();
     if (e.repeat) return;
-    device = 'keys'; keys.add(e.code); tapped.add(e.code);
+    device = 'keys'; keys.add(e.code); tapped.add(e.code); side = MOVE[e.code]?.[0] || side;
     if (e.code === 'Space') press(e.shiftKey ? 'alt' : 'act', 'space');
     if (e.code === 'KeyQ') chose--; if (e.code === 'KeyR') chose++; if (e.code === 'KeyQ') press('alt', 'q'); if (e.code === 'KeyE') press('use', 'key'); if (e.code === 'KeyH') press('honk', 'key'); if (e.code === 'KeyR') press('swap', 'key'); if (e.code === 'KeyV') press('leap', 'key');
   });
@@ -146,7 +147,7 @@ export function createInput(el, opts = {}) {
     tapped.clear(); x = Math.sign(x); y = Math.sign(y); if (x && y) { x *= Math.SQRT1_2; y *= Math.SQRT1_2; }
     const p = readPad(dt); x += stick.x + (p?.x || 0); y += stick.y + (p ? p.y + p.gas : 0);
     const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
-    state.device = device; if (told !== device + padId) { told = device + padId; api.onDevice?.(device); } state.mx = x; state.my = y; state.runOnly = keys.has('ShiftLeft') || keys.has('ShiftRight') || stick.run || !!p?.run; state.run = state.runOnly || !!p?.rb; state.choose = Math.sign(chose); chose = 0; state.pad = p?.side || 0;
+    state.device = device; if (told !== device + padId) { told = device + padId; api.onDevice?.(device); } state.mx = x; state.my = y; state.runOnly = keys.has('ShiftLeft') || keys.has('ShiftRight') || stick.run || !!p?.run; state.run = state.runOnly || !!p?.rb; state.choose = Math.sign(chose); chose = 0; state.pad = p?.side || 0; state.both = (keys.has('KeyA') || keys.has('ArrowLeft')) && (keys.has('KeyD') || keys.has('ArrowRight')) ? side : 0;
     state.lookX = api.eye ? 0 : stepLook.x; state.lookY = api.eye ? 0 : stepLook.y; stepLook.x = stepLook.y = 0;
     for (const b of BTN) {
       const s = state[b], r = raw[b], was = s.down, down = r.src.size > 0 || r.taps > 0;   // a tap shorter than a step still counts

@@ -123,7 +123,7 @@ export function makeDuo(role) {
   /** What goes to every friend alike: the host's world. { meta, tr: [[key, numbers]] } */
   function world(slowly) {
     const o = { meta: {}, tr: [], track(k, a) { o.tr.push([k, a]); } }, { meta } = o, B = P.build; meta.own = Object.fromEntries(P.machines.map((m) => [m.kind, P.me.on === m ? 'h' : seats.find((S) => S.body?.machine === m)?.id || ''])); meta.ck = Math.floor(secs);
-    if (P.haul) Object.assign(meta, P.haul.pack()); if (P.folks) Object.assign(meta, P.folks.pack()); if (B.kit) Object.assign(meta, B.kit.pack()); if (P.wrap?.own) Object.assign(meta, P.wrap.pack()); if (P.ready) Object.assign(meta, P.ready.pack()); if (P.weather) Object.assign(meta, P.weather.pack()); if (D.career) Object.assign(meta, D.career.pack()); teller?.(o, slowly); const aw = away(seats, past); if (aw) meta.aw = aw; return o;
+    if (P.yard.hand) meta.td = P.yard.hand.pack(); if (P.haul) Object.assign(meta, P.haul.pack()); if (P.folks) Object.assign(meta, P.folks.pack()); if (B.kit) Object.assign(meta, B.kit.pack()); if (P.wrap?.own) Object.assign(meta, P.wrap.pack()); if (P.ready) Object.assign(meta, P.ready.pack()); if (P.weather) Object.assign(meta, P.weather.pack()); if (D.career) Object.assign(meta, D.career.pack()); teller?.(o, slowly); const aw = away(seats, past); if (aw) meta.aw = aw; return o;
   }
   /** One friend as the others get him: what he says of himself, his name, what he is at. */
   const tellMate = (S, o) => { const st = S.body.state, l = S.body.pipe(); if (!S.rec?.mode || S.rec.mode === 'free') { if (!S.body.machine) o.track(`p${S.id}`, [...sayBody(st), 0, ...['fly', 'tip', 'gas', 'up', 'back'].map((k) => round((st[k] || 0) * 100) / 100)]); if (l) o.track(`l${S.id}`, sayPipe(l)); } return { ...S.me(), nm: S.pal.name, k: S.k || {} }; };
@@ -168,7 +168,7 @@ export function makeDuo(role) {
       }
       if (S.rec && mh.act) { S.body.state.carry = S.held; mh.act(S.rec, m.w, m.w === 'pullOut' ? heardName(S, v) : v?.s ? { ...v, s: heardName(S, v.s) } : v); S.held = S.body.state.carry; } return;
     }
-    if (m.t === 'end') { S.sync.put(m.f); ended = m.r; secs = m.r.secs; P.build.finish(); P.yard.getOut?.(); return; }
+    if (m.t === 'end') { S.sync.put(m.f); ended = m.r; secs = m.r.secs; if (m.r.told) P.build.told = 1; P.build.finish(); P.yard.getOut?.(); return; }
     if (m.d) merge(S.now, m.d); if (m.f) { if (S.sync.put(m.f)) S.lastK = ''; } if (m.o && S.tsync?.put(m.o)) S.lastK = '';
     if (m.e) { if (boss) for (const Q of linked) if (Q !== S && Q.pal.on) for (const [type, d] of m.e) tellOf(Q, type, { ...d }); replay = true; for (const [type, d] of m.e) { for (const k of ['who', 'by']) if (d[k] && inn[d[k]]) d[k] = inn[d[k]]; else if (/^c\d$/.test(d[k])) d[k] = d[k].replace('c', 'crew'); d.far = 1; emit(type, d); if (d.two > 0 && type === 'postSet' && (P.build.fence.t || 0) - (P.build.heldAt ?? -9) < 1.5 && hypot(d.x - P.me.state.x, d.z - P.me.state.z) < VARY.two.near) emit('grade', { step: d.two - 1, when: d.two > 3 ? 'two on it' : '', x: d.x, y: 6, z: d.z, far: 1 }); felt(type, d); } replay = false; }
   }
@@ -206,19 +206,19 @@ export function makeDuo(role) {
   D.yard = (G, { solid, parking }) => {
     const { build, fence } = G; const duo = {
       get clock() { return secs; }, wind(t) { secs = t; cold = true; }, choices: () => build.choices(), get lacking() { return build.lacking || null; }, get waiting() { return false; }, get working() { return build.working && !build.done; }, get aim() { const m = build.tell((k, w) => w)?.mark, s = P.me.state; return m && hypot(m[0] - s.x, m[2] - s.z) > 4 ? Math.atan2(-(m[0] - s.x), -(m[2] - s.z)) : null; }, get far() { return false; }, get ready() { return null; }, get atStart() { return !!build.atStart; },
-      tell: (K) => (!build.pass && G.ray?.st && G.ray.tell(P.me.state)) || build.tell(K),
+      tell: (K) => (!build.pass && ((G.ray?.st && G.ray.tell(P.me.state)) || G.hand?.tell())) || build.tell(K),
       step(dt, input) {
-        for (const S of linked) { S.sync.step(dt); S.tsync?.step(dt); } if (!build.pass && G.byHand) build.hands = !!G.byHand() && !P.me.on?.digs; if (!build.done && ((secs > 0 && !cold) || build.pass || here().some((S) => S.pal.w))) { cold = false; secs += dt; if (!boss && now.ck !== undefined && Math.abs(secs - now.ck - 0.5) > 1.2) secs = now.ck + 0.5; } build.update(dt, input, { down: !!you && you.mode !== 'free' });
+        for (const S of linked) { S.sync.step(dt); S.tsync?.step(dt); } if (!build.pass && G.byHand) build.hands = !!G.byHand() && !P.me.on?.digs; if (!build.done && !G.hand?.still && ((secs > 0 && !cold) || build.pass || here().some((S) => S.pal.w))) { cold = false; secs += dt; if (!boss && now.ck !== undefined && Math.abs(secs - now.ck - 0.5) > 1.2) secs = now.ck + 0.5; } else if (!boss && G.hand?.still && now.ck !== undefined && Math.abs(secs - now.ck) > 1.2) secs = now.ck; /* came in when it was all up: the clock stands, at the host's time */ build.update(dt, input, { down: !!you && you.mode !== 'free' });
         if ((tellT -= dt) > 0) return; tellT = 0.25; const all = build.tally();
         solid();
-        if (!boss) return; if (all && !build.done && (!G.ray || G.ray.may(0.25))) finish();
+        if (!boss) G.hand?.hear(now.td); if (G.hand?.step(0.25, all, !!build.pass || here().some((S) => S.pal.w))) finish();      // play/handover.js: once somebody has told the customer, and not in the middle of somebody's piece
         void parking;                                         // the machine stays where whoever drove it left it
       },
-    }; Object.defineProperties(G, Object.getOwnPropertyDescriptors(duo)); P ||= {}; return G;
+    }; Object.defineProperties(G, Object.getOwnPropertyDescriptors(duo)); if (!boss && G.hand) G.hand.send = () => D.ask('folk', { told: 1 }); P ||= {}; return G;
   };
   function score() {
     const n = mh?.count || { by: {}, downs: {}, gnomesBy: {} }, f = P.fence, tally = (who, id, o, name) => ({ name, money: o.d, best: o.b || 0, work: o.x?.[3] || 0, fined: o.x?.[4] || 0, lost: { cost: o.x?.[0] || 0, bad: o.x?.[1] || 0, awful: o.x?.[2] || 0 }, posts: f.posts.filter((p) => p.who === who).length, holes: o.v || 0, q: o.h ? o.q / o.h : 0, knocks: n.by?.[id] || 0, downs: n.downs?.[id] || 0, gnomes: n.gnomesBy?.[id] || 0, stuck: n.holesBy?.[id] || 0, rescues: n.rescuesBy?.[id] || 0, spills: n.spillsBy?.[id] || 0, tips: n.tipsBy?.[id] || 0, troubles: n.troublesBy?.[id] || 0, gooseHits: n.gooseHitsBy?.[id] || 0, sorry: P.life?.knocks?.tab.by[id]?.sorry || 0, pulls: o.u }), B = P.build;
-    const a = tally(0, 'you', { d: B.money, h: B.hits || 0, q: B.sumQ || 0, u: stat.pulls, v: stat.holes, b: B.best, x: gradesOf(B) }, up.name || 'Host'), L = [a, ...columns(seats, past, !D.career).map((q) => tally(q.n, q.local, q.o, q.name))], tip = Math.round((P.folks?.settle(L.reduce((v, p) => v + p.money, 0)) || 0) / L.length); for (const p of L) { p.tip = tip; p.money += tip; } awardsFor(L).forEach((w, i) => { L[i].prize = w; }); return { secs, q: B.quality, feet: P.yard.feet, par: P.yard.par, words: P.yard.project?.words, posts: f.posts.length, level, two: L };
+    const a = tally(0, 'you', { d: B.money, h: B.hits || 0, q: B.sumQ || 0, u: stat.pulls, v: stat.holes, b: B.best, x: gradesOf(B) }, up.name || 'Host'), L = [a, ...columns(seats, past, !D.career).map((q) => tally(q.n, q.local, q.o, q.name))], tip = Math.round((P.folks?.settle(L.reduce((v, p) => v + p.money, 0)) || 0) / L.length); for (const p of L) { p.tip = tip; p.money += tip; } awardsFor(L).forEach((w, i) => { L[i].prize = w; }); return { secs, q: B.quality, feet: P.yard.feet, par: P.yard.par, words: P.yard.project?.words, posts: f.posts.length, level, two: L, ...(B.told ? { told: 1 } : null) };
   }
   function finish() { P.build.finish(); P.yard.getOut?.(); ended = score(); const p = P.fence.posts[0]; emit('fenceDone', { x: p.x, y: 3, z: p.z, q: P.build.quality, money: P.build.money }); for (const S of linked) if (S.link.open) S.send({ t: 'end', T: T(), r: ended, f: S.sync.all() }); }
   /** pay: Career's, { shares, rows } (play/careerplay.js). */

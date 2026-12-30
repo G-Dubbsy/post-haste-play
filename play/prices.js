@@ -27,9 +27,11 @@ export const RIGS = [
   { id: 'loader', name: 'Skid steer with forks', price: 36000, rent: 380, does: 'Carries whole bundles on its forks. Digs once you have the auger for it.' },
   { id: 'drill', name: 'Auger for the skid steer', price: 6500, rent: 110, needs: 'loader', does: 'Goes on the skid steer in place of the forks: digs the post holes from the seat, faster than the walk-behind. Rides on the trailer with it.' },
   { id: 'ex', name: 'Mini excavator', price: 28000, rent: 340, does: 'Digs the post holes with its boom, from further away.' },
-  { id: 'pounder', name: 'Post pounder machine', price: 9000, rent: 90, does: 'Drives every post: no holes, no concrete, and nothing to dig with on the trailer.' },
+  { id: 'pounder', name: 'Post pounder attachment', price: 5300, rent: 90, needs: 'ex', does: 'An attachment for the mini excavator: it does nothing without one. With it on, the mini excavator drives every post: no holes, no concrete.' },
   { id: 'lift', name: 'Scissor lift', price: LIFT.buy, rent: LIFT.rent, does: 'For tall fences, like a backstop: takes you up to the parts you cannot reach from the grass. It is brought to the yard for you.' },
 ];
+/** What the post pounder cost when it still came with a machine of its own (up to round 30): price in cash, down on payments. A company that bought it then keeps the attachment and gets the difference back (play/spend.js wasMachine). Now it costs what the other attachment does: about 59 days of its rent. */
+export const POUNDER_WAS = { price: 9000, down: 900 };
 /** The rest. */
 export const EXTRAS = [
   { id: 'mats', name: 'Ground mats', price: 3600, does: 'Your wheels and tracks leave far fewer ruts, so the lawn costs less to fix.' },

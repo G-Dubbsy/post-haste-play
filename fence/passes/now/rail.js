@@ -2,11 +2,11 @@
 // clack-clack. At the end post he is planted and cuts the last one to fit (cut.js beside this). Everybody else gets the old pass (fence/passes/rail.js), which has the first line that sends him here.
 // Made like ties.js beside this, where THE PATTERN is written down. No three.js.
 import { clamp, lane } from '../common.js'; import { standOn } from '../../route.js'; import { bent, highOf } from '../../model.js'; import { railStop } from '../../cure.js'; import { GRADES, note as say } from '../../grade.js'; import { count, NOW_NAMES } from '../../vary.js';
-import { makeRun } from '../../now/grammar.js'; import { RAIL } from '../../now/dials.js'; import { makeCutNow } from './cut.js';
+import { makeRun } from '../../now/grammar.js'; import { RAIL } from '../../now/dials.js'; import { toolOf } from '../../now/tool.js'; import { makeCutNow } from './cut.js';
 
 const { max, min } = Math, mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
-/** LONG, TIGHT: how much of the last rail sticks out past the end post at most, and how little is not worth a cut. BY: what one he left off is worth. TUNE: the notes, one a press. SHAKY: from here a crooked post sways its sign, feet. FAR: as in rings.js, his hands may be this short of the reach at the first cap before his feet set off slowly (a side begun in a corner). PAY as in the old pass. */
-const LONG = 1.7, TIGHT = 0.35, BY = GRADES[0].q, TUNE = [0, 4, 7, 9], SHAKY = 0.25, SWAY = 0.1, FAR = 0.6, PAY = { cap: 9, joint: 13, start: 13, end: 13 }, STILL = 0.05;
+/** LONG, TIGHT: how much of the last rail sticks out past the end post at most, and how little is not worth a cut. BY: what one he left off is worth. TUNE: the notes, one a press. SHAKY: from here a crooked post sways its sign, feet. FAR: as in rings.js, his hands may be this short of the reach at the first cap before his feet set off slowly (a side begun in a corner). PAY as in the old pass. S_HELD: seconds S has to be down at the cut to leave it: it lies between A and D, and he is rocking those. */
+const LONG = 1.7, TIGHT = 0.35, BY = GRADES[0].q, TUNE = [0, 4, 7, 9], SHAKY = 0.25, SWAY = 0.1, FAR = 0.6, PAY = { cap: 9, joint: 13, start: 13, end: 13 }, STILL = 0.05, S_HELD = 0.2, NO_KEY = { down: false, pressed: false, released: false, held: 0 };
 
 export function makeRailNow(ctx, run, rev = false) {
   const f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), posts = run.posts.map((i) => f.posts[i]), bays = run.bays.map((i) => f.bays[i]), H = highOf(f, run), W = run.rail;
@@ -25,7 +25,7 @@ export function makeRailNow(ctx, run, rev = false) {
   });
 
   const P = { kind: 'rail', run, side, lane: L, phase: 'walk', progress: i0 / beats.length, done: false, walks: true, frame: false, beats, beat: beats[i0] || null, count: beats.length, i: i0, pieces, cut: null, hand: (beats[i0]?.s ?? run.len) - RAIL.reach };
-  let up = false, pend = [], wait = 0, held = false, stood = 0;      // stood: seconds he has stood still short of the end post with only the cut left. held: he came walking with A or D down.
+  let up = false, pend = [], wait = 0, stood = 0, away = 0, calm = false;      // stood: seconds he has stood still short of the end post with only the cut left. away: seconds he has held S at the cut, calm: it has been up since he got there.
   // up: the notes are in their second octave. pend: the second clack of a pair. wait: seconds until his feet are still and the cut can open
 
   // ---- 2. the books, as in the old pass (land() there): one number for each of them, a pair is two
@@ -58,19 +58,24 @@ export function makeRailNow(ctx, run, rev = false) {
     const st = W.sticks[W.held = W.sticks.findIndex((o) => !o.home)]; if (st) st.gap = clamp((st.s0 - P.hand) * 0.3, 0.12, 1.1); W.wire = max(W.wire || 0, clamp(P.hand, 0, min(run.len, (P.beat?.s ?? run.len) + 1)));
     bays.forEach((y, j) => { const a = rev ? run.len - run.at[j + 1] : run.at[j], e = rev ? run.len - run.at[j] : run.at[j + 1]; y.rail = clamp((W.to - a) / (e - a)); });
     stood = !hit && R.next?.plant && R.state === 'go' && (player.speed || 0) < 0.5 ? stood + dt : 0; now.say = stood > 0.6 ? 'Walk to the end post' : '';
-    const sideways = Math.abs(input?.mx || 0) > 0.3; if (hit?.plant) { wait = 0.3; held = sideways; } else if (!sideways) held = false; if (wait > 0 && ((wait -= dt) <= 0 || (!hit && (player.speed || 0) < STILL))) open();
+    if (hit?.plant) wait = 0.3; if (wait > 0 && ((wait -= dt) <= 0 || (!hit && (player.speed || 0) < STILL))) open(input?.device);
     if (R.done && !pend.length) { if (P.i >= beats.length) fin(); else P.done = true; }      // or as far as it goes today: it hangs there, and goes on from here tomorrow
   };
   /** He stands at the end post: the rail comes out of his hands and the saw into them. */
-  function open() {
-    wait = 0; const b = beats.at(-1), [x, z] = L.at(L.len + 0.15, L.st * 0.2); P.phase = 'cut'; P.cut = makeCutNow({ ctx, run, at: [x, H, z], end: b.post.slight ? 'loop' : b.post.bend ? 'swivel' : 'plain', seed: (run.id ?? 0) * 977 + Math.round((f.t || 0) * 60), held });
-    Object.assign(now, { job: 'cut', name: NOW_NAMES.cut, how: 'steer', state: 'start', shot: P.cut.shot }); ctx.emit('jobOpen', { x, y: H, z });
+  function open(device) {
+    wait = 0; const b = beats.at(-1), [x, z] = L.at(L.len + 0.15, L.st * 0.2); P.phase = 'cut'; P.cut = makeCutNow({ ctx, at: [x, H, z], end: b.post.slight ? 'loop' : b.post.bend ? 'swivel' : 'plain' }); away = 0; calm = false;
+    Object.assign(now, { job: 'cut', name: NOW_NAMES.cut, how: 'steer', state: 'start', shot: P.cut.shot, say: P.cut.say(device), tool: toolOf(ctx, 'cut').title });      // the plate: the job, and under it which saw he has, named as every job names its tool ctx.emit('jobOpen', { x, y: H, z });
   }
+  /** At the cut E presses the saw down, as Space does (play/main.js asks before anybody else reads the keys). Triangle, the same button on a controller, still leaves it, and so does S held for a moment. */
+  P.keys = (i) => { if (!P.cut || i.device === 'pad' || i.device === 'touch' || !(i.use?.down || i.use?.pressed || i.use?.released)) return i; const down = !!(i.act?.down || i.use.down); return { ...i, act: { down, pressed: !!(i.act?.pressed || i.use.pressed), released: !down, held: max(i.act?.held || 0, i.use.held || 0) }, use: NO_KEY }; };
   /** The cut in the books. */
   function booked(o) { if (!o) return; say(o.word); up = R.clean >= 2; R.settle(o.q); if (now.last) now.last.side = o.side; }
   function sawing(dt, input, player) {
-    const C = P.cut, had = !!C.out; player.pose = 'tie'; player.carry = C.shot.tool.name; if (!had) { R.step(dt, input, player); P.quit = R.quit; if (R.quit) { C.quiet(); return; } }
-    const o = C.step(dt, input); if (now.state !== 'done') now.state = C.going ? 'go' : 'start'; now.say = C.out ? C.out.word ? C.out.word[0].toUpperCase() + C.out.word.slice(1) : 'Clean cut' : C.lit ? 'Let go!' : '';
+    const C = P.cut, had = !!C.out; player.pose = 'tie'; player.carry = C.shot.tool.name; if (!had) {      // pushing back is nothing by itself here: a stick that is rocked goes a little that way too
+      const back = (input?.my || 0) < -0.5 && Math.abs(input?.mx || 0) < 0.3 && !input?.both && input?.device !== 'pad' && input?.device !== 'touch'; if (!back) calm = true; away = back && calm ? away + dt : 0; if (away >= S_HELD) { P.quit = true; return; }
+      R.step(dt, input && { ...input, my: 0 }, player); P.quit = R.quit; if (R.quit) { C.quiet(); return; }
+    }
+    const o = C.step(dt, input); if (now.state !== 'done') now.state = C.going ? 'go' : 'start'; now.say = C.say(input?.device);
     if (o) booked(o); else if (had && now.last) now.last.age += dt;
     if (C.fallen && tail.over > 0) tail.over = 0;      // it drops, here and on every other page
     if (C.over) { R.step(dt, null, player); if (R.done) fin(); }

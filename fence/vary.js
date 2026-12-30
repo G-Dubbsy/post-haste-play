@@ -127,7 +127,7 @@ export const NOW_TIPS = {
   ties: 'Keep walking. <b>Space</b> when the ring closes',
   rings: '<b>Space</b> when the ring closes, hold till it clicks',
   rail: 'Keep walking. <b>Space</b> at every cap and joint',
-  cut: '<b>A</b> and <b>D</b> to line up. Hold <b>Space</b>, let go as it drops',
+  cut: 'Rock <b>A</b> <b>D</b>, press <b>Space</b> and ease off as it drops',
   mesh: 'Tap <b>Space</b>. Stop when it is in the green',
   fwire: 'Tap <b>Space</b>. Stop when it is in the green',
   board: 'Hold <b>Space</b> and walk. Lift at every mark',

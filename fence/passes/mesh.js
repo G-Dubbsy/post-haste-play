@@ -12,7 +12,7 @@ import { clamp, lerp, near, ramp, wob, lane, pullTo, AWAY, handOn, stretch, pull
 import { leanRight, faceOf, lowOf, highOf } from '../model.js';
 import { note, row, tighten, inBands, zone, stepOf, GRADES, PERFECT } from '../grade.js'; import { greenEnds } from '../aged.js';
 import { makeFling, flingOf } from './fling.js'; import { VARY, how, count } from '../vary.js';
-import { handy, wideOf } from '../now/grammar.js'; import { PULL as DIAL, GRAB } from '../now/dials.js';
+import { handy, wideOf } from '../now/grammar.js'; import { toolOf, widen } from '../now/tool.js'; import { PULL as DIAL, GRAB } from '../now/dials.js';
 
 const SLIPS = [0.32, 0.6], LANE = 2.3, PUSH = 2.2, SNAP_S = 0.8, OFF = 2.8, D2R = Math.PI / 180, BREAK = 1.24;
 /** Past this the come-along lets go with a bang and throws whoever is on it back down the run. */
@@ -32,6 +32,8 @@ export const words = (P, best, edge, first, last) => {
 };
 
 // ── the pull as a player does it, for mesh and farm wire ──
+/** The same for a player on his feet (fence/now/tool.js): PERFECT and GOOD are open as long as his come-along's level says, however slow it pulls. */
+export const pullScaleOf = (len, tool, even) => { if (tool.through === 1) return pullScale(len, { spot: 1 }, even); const S = stretch(len, even), bands = widen(PULL, S.room * tool.through); return { S, bands, edge: 1 + Math.max(0.045, bands[1][0]) }; };
 /** The sides that threw him once (their run.mesh): the next go starts at DIAL.back and is OKAY at the most. Only this page knows it, it is not saved and not sent. A side begun from nothing is clean again, and hired men have none of it. */
 export const flung = new WeakSet();
 /** What a pull is worth: OKAY at the most after it let go. */
@@ -50,16 +52,17 @@ export function scale(T, bands, out = []) {
 /**
  * The arc on the handle, and the lock. now: NEXT-fun.md 4.3. step() every step of the pull: true the moment it locks. since: seconds since his last tap (makeCrank). gauge: a wish for play/hud.js, to show the bar with the scale beside it; the dots on the plate say the same (scale).
  */
-export function makeLock(job) {
-  const M = { to: DIAL.lock, lead: DIAL.lock - DIAL.show, x: 0, y: 0, z: 0, big: 1 }, last = { step: 0, side: 0, age: 9, to: 0, miss: false, n: 0, x: 0, y: 0, z: 0, big: 1, lead: DIAL.lock - DIAL.show, hold: 1 };
-  const now = { job, name: '', how: 'press', state: 'start', i: 0, marks: [], bands: [[0, 0, 0, 0], [0, 0, 0, 0]], hold: null, lit: 0, last: null, run: 0, hot: false, dots: [], sum: null, shot: null, left: '', say: '', gauge: true }; let tapped = false;
+export function makeLock(job, tool) {
+  const LOCK = DIAL.show + (DIAL.lock - DIAL.show) / tool.pace;      // a worn one takes longer to bite
+  const M = { to: LOCK, lead: LOCK - DIAL.show, x: 0, y: 0, z: 0, big: 1 }, last = { step: 0, side: 0, age: 9, to: 0, miss: false, n: 0, x: 0, y: 0, z: 0, big: 1, lead: LOCK - DIAL.show, hold: 1 };
+  const now = { job, name: '', how: 'press', state: 'start', i: 0, marks: [], bands: [[0, 0, 0, 0], [0, 0, 0, 0]], hold: null, lit: 0, last: null, run: 0, hot: false, dots: [], sum: null, shot: null, left: '', say: '', gauge: true, tool: tool.title }; let tapped = false;
   return {
-    now, get full() { return now.hold || 0; }, get shows() { return now.state === 'go' || (now.state === 'done' && last.age < 0.5); },
+    now, /** What it runs back in the time it takes to bite: a worn one takes longer over it, but slips no further. */ slip: (d) => (d < 0 && now.hold !== null ? d * Math.min(1, tool.pace) : d), get full() { return now.hold || 0; }, get shows() { return now.state === 'go' || (now.state === 'done' && last.age < 0.5); },
     step(tap, since, T, G, at) {
       now.state = 'go'; if (tap) tapped = true; const on = tapped && T >= DIAL.least && since >= DIAL.show - 1e-9, k = zone(T - 1, G.bands);
-      now.hold = on ? clamp((since - DIAL.show) / (DIAL.lock - DIAL.show)) : null; now.how = on ? 'hold' : 'press'; now.lit = k === PERFECT ? 2 : k === PERFECT - 1 ? 1 : 0; now.marks.length = 0; if (on) { Object.assign(M, at); M.to = Math.max(0, DIAL.lock - since); now.marks.push(M); } scale(T, G.bands, now.dots);
+      now.hold = on ? clamp((since - DIAL.show) / (LOCK - DIAL.show)) : null; now.how = on ? 'hold' : 'press'; now.lit = k === PERFECT ? 2 : k === PERFECT - 1 ? 1 : 0; now.marks.length = 0; if (on) { Object.assign(M, at); M.to = Math.max(0, LOCK - since); now.marks.push(M); } scale(T, G.bands, now.dots);
       now.say = T > G.edge ? (on ? 'It locks too tight' : 'Stop! It is going to give!') : !on ? (k === PERFECT ? 'Stop there!' : '') : k === PERFECT ? 'Leave it now, it locks' : T < 1 ? 'It locks loose. Tap for tighter' : 'It locks a bit tight';
-      return on && since >= DIAL.lock - 1e-9;
+      return on && since >= LOCK - 1e-9;
     },
     /** It is locked and worth q. */
     lock(q, at) { Object.assign(last, at, { step: stepOf(q), side: 0, age: 0, to: 0, hold: 1 }); last.n++; now.last = last; now.hold = null; now.marks.length = 0; now.lit = 0; now.say = ''; now.state = 'done'; },
@@ -77,7 +80,7 @@ export function makeMesh(ctx, run, rev = true) {
   const left = M.state !== 'none' && M.state !== 'tight'; if (!left) Object.assign(M, { state: 'rolling', from: rev ? 1 : 0, rolled: 0, slack: 1.1 + run.len * 0.012, drift: [0], T: 0, front: 0, snapT: 0, tremble: 0 });
   // The roll gets knocked at every post, and worse where the post was set badly.
   const bumps = posts.slice(1, -1).map((p, i) => ({ s: at[i + 1], k: (wob(p.id + 3, 4.4) > 0 ? 1 : -1) * (1.7 + 3.4 * (1 - (p.setQ ?? 1))) }));
-  let G = pullScale(run.len, handOn(ctx, 'mesh')), pull = 0, bi = 0, click = 0, snapAt = 0, passed = 0, over0 = 0, sumD = 0, rustle = 0, rigT = 0, creak = 0, fl = null; const C = makeCrank(), HD = VARY.mesh; P.lock = 0; const K = N ? makeLock('mesh') : null; if (N) { P.now = { ...K.now, state: 'done', marks: [], dots: [] };      /* nothing to show while he rolls it out (that has its own bar and words, as before): the name plate comes up the moment the pull starts */ } if (!left) flung.delete(M);
+  let G = pullScale(run.len, handOn(ctx, 'mesh')), pull = 0, bi = 0, click = 0, snapAt = 0, passed = 0, over0 = 0, sumD = 0, rustle = 0, rigT = 0, creak = 0, fl = null; const C = makeCrank(), HD = VARY.mesh; P.lock = 0; const tool = toolOf(ctx, 'mesh'), K = N ? makeLock('mesh', tool) : null; if (N) { P.now = { ...K.now, state: 'done', marks: [], dots: [] };      /* nothing to show while he rolls it out (that has its own bar and words, as before): the name plate comes up the moment the pull starts */ } if (!left) flung.delete(M);
   if (left) {                                                                   // somebody started this one
     P.m = M.rolled; P.d = (M.rollD || 0) * inR; P.T = pull = M.T; while (bi < bumps.length && P.m > bumps[bi].s) bi++; sumD = M.drift.reduce((a, d) => a + Math.abs(d), 0);
     if (M.state !== 'rolling') { P.rollQ = clamp(1.28 - sumD / M.drift.length * 0.85); P.phase = M.state === 'snap' ? 'snap' : 'rig'; if (P.phase === 'snap') { P.pullQ = pullQ(P.T, G.bands); M.snapT = f.t; } }
@@ -141,10 +144,10 @@ export function makeMesh(ctx, run, rev = true) {
     if (P.phase === 'pull') {
       const tap = !!input.act?.pressed;
       const gust = wob(run.id + 77, P.t * 1.1) * 0.03 * clamp(P.T * 2);           // the wind leans on it while you pull
-      const H = handOn(ctx, 'mesh'); G = pullScale(run.len, H); if (N) G = inTune(ctx, 'mesh', G);                     // a short one comes up fast, a long one takes its time and forgives more
+      if (N) tool.spent(); const H = N ? { spot: tool.wide, jump: tool.shake, tap: tool.tap } : handOn(ctx, 'mesh'); G = N ? inTune(ctx, 'mesh', pullScaleOf(run.len, tool)) : pullScale(run.len, H);                     // a short one comes up fast, a long one takes its time and forgives more
       const two = ctx.help?.() || 0; P.two = two;                                  // a second pair of hands: twice as quick, and half as careful
       if (pull <= 0 && !input.act?.down) P.how = how(ctx, 'mesh'); P.how ||= how(ctx, 'mesh'); if (N) P.how = 'old'; const way = P.how; P.dn = input.act?.down ? (P.dn || 0) + dt : 0; let locked = false;
-      const rate = () => (pull < 0.45 ? 0.4 : lerp(0.4, 0.15, ramp(pull, 0.45, 0.95))) * G.S.rate * (1 + 0.9 * two) * tapPace(ctx.pace?.('mesh') ?? 1);
+      const rate = () => (pull < 0.45 ? 0.4 : lerp(0.4, 0.15, ramp(pull, 0.45, 0.95))) * G.S.rate * (1 + 0.9 * two) * (N ? tool.pace : tapPace(ctx.pace?.('mesh') ?? 1));
       const keep = way === 'full' && P.dn > HD.hold && pull > 0.1, one = way === 'short';
       if (keep || one) {                                                           // he holds it: nothing runs back, a rusty one gives a little
         if (tap && one) M.state = 'pull'; if (one ? P.dn > 0 : true) { C.since = 0; C.t += dt * (one ? 1 : H.jump); if (one) { pull = clamp(pull + rate() * dt, 0, BREAK); if ((click -= dt) <= 0) { click = 0.24; ctx.emit('pull', { x: end.x, y: Y0 + 2.5, z: end.z, q: clamp(P.T), over: P.T > 1.05 }); ctx.kick(0.06 + 0.16 * clamp(P.T)); } } else pull -= HD.slip * H.jump * dt; rust(end); }
@@ -153,7 +156,7 @@ export function makeMesh(ctx, run, rev = true) {
         if (keep) { P.lock = P.T >= HD.from ? P.lock + dt / HD.lock : 0; locked = P.lock >= 1; }
       } else {
         P.lock = 0;
-        const r = rate(); pull = clamp(pull + C.step(dt, tap, r, H, G.bands, pull), 0, BREAK); if (tap) M.state = 'pull'; else if (pull <= 0) M.state = 'limp';
+        const r = rate(), move = C.step(dt, tap, r, H, G.bands, pull); pull = clamp(pull + (N ? K.slip(move) : move), 0, BREAK); if (tap) M.state = 'pull'; else if (pull <= 0) M.state = 'limp';
         player.pose = C.on && pull > 0 ? 'pull' : 'idle'; if (C.on) rust(end); P.T = clamp(pull + pullJump(H, run.id + 13, C.t, pull) * (N ? 1 - K.full : 1), 0, BREAK); if (tap && N) ctx.emit('pawl', { ...grip(), q: clamp(P.T) }); if (tap) { ctx.emit('pull', { x: end.x, y: Y0 + 2.5, z: end.z, q: clamp(P.T), over: P.T > 1.05 }); ctx.kick(0.06 + 0.16 * clamp(P.T)); }
       }
       if (pull > G.edge && (creak -= dt) <= 0) { creak = lerp(0.55, 0.22, ramp(P.T, 1.045, BREAK)); ctx.emit('creak', { x: end.x, y: Y0 + 2.5, z: end.z, q: 0.5 + ramp(P.T, 1.045, BREAK) * 0.5 }); ctx.kick(0.1 + 0.25 * ramp(P.T, 1.045, BREAK)); }

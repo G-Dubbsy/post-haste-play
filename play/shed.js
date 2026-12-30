@@ -65,7 +65,7 @@ export function makeShed({ L, truck, trailer, world, scene, me, build, level = 1
   /** The drive is over and some of it still lies back there. */
   let onRoad = false, late = 0; function tally(dt) {
     if (onRoad && !L.road) late = 5.5; onRoad = !!L.road; if (!late || (late -= dt) > 0) return; late = 0; if (duo) return;
-    const n = {}; for (const q of [...L.loose.filter((o) => !L.by(o)), ...down.filter((o) => o.gone || !L.by(o))]) n[q.k] = (n[q.k] || 0) + q.n; const w = Object.keys(n).map((k) => many(k, n[k]).replace('A ', 'a ')); if (w.length) say(`Still on the road: ${w.join(', ')}. When you run out, the crew brings more for $60`, 7);
+    const n = {}; for (const q of [...L.loose.filter((o) => !L.by(o) && !L.shopAt?.(o.x, o.z)), ...down.filter((o) => o.gone || !L.by(o))]) n[q.k] = (n[q.k] || 0) + q.n; const w = Object.keys(n).map((k) => many(k, n[k]).replace('A ', 'a ')); if (w.length) say(`Still on the road: ${w.join(', ')}. When you run out, the crew brings more for $60`, 7);
   }
   const F = {
     get down() { return down; },
@@ -97,7 +97,7 @@ export function makeShed({ L, truck, trailer, world, scene, me, build, level = 1
     hint(K) {
       const st = me.state; if (EP.point) {
         if (me.on) return null; if (L.arm && L.road) { const p = L.places().find((o) => !o.sp); return p ? { h: `Put the ${nameOf(L.arm.k, L.arm.n)} back on the truck, at the orange pad`, mark: [p.x, 3, p.z, 'Truck'], loud: true } : null; } if (st.carry) return null;
-        let n = 0, b = null, bd = 90; for (const q of L.loose) { const d = hypot(q.x - st.x, q.z - st.z); if (d > 90 || !(L.road || !L.by(q))) continue; n += q.n; if (d < bd) { bd = d; b = q; } } return b ? { ...(L.road ? { h: `${K('E', 'Pick up')} what fell off. ${n} left here` } : null), soft: !L.road, mark: [b.x, 3, b.z, 'Fell off the truck'] } : null;
+        let n = 0, b = null, bd = 90; for (const q of L.loose) { const d = hypot(q.x - st.x, q.z - st.z); if (d > 90 || L.shopAt?.(q.x, q.z) || !(L.road || !L.by(q))) continue; n += q.n; if (d < bd) { bd = d; b = q; } } return b ? { ...(L.road ? { h: `${K('E', 'Pick up')} what fell off. ${n} left here` } : null), soft: !L.road, mark: [b.x, 3, b.z, 'Fell off the truck'] } : null;
       } if (me.on || st.carry) return null; const q = down.find((d) => hypot(d.x - st.x, d.z - st.z) < 6); if (q) return { h: K('E', `Put ${IT[q.k]} back on the truck`), loud: true }; const f = down.find((d) => hypot(d.x - st.x, d.z - st.z) < 90); return f ? { soft: true, mark: [f.x, 3, f.z, 'Lost off the load'] } : null;
     },
     /** Host: the friend put this one back. */
