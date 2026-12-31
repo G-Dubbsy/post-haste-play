@@ -45,7 +45,8 @@ export function makeStreetKnocks({ life, crash, me, machines, trailer = null, cr
   function shield(dt) { guard.step(dt, list, safe.filter((b) => !b.cow)); const L = safe.filter((b) => b.cow); if (L.length) for (const m of life.herd.shield(dt, list, L)) guard.hard.add(m); }
   /** A cow is big: you walk round her, not through her. */
   function roundCows() { const s = me.state; if (s.mode !== 'walk' || s.busy || s.path) return; for (const b of safe) if (b.cow) for (const k of [-1.9, 1.7]) { const c = b.at, dx = s.x - c.x - sin(c.h) * k, dz = s.z - c.z - cos(c.h) * k, d = hypot(dx, dz); if (d < 1.9 && d > 1e-3) { s.x += dx / d * (1.9 - d); s.z += dz / d * (1.9 - d); } } }
-  opt.boxes = () => list.filter((m) => !m.cart); opt.crew = () => crewOf();
+  opt.boxes = () => list.filter((m) => !m.cart || /^cart/.test(m.id));      /* a wheelbarrow in a player's hands too: a driver goes round it */
+  opt.crew = () => crewOf();
   const grown = (p) => !p.hidden && p.role !== 'kid' && !p.bike && p.mode !== 'getIn' && p.mode !== 'enter' && p.mode !== 'exit';
   const crewOf = () => { const M = mh(), L = []; if (M?.people?.length) { for (const p of M.people) if (p.kind === 'crew' && p.mode === 'free' && !p.pair && !p.barrow) L.push(p.st); } else for (const c of crew()) L.push(c.state || c.st); return L; };
   /** The crew keep a heading, not an h. */

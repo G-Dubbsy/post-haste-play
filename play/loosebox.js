@@ -2,7 +2,7 @@
 //
 //   const B = makeLooseBoxes({ world, me, fence, build })      one a yard (play/yard.js), stepped on every computer
 //   B.from({ kit, load, lads })      where the lists come from: () => play/tools.js, () => play/load.js, () => [[x, z, h, 1: at a post], ...] the ladders of the others
-//   B.step(); B.clear()
+//   B.step(); B.clear()            B.low: the piles you step over, lower than LOW: not in the world, but no bird stands in them (life/perch.js)
 //   standing(f)                      the same for a fence nobody is at work on any more: its gates, and posts that never got their wire (play/standing.js, play/town.js)
 //
 // Every one has lies: 1. You slide round it, softly (actors/collide.js), and so do wheelbarrows and the crew. It never decides what there is room for: world.free() does not see it, so things
@@ -53,7 +53,7 @@ export function makeLooseBoxes({ world, me, fence, build }) {
   function slow() {
     for (const [f, key] of [[fence, 'p'], [fence.old, 'o']]) if (f) { for (const p of barePosts(f)) put(`p${key}${p.id}`, postBox(f, p), 'yardpost', { off: { get: () => busy(p) } }); }
     for (const r of fence.runs) if (r.gate) leavesOf(fence, r).forEach((o, i) => put(`g${r.id}${i}`, { ...o, tall: o.top }, 'yardleaf'));
-    const L = src.load?.(); if (L) { for (const q of L.loose || []) if (!q.from) { const o = lay({ k: q.k, n: q.n }, q.x, q.z, q.h); if (o.top >= LOW) put(`l${q.id}`, box(o), 'yardpile'); } for (const q of L.heaps?.() || []) if (q.top >= LOW) put(`h${q.id}`, q, 'yardpile'); }
+    B.low = []; const flat = (o) => B.low.push({ x: o.x, z: o.z, hx: o.hx, hz: o.hz, rot: o.rot, top: o.top }), L = src.load?.(); if (L) { for (const q of L.loose || []) if (!q.from) { const o = lay({ k: q.k, n: q.n }, q.x, q.z, q.h); if (o.top >= LOW) put(`l${q.id}`, box(o), 'yardpile'); else flat(box(o)); } for (const q of L.heaps?.() || []) if (q.top >= LOW) put(`h${q.id}`, q, 'yardpile'); else flat(q); }
   }
   function ladder(id, [x, z, h, at], off = null) { const k = at ? RUNGS.on : 0; put(id, { x: x - sin(h) * k, z: z - cos(h) * k, hx: RUNGS.wide, hz: 0.7, rot: h, top: ladderHigh(fence) }, 'yardladder', off && { off: { get: off } }); }
   function quick() {
@@ -61,9 +61,9 @@ export function makeLooseBoxes({ world, me, fence, build }) {
     const F = fence.lad; if (F && (fence.t || 0) - (F.up ?? -9) >= 0.25) ladder('mine', [F.x, F.z, F.h, F.on || F.at != null], () => me.state.up > 0 || me.state.back > 0 || !!build().pass?.lad); let n = 0; for (const a of src.lads?.() || []) if (a) ladder(`lad${n++}`, a);
   }
   const FAST = (id) => id === 'cart' || id === 'mine' || id.startsWith('lad'), B = {
-    from(o) { src = o; }, count: () => on.size,
+    low: [], from(o) { src = o; }, count: () => on.size,
     step() { if (!seen) seen = new Set(); if (tick++ % 10 === 0) { seen.clear(); slow(); quick(); sweep(() => true); } else { seen.clear(); quick(); sweep(FAST); } },
-    clear() { for (const q of on.values()) world.remove(q); on.clear(); },
+    clear() { for (const q of on.values()) world.remove(q); on.clear(); B.low = []; },
   };
   return B;
 }

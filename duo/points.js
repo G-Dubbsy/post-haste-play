@@ -6,7 +6,7 @@
 //   cp     what the others are told you have hold of: a post by its id, a bay by 1000 and its id. Two people never get the same one
 //   rev    which way he works from there, along the side
 //   begun  a stretch somebody started: this is where it goes on
-import { undriven, rigOf, rigName } from '../fence/passes/drive.js';
+import { undriven } from '../fence/passes/drive.js';
 import { byMachine } from '../fence/driven.js';
 import { railAt } from '../fence/passes/rail.js';
 import { railGoes } from '../fence/cure.js';
@@ -30,7 +30,7 @@ export const HERE = { handdig: 'Dig this hole', set: 'Set this post', drive: 'Dr
 /** How far from a spot Space still takes hold. */
 export const REACH = 5.5, STAY = 0.8;
 
-export function makePoints({ fence: f, holes, marks, st, rev = () => null, driving = () => [], clear = () => true, quiet = () => true }) {
+export function makePoints({ fence: f, holes, marks, st, rev = () => null, clear = () => true, quiet = () => true }) {
   const rows = f.spec.wood ? rowsAt(f.spec).length : 0, posts = (sd) => sd.posts.map((i) => f.posts[i]), on = (sd, p) => (p.x - sd.ax) * sd.ux + (p.z - sd.az) * sd.uz;
   /** He works toward the far end from where he stands: past the post means he works back. */
   const past = (sd, x, z) => on(sd, st) > (x - sd.ax) * sd.ux + (z - sd.az) * sd.uz;
@@ -57,10 +57,7 @@ export function makePoints({ fence: f, holes, marks, st, rev = () => null, drivi
     handdig: (q) => marks(q).map((p) => post(q, 'handdig', p, p.mx, p.mz)),
     set: (q) => holes(q).map((p) => post(q, 'set', p)),
     drive: (q) => posts(q.side).filter((p) => p.driven && undriven(p) && !byMachine(f, p) && clear(p)).map((p) => post(q, 'drive', p, p.mx, p.mz)),
-    drivem(q) {      // one machine, so one spot: at the machine, for the side it stands nearest to
-      const R = rigOf(f, q.side), far = (k) => min(...posts(k.side).filter((p) => p.driven && undriven(p) && byMachine(f, p)).map((p) => Math.hypot(p.mx - R.x, p.mz - R.z)), 1e9); if (R.on) return []; let b = q, bd = far(q); for (const k of driving()) { const d = far(k); if (d < bd - 0.01) { bd = d; b = k; } }
-      return b === q ? [{ id: 'rig', x: R.x, z: R.z, r: 8, say: `Get on the ${rigName(f)}`, rev: false }] : [];
-    },
+    drivem: () => [],      // it starts in the seat of the machine that wears the post pounder (duo/work.js), and getting on is that machine's own
     rail: (q) => named(q, 'rail', line(q, q.run.rail.done?.length || 0, !!q.run.rail.rev, (R, n) => railAt(f, q.run, R)[n] ?? 0).filter((o) => railGoes(f, q.run, o.rev))),
     ties: (q) => named(q, 'ties', line(q, q.run.tieQ?.length || 0, !!q.run.tieRev, (R, n) => tiesAt(f, q.run, R)[n] ?? 0)),
     rings: (q) => named(q, 'rings', line(q, q.run.ringQ?.length || 0, !!q.run.ringRev, (R, n) => ringsAt(f, q.run, R)[n] ?? 0)),

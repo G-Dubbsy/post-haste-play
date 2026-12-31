@@ -21,22 +21,31 @@ import { makeRain } from './view/rain.js';
 import { makeCowView } from './view/cows.js';
 import { drawFall } from './view/fall.js';
 import { whom, here } from './whom.js';
+import { makeOurs } from './ours.js';
+import { showTo } from './steer.js';
 
 const STEP = 1 / 60;
 /** Only what moves, no drawing: for checks in node. */
 export function makeLifeState({ street, seed = 1, player, truck = null, emit = shout, hidden = null }) {
   const T = makeTown(street), R = stream(seed, 'life'); let people = null, quiet = false;
   const tell = (name, d = {}) => { if (name === 'busDoor') people.busDoor(d.bus, d.home); else if (name === 'arrived') people.arrived(d.car); if (!quiet) emit(name, name === 'busDoor' || name === 'arrived' ? { x: (d.bus || d.car).x, z: (d.bus || d.car).z } : d); };
-  const cars = makeCars(T, seed, { emit: tell, hidden }), dog = makeDog(T, seed, { emit: tell }), animals = makeAnimals(T, seed, { emit: tell }); people = makePeople(T, seed, { emit: tell }); cars.driver = (c) => people.driver(c);
-  const opt = { time: 15, weather: 'clear', wx: null, level: 1, fence: null, things: [], others: [] }; let t = 0, left = 0, wet = 0, blockKey = '', farAt = 12, bang = 0, bangAt = null, tops = [], ran = null;
-  const S = () => truck?.state || truck, W = { blocks: [], trucks: [], walkers: [], cars: cars.cars, player, /** Everybody who plays, and which of them q has to do with (life/whom.js). */ all: [player], whom: (q, L = W.all) => whom(q, L), dog: dog.d, truck: null, threats: [], fenceTop: tops, posts: [], fence: null, squirrel: animals.squirrel, time: 15, night: 0, wet: 0 };
+  let t = 0;
+  /** world: what is solid now (actors/collide.js). stood: () => the fences that stand finished or half built in town (play/standing.js all). low: () => the piles that are too low to be in the world (play/loosebox.js). All for the birds (life/perch.js). */
+  const opt = { time: 15, weather: 'clear', wx: null, level: 1, fence: null, things: [], others: [], world: null, stood: null, low: null }, all = () => { const L = []; for (const f of [opt.fence, ...(opt.stood?.() || [])]) { if (!f?.sides) continue; L.push(f); if (f.old?.sides && f.old.posts.some((p) => p.state !== 'out')) L.push(f.old); } return L; };
+  /** What lies on the grass, for the birds: the low piles, and each tool or loose thing by itself (opt.lying). Looked up twice a second. */
+  let lies = [], liesAt = -9; const low = () => { const L = opt.low?.() || []; if (!opt.lying) return L; if (Math.abs(t - liesAt) >= 0.5) { liesAt = t; lies = opt.lying().filter((o) => !/^(pile|pull)/.test(o.id || '')); } return lies.length ? [...L, ...lies] : L; };
+  /** Whoever else drives by himself (opt.movers): the same thing from one step to the next, on the move or standing in the road. Nobody drives through it (life/cars.js). */
+  const drivers = []; const others = () => { const L = opt.movers?.() || [], was = drivers.splice(0); for (const o of L) { let i = was.findIndex((q) => q.W === o.W && q.L === o.L && Math.hypot(q.x - o.x, q.z - o.z) < 9); const q = i < 0 ? { id: `self${o.L}` } : was.splice(i, 1)[0], v = o.back ? -Math.abs(o.v || 0) : o.v || 0; drivers.push(Object.assign(q, o, { mine: true, big: true, self: true, hx: o.W / 2, hz: o.L / 2, rot: o.h, vx: -Math.sin(o.h) * v, vz: -Math.cos(o.h) * v })); } return drivers; };
+  const cars = makeCars(T, seed, { emit: tell, hidden }), dog = makeDog(T, seed, { emit: tell }), animals = makeAnimals(T, seed, { emit: tell, fences: all, world: () => opt.world, low }); people = makePeople(T, seed, { emit: tell }); cars.driver = (c) => people.driver(c);
+  let left = 0, wet = 0, blockKey = '', farAt = 12, bang = 0, bangAt = null, ran = null;
+  const mine = makeOurs(T), S = () => truck?.state || truck, W = { blocks: [], trucks: [], walkers: [], cars: cars.cars, player, /** Everybody who plays, and which of them q has to do with (life/whom.js). */ all: [player], whom: (q, L = W.all) => whom(q, L), dog: dog.d, truck: null, threats: [], posts: [], fence: null, squirrel: animals.squirrel, time: 15, night: 0, wet: 0 };
   /** The truck, the fence and any piles change where people and the dog can walk. */
   function blocks() {
     const K = S(), F = opt.fence, list = [...(opt.things || [])], slow = K && Math.abs(K.speed || 0) < 0.6; if (K && slow) list.push({ x: K.x, z: K.z, hx: K.hx || 3.7, hz: K.hz || 10.2, rot: K.heading || 0 }); const stood = [...cars.cars.filter((c) => c.mode === 'parked' && !c.gone).map((c) => cars.box(c)), ...(opt.parked?.() || [])]; list.push(...stood);      // whatever stands parked: the cars of the town, and the trailer and a crew's truck (opt.parked, play/folks.js)
-    const posts = F?.posts || [], bays = F?.bays || [], at = new Map(posts.map((p) => [p.id, p])); let up = 0; tops = [];
+    const posts = F?.posts || [], bays = F?.bays || [], at = new Map(posts.map((p) => [p.id, p])); let up = 0;
     for (const p of posts) if (p.state && !/^(todo|none|mark|planned|flag)/.test(p.state)) { list.push({ x: p.x, z: p.z, r: 0.2 }); up++; }
-    for (const b of bays) { const p = at.get(b.a) ?? posts[b.a], q = at.get(b.b) ?? posts[b.b]; if (!p || !q || !(b.rail || b.mesh)) continue; const h = p.high || 4, yaw = headTo(q.z - p.z, -(q.x - p.x)); if (b.rail) tops.push((k) => ({ x: p.x + (q.x - p.x) * k, y: h + 0.07, z: p.z + (q.z - p.z) * k, perch: 'fence', h: yaw })); if (b.mesh) { up++; list.push({ x: (p.x + q.x) / 2, z: (p.z + q.z) / 2, hx: Math.hypot(q.x - p.x, q.z - p.z) / 2, hz: 0.15, rot: -Math.atan2(q.z - p.z, q.x - p.x) }); } }
-    const key = `${K && slow ? `${K.x.toFixed(0)},${K.z.toFixed(0)},${(K.heading || 0).toFixed(1)}` : '-'}|${up}|${list.length}|${stood.map((o) => `${o.x.toFixed(0)},${o.z.toFixed(0)},${(o.rot || 0).toFixed(1)}`).join(';')}`; if (key !== blockKey) { blockKey = key; T.nav.block(list); W.fenceTop = tops; }
+    for (const b of bays) { const p = at.get(b.a) ?? posts[b.a], q = at.get(b.b) ?? posts[b.b]; if (!p || !q) continue; if (b.mesh) { up++; list.push({ x: (p.x + q.x) / 2, z: (p.z + q.z) / 2, hx: Math.hypot(q.x - p.x, q.z - p.z) / 2, hz: 0.15, rot: -Math.atan2(q.z - p.z, q.x - p.x) }); } }
+    const key = `${K && slow ? `${K.x.toFixed(0)},${K.z.toFixed(0)},${(K.heading || 0).toFixed(1)}` : '-'}|${up}|${list.length}|${stood.map((o) => `${o.x.toFixed(0)},${o.z.toFixed(0)},${(o.rot || 0).toFixed(1)}`).join(';')}`; if (key !== blockKey) { blockKey = key; T.nav.block(list); }
   }
   // The cows, in a town with a field: street.field says where. They only get out on the farm fence Project (herdHold) (life/herd.js). A new Project, new cows or none.
   let herd = null, field = null; const newHerd = () => { if (street.field === field) return; field = street.field; herd = field ? makeHerd(street, { rng: stream(seed, 'herd'), blockers: () => cowWalls(opt.fence), fence: () => opt.fence, emit: tell }) : null; };
@@ -46,22 +55,22 @@ export function makeLifeState({ street, seed = 1, player, truck = null, emit = s
   }
   function step(dt) {
     t += dt; const K = S(), P = player; W.all = here([P, ...opt.others]); if (opt.wx) wet = opt.wx.rain; else wet += clamp((opt.weather === 'rain' ? 1 : 0) - wet, -dt / 14, dt / 10); W.time = opt.time; W.night = 1 - smooth(5.6, 7, opt.time) * (1 - smooth(19.4, 20.8, opt.time)); W.wet = wet > 0.4 || opt.wx?.snow > 0.4 || street.seasonName === 'winter' ? 1 : 0; cars.level = people.level = opt.level;
-    const inTruck = P.mode === 'truck'; W.truck = K ? { x: K.x, z: K.z } : null; W.blocks = []; W.trucks = [];
-    if (K) { const v = K.speed || 0; if (Math.abs(v) < 0.6) W.blocks.push({ x: K.x, z: K.z, hx: K.hx || 3.7, hz: K.hz || 10.2, rot: K.heading || 0, mine: true }); else W.trucks.push({ x: K.x, z: K.z, h: K.heading || 0, v, W: 7.4, L: 20.4 }); } for (const o of opt.things || []) if (Math.abs(o.z) < 16) W.blocks.push(o); for (const o of opt.movers?.() || []) W.trucks.push(o);
-    W.walkers = people.people.filter((p) => !p.hidden); if (!inTruck) W.walkers.push({ x: P.x, z: P.z, vx: -Math.sin(P.heading || 0) * (P.speed || 0), vz: -Math.cos(P.heading || 0) * (P.speed || 0), r: 1.2 }); for (const o of opt.others) if (o.mode === 'walk') W.walkers.push({ x: o.x, z: o.z, vx: -Math.sin(o.heading) * o.speed, vz: -Math.cos(o.heading) * o.speed, r: 1.2 }); W.walkers.push(dog.d);
+    const inTruck = P.mode === 'truck'; W.truck = K ? { x: K.x, z: K.z } : null; const own = mine.look(dt, opt); W.blocks = [...own.put]; W.trucks = [...own.go];      // his machines, the trailer, what lies on the road (life/ours.js)
+    if (K && !own.truck) { const v = K.speed || 0; if (Math.abs(v) < 0.6) W.blocks.push({ x: K.x, z: K.z, hx: K.hx || 3.7, hz: K.hz || 10.2, rot: K.heading || 0, mine: true }); else W.trucks.push({ x: K.x, z: K.z, h: K.heading || 0, v, W: 7.4, L: 20.4, mine: true }); } for (const o of opt.things || []) if (Math.abs(o.z) < 16) { o.mine = o.big = true; W.blocks.push(o); } for (const o of others()) (Math.abs(o.v || 0) < 0.6 ? W.blocks : W.trucks).push(o);
+    W.walkers = people.people.filter((p) => !p.hidden); if (!inTruck) W.walkers.push({ x: P.x, z: P.z, vx: -Math.sin(P.heading || 0) * (P.speed || 0), vz: -Math.cos(P.heading || 0) * (P.speed || 0), r: 1.2, mine: true }); for (const o of opt.others) if (o.mode === 'walk') W.walkers.push({ x: o.x, z: o.z, vx: -Math.sin(o.heading) * o.speed, vz: -Math.cos(o.heading) * o.speed, r: 1.2, mine: true }); W.walkers.push(...own.folk, dog.d);
     W.threats = [...W.all.map((q) => ({ x: q.x, z: q.z, r: q.mode === 'truck' ? 20 : 8 + clamp((q.speed || 0) * 0.5, 0, 7) })), { x: dog.d.x, z: dog.d.z, r: 12, dog: true }, ...W.walkers.filter((p) => p.role).map((p) => ({ x: p.x, z: p.z, r: 6 }))]; for (const c of cars.cars) if (c.v > 3 && c.mode !== 'away') W.threats.push({ x: c.x, z: c.z, r: 13 }); if (bang > 0) { bang -= dt; W.threats.push(bangAt); }
     W.fence = opt.fence ? { points: opt.fence.points, closed: opt.fence.closed, done: opt.fence.done || ran === opt.fence } : null; if (W.fence) { if (!step.f || step.f.src !== opt.fence || step.f.done !== W.fence.done) step.f = Object.assign(W.fence, { src: opt.fence }); W.fence = step.f; } W.posts = opt.fence?.posts || [];
     if (Math.floor(t * 4) !== Math.floor((t - dt) * 4)) blocks(); cars.update(dt, W); people.update(dt, W); dog.update(dt, W); animals.update(dt, W); cows(dt);
     // Life further off, that you only hear.
     if ((farAt -= dt) < 0) { farAt = R.range(9, 26); const day = opt.time > 7.5 && opt.time < 20, a = R.range(0, 6.28), d = R.range(110, 260), x = P.x + Math.cos(a) * d, z = P.z + Math.sin(a) * d, r = R.next(); if (r < 0.3 && day && !wet) tell('hammer', { x, z, gain: 0.8 }); else if (r < 0.5 && day && !wet) tell('ball', { x: P.x + Math.cos(a) * 95, z: P.z + Math.sin(a) * 95 }); else if (r < 0.62) tell('woof', { x, z, gain: 0.8, rate: R.range(0.75, 1.3) }); else if (r < 0.74) { const h = R.pick(T.homes); tell('chime', { x: h.door[0], z: h.door[1] }); } else if (r < 0.82) tell('carDoor', { x, z, gain: 0.7 }); else if (r < 0.86) tell('trainHorn', { x: -900, z: 600 }); }
   }
-  const A = { T, cars, people, dog, animals, opt, W, get herd() { newHerd(); return herd; }, get t() { return t; }, get wet() { return wet; }, set(o) { Object.assign(opt, o); return A; },
+  const A = { T, cars, people, dog, animals, opt, W, get herd() { newHerd(); return herd; }, get t() { return t; }, get wet() { return wet; }, set(o) { Object.assign(opt, o); if (o.world) showTo(o.world, sight); return A; },
     update(dt) { left = Math.min(left + dt, 0.1); let n = 0; while (left >= STEP - 1e-9) { step(STEP); left -= STEP; n++; } opt.guard?.(); return n; },
     /** Run some seconds without a sound, so the street is already busy when you arrive. */
     settle(sec) { quiet = true; for (let i = 0; i < sec * 30; i++) step(1 / 30); quiet = false; },
     /** A loud noise at (x, z): birds go up. */
     noise(x, z, r = 34) { bang = 0.1; bangAt = { x, z, r }; }, fenceDone() { ran = opt.fence; people.cheer(); }, passDone() { people.cheer(); }, crooked(d) { people.tut(d); } };
-  people.kid.home = null; return A;
+  const sight = { W, T, still: cars.still, fixed: (T.solids || []).filter((o) => /^(pole|hydrant|sign|tree|mailbox)$/.test(o.tag || '') && T.onRoad(o.x, o.z) < 34) }; showTo(dog.d, sight); people.kid.home = null; return A;
 }
 
 export function makeLife({ street, seed = 1, player, truck = null, sound = null, makePerson = null, dress = undefined, low = false, settle = 35, hidden = null }) {

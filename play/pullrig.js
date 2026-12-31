@@ -11,10 +11,14 @@ import { makeLoader } from '../actors/loader.js';
 import { makeTruck } from '../actors/truck.js';
 import { makePerson } from '../actors/person.js';
 import { WAYS, pullSpot } from '../fence/farm.js';
+import { deepIn } from '../life/cars.js';
+import { emit } from '../shared/bus.js';
 
 const { min, max, abs, sin, cos, hypot } = Math;
 /** half: how wide and long it is for whoever stands about. hook: where the chain goes on, behind it. far: how far off it starts. */
 const RIG = { truck: { hx: 3.35, hz: 10.1, hook: [10.6, 1.9], far: 28, v: 13, top: 7 }, skid: { hx: 3.1, hz: 4.6, hook: [4.4, 1.5], far: 24, v: 10, top: 7 } }, GIVE = 1.6, KEEP = 3.2;
+/** What it stops for besides people: every machine, truck and trailer, a wheelbarrow, what lies about. room: feet it keeps, side and ends. tell: seconds it stands there before it says so, and again after that. gone: seconds stood on its way off, and from so many feet nobody minds that it is gone. */
+const HIS = /^(truck|trailer|loader|auger|ex|crewtruck|traffic|delivery|part|yard(cart|pile|rig|thing|lift|roll))$/, STOP = { room: [0.3, 0.7], tell: [4, 14], gone: [[6, 60], [25, 14]] };
 
 export function makePullRig({ scene, world = null, place = null, folk = () => [] }) {
   const pool = [], chainG = new THREE.CylinderGeometry(1, 1, 1, 6), UP = new THREE.Vector3(0, 1, 0), a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3(), q = new THREE.Quaternion(); let F = null;
@@ -28,16 +32,25 @@ export function makePullRig({ scene, world = null, place = null, folk = () => []
   const roomOut = (f, S, far, half) => { let k = 0; const ok = (d) => !f.freeAt || [-3, 0, 3].every((w) => f.freeAt(S.x + S.dx * d - S.dz * w, S.z + S.dz * d + S.dx * w)); while (k < far && ok(k + half + 2)) k += 2; return max(6, k); };
   /** Is anybody standing where it is about to be? It waits: nothing and nobody gets driven into. */
   function inWay(R, x, z) { const K = RIG[R.kind], c = cos(R.h), s = sin(R.h); for (const [px, pz] of folk()) { const ex = px - x, ez = pz - z, lx = ex * c - ez * s, lz = ex * s + ez * c; if (abs(lx) < K.hx + KEEP && abs(lz) < K.hz + KEEP) return true; } return false; }
+  /** One of his things there, deeper in it than it stands now? At x, z, coming from x0, z0. */
+  const one0 = { x: 0, z: 0, hx: 0, hz: 0, rot: 0 }, one1 = { ...one0 }; function met(R, x, z, x0 = 1e9, z0 = 1e9) {
+    if (!world?.all) return false; const K = RIG[R.kind]; Object.assign(one0, { x, z, hx: K.hx + STOP.room[0], hz: K.hz + STOP.room[1], rot: R.h }); Object.assign(one1, one0, { x: x0, z: z0 });
+    for (const s of world.all()) { if (s === R.box || s.off || !HIS.test(s.tag || '') || abs(s.x - x) > 34 || abs(s.z - z) > 34) continue; const o = { x: s.x, z: s.z, hx: s.r ?? s.hx, hz: s.r ?? s.hz, rot: s.rot || 0 }, d = deepIn(one0, o); if (d > 0 && d > deepIn(one1, o) + 1e-3) return true; } return false;
+  }
+  const tell = (R, dt) => { if ((R.say -= dt) > 0) return; R.say = STOP.tell[1]; emit('digNote', { text: `The ${R.kind === 'truck' ? 'truck' : 'skid steer'} can't get ${R.go === 'out' ? 'away from' : 'to'} the end post. Something is in the way`, who: 'you' }); };
   function line(m, A, B, r) { d.subVectors(B, A); const L = d.length(); m.position.copy(A).addScaledVector(d, 0.5); m.quaternion.copy(q.setFromUnitVectors(UP, d.divideScalar(L || 1))); m.scale.set(r, L, r); }
   function start(f, run) {
     const kind = run.mesh.way, W = WAYS.find((w) => w.id === kind), R = pool.find((r) => r.kind === kind && !r.run) || make(kind), S = pullSpot(f, run, run.mesh.from ? 0 : 1, W.back), K = RIG[kind];
-    Object.assign(R, { run, S, h: S.h, go: 'in', far: roomOut(f, S, K.far, K.hz), T: 0, v: 0 }); R.off = R.far; R.x = S.x + S.dx * R.off; R.z = S.z + S.dz * R.off; R.m.place(R.x, R.z, R.h); R.m.obj.visible = R.man.obj.visible = true; return R;
+    Object.assign(R, { run, S, h: S.h, go: 'in', far: roomOut(f, S, K.far, K.hz), T: 0, v: 0, held: 0, say: STOP.tell[0] }); R.off = R.far; while (R.off > 0 && met(R, S.x + S.dx * R.off, S.z + S.dz * R.off)) R.off = max(0, R.off - 1);      /* it never turns up in one of his things: nearer, where it is clear */
+    R.x = S.x + S.dx * R.off; R.z = S.z + S.dz * R.off; R.m.place(R.x, R.z, R.h); R.m.obj.visible = R.man.obj.visible = true; return R;
   }
   function one(R, dt, f) {
     const M = R.run.mesh, K = RIG[R.kind], busy = M.way === R.kind && (M.state === 'limp' || M.state === 'pull' || (M.state === 'snap' && M.front < R.run.len)); if (!busy && R.go !== 'out') { R.go = 'out'; solid(R, false); }
     if (R.go === 'on' && M.state === 'pull') R.T += ((M.T || 0) - R.T) * min(1, dt * 12); else if (R.go !== 'on') R.T = 0;
     const want = R.go === 'in' ? 0 : R.go === 'out' ? R.far : R.T * GIVE, gap = want - R.off, top = R.go === 'on' ? 6 : min(K.v, 1.5 + abs(gap) * 1.6); let v = max(-top, min(top, gap / max(dt, 1e-3)));
-    const nx = R.S.x + R.S.dx * (R.off + v * dt), nz = R.S.z + R.S.dz * (R.off + v * dt); if (R.go !== 'on' && abs(v) > 0.05 && inWay(R, nx + R.S.dx * Math.sign(v) * 2, nz + R.S.dz * Math.sign(v) * 2)) v = 0; R.v += (v - R.v) * min(1, dt * 9); if (abs(R.v * dt) > abs(gap)) R.v = gap / max(dt, 1e-3);
+    const nx = R.S.x + R.S.dx * (R.off + v * dt), nz = R.S.z + R.S.dz * (R.off + v * dt); const his = R.go !== 'on' && abs(v) > 0.05 && met(R, nx + R.S.dx * Math.sign(v) * 2, nz + R.S.dz * Math.sign(v) * 2, R.x, R.z); if (his || (R.go !== 'on' && abs(v) > 0.05 && inWay(R, nx + R.S.dx * Math.sign(v) * 2, nz + R.S.dz * Math.sign(v) * 2))) { v = 0; R.held += dt; if (his) { R.v = 0; tell(R, dt); } } else if (R.go !== 'on' && R.held) { R.held = 0; R.say = STOP.tell[0]; if (R.box) solid(R, false); }
+    if (R.held > 0.5 && !R.box) solid(R, true); if (R.go === 'out' && STOP.gone.some(([t, d]) => R.held > t && folk().every(([px, pz]) => hypot(px - R.x, pz - R.z) > d))) { hide(R); return; }      // nobody close: it has found its way off
+     R.v += (v - R.v) * min(1, dt * 9); if (abs(R.v * dt) > abs(gap)) R.v = gap / max(dt, 1e-3);
     R.off += R.v * dt; R.x = R.S.x + R.S.dx * R.off; R.z = R.S.z + R.S.dz * R.off; if (R.go === 'in' && R.off < 0.15) { R.go = 'on'; solid(R, true); } if (R.go === 'out' && R.off > R.far - 0.3) { hide(R); return; }
     const pull = R.go === 'on' && M.state === 'pull' ? min(1, 0.35 + R.T * 0.6) : 0; if (R.kind === 'truck') R.m.follow(dt, R.x, R.z, R.h, R.v, 0, true, pull, false); else R.m.follow(dt, R.x, R.z, R.h, R.v, true, { fy: 0.6, up: false }); R.m.draw(dt, 1);
     R.m.obj.updateMatrixWorld(true); R.m.seat.getWorldPosition(R.man.obj.position); R.m.seat.getWorldQuaternion(R.man.obj.quaternion); R.man.update(dt, { pose: R.m.pose, carry: 'none', steer: 0, gas: pull, shake: 0 });

@@ -106,7 +106,17 @@ export function makeCollider(solids = [], y = () => 0) {
     for (const strict of [true, false]) for (let d = 0.5; d < 80; d += d < 10 ? 0.5 : 1) for (let i = 0, n = Math.min(48, 8 + Math.ceil(d * 4)); i < n; i++) { const a = i / n * Math.PI * 2, u = x + Math.sin(a) * d, v = z + Math.cos(a) * d; slide(u, v, r, skip); if (!out.hit && !(strict && crosses(x, z, u, v, over, true))) return [u, v]; }
     return null;
   }
+  /** The same box where it does not fit: what it is in, and how deep, feet: [[solid, depth], ...]. Empty where it fits. Getting out of something is any step that makes none of them deeper. */
+  function sunk(x, z, hx, hz, rot, skip = null) {
+    const c = Math.cos(rot), n = Math.sin(rot), R = Math.hypot(hx, hz), done = new Set(), L = [], { abs, max, min, floor, hypot } = Math;
+    for (let i = floor((x - R) / CELL); i <= floor((x + R) / CELL); i++) for (let j = floor((z - R) / CELL); j <= floor((z + R) / CELL); j++) for (const s of grid.get(key(i, j)) || []) {
+      if (done.has(s) || s.off || s.cam || s.lies || (s.top ?? 9) < 0.6 || skip?.(s)) continue; done.add(s); const dx = s.x - x, dz = s.z - z, lx = abs(dx * c - dz * n), lz = abs(dx * n + dz * c); let d;
+      if (s.r != null) { const o = hypot(max(0, lx - hx), max(0, lz - hz)); d = o > 0 ? s.r - o : s.r + min(hx - lx, hz - lz); }
+      else { const p = Math.cos(s.rot || 0), q = Math.sin(s.rot || 0), a = abs(c * p + n * q), b = abs(c * q - n * p); d = min(hx + s.hx * a + s.hz * b - lx, hz + s.hx * b + s.hz * a - lz, s.hx + hx * a + hz * b - abs(dx * p - dz * q), s.hz + hx * b + hz * a - abs(dx * q + dz * p)); }
+      if (d > 0) L.push([s, d]);
+    } return L;
+  }
   /** Every one there is now (play/boxes.js draws them). */
   const all = () => where.keys();
-  return Object.assign(api, { add, remove, slide, ray, crosses, free, fits, cross, wayOut, all, y });
+  return Object.assign(api, { add, remove, slide, ray, crosses, free, fits, sunk, cross, wayOut, all, y });
 }

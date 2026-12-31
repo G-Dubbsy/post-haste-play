@@ -3,7 +3,7 @@
 import { diff, clone } from './tree.js';
 import { refit } from '../fence/model.js';
 
-const POST = ['state', 'x', 'z', 'depth', 'lean', 'leanDir', 'high', 'sh', 'off', 'fill', 'drop', 'cap', 'capQ', 'q', 'digQ', 'setQ', 'ties', 'tied', 'who', 'pl', 'ph', 'slide', 'wcut', 'wch', 'wtq', 'wsaw', 'cl', 'clq', 'bag', 'bagq', 'br', 'brq', 'firm', 'lay', 'tip', 'fast', 'fq', 'ins', 'fl', 'iq', 'nq', 'cured', 'tu', 'brace'], BAY = ['rail', 'sag', 'mesh', 'tension', 'q', 'railQ', 'meshQ', 'tieQ', 'pan', 'ptilt', 'pbr', 'pq', 'lift', 'wt', 'wf', 'wsq', 'fell', 'fdir', 'sq', 'kept', 'bn', 'pn', 'wn'];      // wcut wch wtq wsaw, wt wf wsq ws wb: wood (fence/wood.js)      // pl ph slide: plated posts; pan ptilt pbr pq lift: panels (V5)      // cl clq bag bagq br brq, fell fdir sq, leaf tg hq wq cq chain: temp panels (fence/temp.js)
+const POST = ['state', 'x', 'z', 'depth', 'lean', 'leanDir', 'high', 'sh', 'off', 'fill', 'drop', 'cap', 'capQ', 'q', 'digQ', 'setQ', 'ties', 'tied', 'who', 'pl', 'ph', 'slide', 'wcut', 'wch', 'wtq', 'wsaw', 'cl', 'clq', 'bag', 'bagq', 'br', 'brq', 'firm', 'lay', 'tip', 'fast', 'fq', 'ins', 'fl', 'iq', 'nq', 'cured', 'tu', 'brace', 'redo'], BAY = ['rail', 'sag', 'mesh', 'tension', 'q', 'railQ', 'meshQ', 'tieQ', 'pan', 'ptilt', 'pbr', 'pq', 'lift', 'wt', 'wf', 'wsq', 'fell', 'fdir', 'sq', 'kept', 'bn', 'pn', 'wn'];      // wcut wch wtq wsaw, wt wf wsq ws wb: wood (fence/wood.js)      // pl ph slide: plated posts; pan ptilt pbr pq lift: panels (V5)      // cl clq bag bagq br brq, fell fdir sq, leaf tg hq wq cq chain: temp panels (fence/temp.js)
 const MESH = ['state', 'from', 'rolled', 'rollD', 'slack', 'T', 'front', 'tremble', 'gap', 'up', 'tied', 'off', 'over', 'lift', 'way'], BRACE = ['state', 'lift', 'sp', 'sq', 'tw', 'q', 'back'], RAIL = ['to', 'wire', 'held', 'rev', 'fin'], LEAF = ['state', 'lift', 'drop', 'swing', 'q', 'sag', 'pins', 'py0', 'py1', 'from', 'redo', 'tens', 'lv', 'tst', 'tg', 'hq', 'wq', 'cq', 'chain', 'rb', 'cb', 'sq', 'sn', 'hs', 'fx', 'gm', 'wob'], STICK = ['s0', 's1', 'gap', 'home', 'q', 'over'];
 const STRAY = ['x', 'z', 'depth', 'lean', 'wide', 'pile', 'open', 'part', 'pl', 'ml', 'bites', 'spot', 'soil', 'filled'];
 const r3 = (v) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : v), pick = (o, ks) => { const r = {}; for (const k of ks) if (o[k] !== undefined && o[k] !== null) r[k] = r3(o[k]); return r; }, list = (a) => a.map(r3);
@@ -19,6 +19,7 @@ export function makeFenceSync(f, { boss, like = null }) {
   const tree = () => ({
     p: Object.fromEntries(f.posts.map((p) => [p.id, { ...pick(p, POST), ...(p.hole ? { hole: pick(p.hole, ['x', 'z', 'depth', 'lean', 'leanDir', 'wide', 'pile', 'open', 'part', 'pl', 'ml', 'bites', 'spot', 'q']) } : {}), ...(p.pull ? { pull: pick(p.pull, ['deg', 'ux', 'uz']) } : {}) }])),
     ...(f.spec.hot ? { w: pick(f, ['live', 'plugPaid']) } : {}),
+    ...(f.rig?.n !== undefined ? { g: pick(f.rig, ['n']) } : {}),      // is there a post in the pounder (duo/drivework.js)
     ...(f.braces ? { x: Object.fromEntries(f.braces.map((b) => [b.i, pick(b, BRACE)])) } : {}),
     s: Object.fromEntries(f.strays.map((h, i) => [i, pick(h, STRAY)])),
     b: Object.fromEntries(f.bays.map((b) => [b.i, { ...pick(b, BAY), t: list(b.ties), h: list(b.railHits || []), ...(b.ws ? { ws: list(b.ws), wb: list(b.wb || []) } : {}) }])),
@@ -38,7 +39,7 @@ export function makeFenceSync(f, { boss, like = null }) {
     /** What the other one changed. */
     put({ d, b = [], all }) {
       let back = false;        // lists are kept as a copy: the fence adds to its own in place, and that has to show up as a change
-      const walk = (D, K, at, fn) => { for (const k in D) { const v = D[k], p = `${at}/${k}`; if (v !== null && typeof v === 'object' && !Array.isArray(v)) { if (K[k] === undefined || typeof K[k] !== 'object') K[k] = {}; walk(v, K[k], p, (q, w) => fn([k, ...q], w)); } else { if (v === null) delete K[k]; else K[k] = Array.isArray(v) ? v.slice() : v; if (boss && clock - (mine.get(p) ?? -9) < 1) { back = true; continue; } fn([k], v); } } };      // back: the host had just changed it too. What the friend has now is in known, so the next take() tells him the host's, also when the host has nothing there
+      const walk = (D, K, at, fn) => { for (const k in D) { const v = D[k], p = `${at}/${k}`; if (v !== null && typeof v === 'object' && !Array.isArray(v)) { if (K[k] === undefined || typeof K[k] !== 'object') K[k] = {}; walk(v, K[k], p, (q, w) => fn([k, ...q], w)); } else { if (v === null) delete K[k]; else K[k] = Array.isArray(v) ? v.slice() : v; if (boss && at !== '/g' && clock - (mine.get(p) ?? -9) < 1) { back = true; continue; } fn([k], v); } } };      // back: the host had just changed it too. What the friend has now is in known, so the next take() tells him the host's, also when the host has nothing there. The post in the pounder (g) is not held back: only the host puts one in, so a friend's 0 is always the one that just went into the ground
       if (d) walk(d, known, '', (path, v) => put(path, v)); if (all) S.settle(); for (const i of b) { const q = bells[i]; q.o[q.k] = q.was = f.t; }
       return back;
     },
@@ -50,6 +51,7 @@ export function makeFenceSync(f, { boss, like = null }) {
   function put(path, v) {
     const [A, id, k, k2, k3] = path, val = v === null ? undefined : v;
     if (A === 'w') { if (id !== undefined) f[id] = val; return; }      // the plug of the hot wire
+    if (A === 'g') { if (f.rig && (id === 'n' || v === null)) f.rig.n = val; return; }
     if (A === 'x') { const b = f.braces?.[id]; if (b && k !== undefined) set(b, k, val); return; }
     if (A === 's') { while (f.strays.length <= Number(id)) f.strays.push({ x: 0, z: 0, depth: 0, wide: 0, pile: 0 }); if (k !== undefined) set(f.strays[id], k, val); return; }
     if (A === 'p') { const p = f.posts[id]; if (k === 'x' || k === 'z') { p[k] = val; for (const r of f.runs) if (r.posts.includes(p.id)) refit(f, r); return; } if (k === 'hole') { if (k2 === undefined) p.hole = v === null ? null : v; else set(p.hole ||= {}, k2, val); } else if (k === 'pull') { if (k2 === undefined) { eases.delete(p.pull); p.pull = null; } else { p.pull ||= { deg: 0, ux: 0, uz: 0 }; set(p.pull, k2, val); } } else set(p, k, val); }

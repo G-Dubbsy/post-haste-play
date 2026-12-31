@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { bayAt, lyingAt } from './model.js';
 import { postPoint, meshEnd } from './shape.js';
 import { FARM, WIRE_SIDE, braceY, wireHeights, wireSag, rollR, rollOut, LAY_IN, WAYS, HOT, plugAt, PLUG_IN } from './farm.js';
+import { lowOf, wireAt } from './passes/farm.js';      // a post that went in too low: the wire goes down to it
 import { SUN, plainDress } from './steel.js';
 import { whenKit, whole, bits } from '../shared/kit.js';
 import { mats } from '../actors/mats.js';
@@ -167,23 +168,23 @@ export function createFarmView({ root: over, fence: f, steel, zinc, std = (o) =>
   /** The row heights with a hair past the first and the last wire, so those are drawn whole. */
   const RH = HS.map((h, r) => h + (r === 0 ? -0.03 : r === NW - 1 ? 0.03 : 0));
   /** Everything about a run's wire that does not change from foot to foot. */
-  const setUp = (run) => { const M = run.mesh, roll = M.state === 'rolling', P = run.posts.map((id) => { const p = f.posts[id], a = postPoint(f, p, 0), b = postPoint(f, p, 1); return [a[0], a[2], b[0] - a[0], b[2] - a[2], odOf(p) / 2 + 0.035]; }), reach = roll ? max(rollOut(run.len), M.rolled + (M.off || 0)) : run.len; return { M, run, P, sd: f.sides[run.side], roll, reach, end: roll ? reach : meshEnd(run), up: roll ? 0 : M.state === 'limp' ? clamp(M.up ?? 1) : 1, T: roll ? 0 : clamp(M.T || 0) }; };
+  const setUp = (run) => { const M = run.mesh, roll = M.state === 'rolling', P = run.posts.map((id) => { const p = f.posts[id], a = postPoint(f, p, 0), b = postPoint(f, p, 1); return [a[0], a[2], b[0] - a[0], b[2] - a[2], odOf(p) / 2 + 0.035, lowOf(p)]; }), reach = roll ? max(rollOut(run.len), M.rolled + (M.off || 0)) : run.len; return { M, run, P, sd: f.sides[run.side], roll, reach, end: roll ? reach : meshEnd(run), up: roll ? 0 : M.state === 'limp' ? clamp(M.up ?? 1) : 1, T: roll ? 0 : clamp(M.T || 0) }; };
   /** One upright line of the wire, `m` feet from where it started: ROWS points into out from i. */
   function column(W, m, out, i) {
     const { M, run, P, sd, T } = W, s = M.from ? run.len - m : m, [j, k] = bayAt(run, clamp(s, 0, run.len)), a = P[j], b = P[j + 1], bl = run.at[j + 1] - run.at[j], belly = sin(PI * k), t = f.t || 0, past = s < 0 ? s : s > run.len ? s - run.len : 0;
     const start = 1 - ease(0, max(0.3, min(5, W.end)), m), e = W.end + 6 - W.up * (W.end + 12), u = W.roll ? start : max(start, W.up >= 1 ? 1 : ease(e - 6, e + 6, m)), loose = 1 - T, settled = M.state === 'tight' || M.state === 'snap'; let ring = 0, buzz = 0;
     if (settled) { const age = t - (M.snapT || 0) - (W.end - m) / run.len * 0.8; if (age > 0 && age < 2) ring = 0.16 * Math.exp(-3.4 * age) * sin(38 * age) * belly; } if (M.tremble) buzz = M.tremble * 0.03 * sin(t * 74 + s * 3.1);
-    let into = mix(LAY_IN, mix(a[4], b[4], k), ease(0, 1, u)) * WIRE_SIDE, y = mix(0.07, RH[0], u), prev = RH[0]; const lump = u < 1 ? 0.05 * (0.5 + 0.5 * sin(m * 1.7 + run.id)) + 0.03 * sin(m * 0.6) : 0, wav = settled ? 0 : loose * u * 0.09 * sin(s * 0.9 + 1.4 * sin(s * 0.31 + run.id));
+    const low = u * mix(a[5], b[5], k); let into = mix(LAY_IN, mix(a[4], b[4], k), ease(0, 1, u)) * WIRE_SIDE, y = mix(0.07, RH[0], u), prev = RH[0]; const lump = u < 1 ? 0.05 * (0.5 + 0.5 * sin(m * 1.7 + run.id)) + 0.03 * sin(m * 0.6) : 0, wav = settled ? 0 : loose * u * 0.09 * sin(s * 0.9 + 1.4 * sin(s * 0.31 + run.id));
     for (let r = 0; r < ROWS; r++) {
       const h = RH[r], th = ease(0, 1, clamp(u * 1.7 - 0.7 * h / FARM.high)) * PI / 2; if (r) { into += cos(th) * (h - prev) * WIRE_SIDE; y += sin(th) * (h - prev); prev = h; }
-      const v = h / FARM.high, dip = u * (wireSag(M, bl, v) * belly + (settled ? 0 : loose * 0.05 * sin(s * 2.1 + run.id) * v)), Y = max(0.05 + 0.01 * v, y - dip + lump * (1 - u) * (0.4 + 0.6 * sin(v * 5 + m))), o = into + u * ((settled ? 0.02 : 0.26 * v) * loose * belly + wav * (0.3 + v) + ring * sin(PI * clamp(v * 0.8 + 0.1)) + buzz * sin(PI * clamp(v)));
+      const v = h / FARM.high, dip = u * (wireSag(M, bl, v) * belly + (settled ? 0 : loose * 0.05 * sin(s * 2.1 + run.id) * v)), Y = max(0.05 + 0.01 * v, y - (low && low * clamp((y - RH[0]) / (FARM.high - RH[0]))) - dip + lump * (1 - u) * (0.4 + 0.6 * sin(v * 5 + m))), o = into + u * ((settled ? 0.02 : 0.26 * v) * loose * belly + wav * (0.3 + v) + ring * sin(PI * clamp(v * 0.8 + 0.1)) + buzz * sin(PI * clamp(v)));
       out[i++] = mix(a[0] + a[2] * Y, b[0] + b[2] * Y, k) + sd.nx * o + sd.ux * past; out[i++] = Y; out[i++] = mix(a[1] + a[3] * Y, b[1] + b[3] * Y, k) + sd.nz * o + sd.uz * past;
     }
   }
   let owed = false, beat = 0;
   function drawPage() {
     let now = false, any = false, dirty = false; for (const o of parts) {
-      const M = o.run.mesh, on = M.state !== 'none'; any ||= on; const t = f.t || 0, busy = on && (M.tremble > 0 || ((M.state === 'snap' || M.state === 'tight') && t - (M.snapT || 0) < 3.2 && t >= (M.snapT || 0))), sig = !on ? '' : [M.state, M.from, M.T, M.rolled, M.up, M.off, M.slack, M.gap, ...o.run.posts.map((id) => { const p = f.posts[id]; return p.x + p.z + p.lean * 3 + (p.pull ? p.pull.deg * 7 : 0) + (p.off || 0); }), o.run.posts.some((id) => t - (f.posts[id].jolt ?? -99) < 1.5) ? t : 0].join();
+      const M = o.run.mesh, on = M.state !== 'none'; any ||= on; const t = f.t || 0, busy = on && (M.tremble > 0 || ((M.state === 'snap' || M.state === 'tight') && t - (M.snapT || 0) < 3.2 && t >= (M.snapT || 0))), sig = !on ? '' : [M.state, M.from, M.T, M.rolled, M.up, M.off, M.slack, M.gap, ...o.run.posts.map((id) => { const p = f.posts[id]; return p.x + p.z + p.lean * 3 + (p.pull ? p.pull.deg * 7 : 0) + (p.off || 0) + lowOf(p) * 11; }), o.run.posts.some((id) => t - (f.posts[id].jolt ?? -99) < 1.5) ? t : 0].join();
       if (sig === o.sig && !busy) continue; o.sig = sig; if (M.state !== o.was) { o.was = M.state; now = true; } dirty = true; const at = o.at * ROWS; if (!on) { pos.fill(0, at * 3, (at + (o.nu + 1) * ROWS) * 3); continue; }
       const W = setUp(o.run); for (let i = 0; i <= o.nu; i++) { column(W, i / o.nu * W.end, pos, (at + i * ROWS) * 3); for (let r = 0; r < ROWS; r++) { const q = (at + i * ROWS + r) * 2; uv[q] = i / o.nu * W.reach; uv[q + 1] = VI[r]; } }
     }
@@ -216,19 +217,19 @@ export function createFarmView({ root: over, fence: f, steel, zinc, std = (o) =>
   const fasten = (m, p, sd, h, q, slide, crook) => { const a = postPoint(f, p, h), o = q * WIRE_SIDE, yaw = atan2(sd.nx * WIRE_SIDE, sd.nz * WIRE_SIDE); m.setMatrixAt(m.count++, M4.compose(A.set(a[0] + sd.nx * o + sd.ux * slide, h, a[2] + sd.nz * o + sd.uz * slide), Q.setFromAxisAngle(UP, yaw).multiply(Q2.setFromAxisAngle(C.set(0, 0, 1), crook)), Sc.set(1, 1, 1))); };
   function drawFast() {
     staples.count = clips.count = 0;
-    for (const p of f.posts) { if (!p.fast) continue; const sd = sdOf(p), tee = p.ft === 'tee', bad = 1 - clamp(p.fq ?? 1); for (let i = 0; i < min(3, p.fast); i++) { const h = HS[FAST_AT[i]]; if (tee) fasten(clips, p, sd, h, 0, 0, bad * (i - 1) * 0.5); else fasten(staples, p, sd, h, odOf(p) / 2 + 0.015, 0.02, (hash(p.id * 3 + i) - 0.5) * (0.4 + bad * 2)); } }
-    for (const { run } of parts) { const M = run.mesh, sd = f.sides[run.side]; if (M.state === 'none') continue; const far = M.state === 'tight' || (M.state === 'snap' && M.front >= run.len); for (const e of [0, 1]) { if (e !== (M.from ? 1 : 0) && !far) continue; const p = f.posts[run.posts[e ? run.posts.length - 1 : 0]]; for (let r = 0; r < NW; r += 2) fasten(staples, p, sd, HS[r], odOf(p) / 2 + 0.015, e ? -0.07 : 0.07, (hash(p.id * 7 + r) - 0.5) * 0.7); } }
+    for (const p of f.posts) { if (!p.fast) continue; const sd = sdOf(p), tee = p.ft === 'tee', bad = 1 - clamp(p.fq ?? 1); for (let i = 0; i < min(3, p.fast); i++) { const h = wireAt(p, HS[FAST_AT[i]]); if (tee) fasten(clips, p, sd, h, 0, 0, bad * (i - 1) * 0.5); else fasten(staples, p, sd, h, odOf(p) / 2 + 0.015, 0.02, (hash(p.id * 3 + i) - 0.5) * (0.4 + bad * 2)); } }
+    for (const { run } of parts) { const M = run.mesh, sd = f.sides[run.side]; if (M.state === 'none') continue; const far = M.state === 'tight' || (M.state === 'snap' && M.front >= run.len); for (const e of [0, 1]) { if (e !== (M.from ? 1 : 0) && !far) continue; const p = f.posts[run.posts[e ? run.posts.length - 1 : 0]]; for (let r = 0; r < NW; r += 2) fasten(staples, p, sd, wireAt(p, HS[r]), odOf(p) / 2 + 0.015, e ? -0.07 : 0.07, (hash(p.id * 7 + r) - 0.5) * 0.7); } }
     for (const m of [staples, clips]) m.instanceMatrix.needsUpdate = true;
   }
 
   // ── the hot wire: a yellow insulator on every post, one wire over the top, and the box that makes it live ──
   const ins = inst(join([[new THREE.BoxGeometry(0.09, 0.2, 0.16), '#f2c21a'], [new THREE.CylinderGeometry(0.055, 0.055, 0.1, 8).rotateZ(PI / 2).translate(0, 0.04, 0.1), '#f2c21a'], [new THREE.CylinderGeometry(0.075, 0.075, 0.025, 8).rotateZ(PI / 2).translate(0.05, 0.04, 0.1), '#d9a90f'], [new THREE.CylinderGeometry(0.075, 0.075, 0.025, 8).rotateZ(PI / 2).translate(-0.05, 0.04, 0.1), '#d9a90f']]), green, n), hot = inst(new THREE.CylinderGeometry(1, 1, 1, 5), std({ color: '#f4f1e6', metalness: 0.4, roughness: 0.35, envMapIntensity: 1.2 }), n * 2, false); let hotSig = '';
   function drawHot(all) {
-    let sig = ''; for (const { run } of parts) { let k = 0; for (const i of run.posts) if (f.posts[i].ins) k++; sig += `${k},${run.hot || 0};`; } const w = all.find((q) => q.kind === 'fhot' && q.phase === 'wind'); if (w) sig += (w.lift || 0).toFixed(2); sig += `|${f.live || 0}`; if (sig === hotSig) return; hotSig = sig; ins.count = hot.count = 0; drawPlug();
+    let sig = ''; for (const { run } of parts) { let k = 0; for (const i of run.posts) if (f.posts[i].ins) k += 1 + lowOf(f.posts[i]); sig += `${k},${run.hot || 0};`; } const w = all.find((q) => q.kind === 'fhot' && q.phase === 'wind'); if (w) sig += (w.lift || 0).toFixed(2); sig += `|${f.live || 0}`; if (sig === hotSig) return; hotSig = sig; ins.count = hot.count = 0; drawPlug();
     for (const { run } of parts) {
-      const sd = f.sides[run.side], yaw = atan2(sd.nx * WIRE_SIDE, sd.nz * WIRE_SIDE), spot = (p, v) => { const o = (odOf(p) / 2 + 0.06 + HOT.off * 0.5) * WIRE_SIDE, a = postPoint(f, p, HOT.y); return v.set(a[0] + sd.nx * o, HOT.y, a[2] + sd.nz * o); }; let last = null; const loose = run.hot ? 0 : all.some((q) => q === w && q.run === run) ? 0.5 * max(0, 1 - (w.lift || 0)) : 0.5;
+      const sd = f.sides[run.side], yaw = atan2(sd.nx * WIRE_SIDE, sd.nz * WIRE_SIDE), spot = (p, v) => { const o = (odOf(p) / 2 + 0.06 + HOT.off * 0.5) * WIRE_SIDE, y = wireAt(p, HOT.y), a = postPoint(f, p, y); return v.set(a[0] + sd.nx * o, y, a[2] + sd.nz * o); }; let last = null; const loose = run.hot ? 0 : all.some((q) => q === w && q.run === run) ? 0.5 * max(0, 1 - (w.lift || 0)) : 0.5;
       for (const i of run.posts) {
-        const p = f.posts[i]; if (!p.ins) { last = null; continue; } spot(p, q0); ins.setMatrixAt(ins.count++, M4.compose(B.copy(q0).setY(HOT.y - 0.04).addScaledVector(C.set(sd.nx, 0, sd.nz), -0.07 * WIRE_SIDE), Q.setFromAxisAngle(UP, yaw), Sc.set(1, 1, 1)));
+        const p = f.posts[i]; if (!p.ins) { last = null; continue; } spot(p, q0); ins.setMatrixAt(ins.count++, M4.compose(B.copy(q0).setY(q0.y - 0.04).addScaledVector(C.set(sd.nx, 0, sd.nz), -0.07 * WIRE_SIDE), Q.setFromAxisAngle(UP, yaw), Sc.set(1, 1, 1)));
         if (last) { q1.lerpVectors(last, q0, 0.5); q1.y -= loose; for (const [x, y] of [[last, q1], [q1, q0]]) { C.subVectors(y, x); const L = C.length(); hot.setMatrixAt(hot.count++, M4.compose(B.copy(x).addScaledVector(C, 0.5), Q.setFromUnitVectors(UP, C.divideScalar(L)), Sc.set(0.019, L, 0.019))); if (!loose) { hot.count--; C.subVectors(q0, last); const l = C.length(); hot.setMatrixAt(hot.count++, M4.compose(B.copy(last).addScaledVector(C, 0.5), Q.setFromUnitVectors(UP, C.divideScalar(l)), Sc.set(0.019, l, 0.019))); break; } } } last = (last || new THREE.Vector3()).copy(q0);
       }
     }

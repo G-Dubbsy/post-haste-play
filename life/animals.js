@@ -2,30 +2,57 @@
 // a squirrel, a cat who lives on a step, and geese when the season is right. Plain data.
 import { clamp, stream, lotToWorld, headTo, toward, wrap, TAU } from './town.js';
 import { mover, go, walk, face } from './mover.js';
+import { makePerches, along, PERCH } from './perch.js';
 
 const KINDS = { sparrow: { s: 0.62, col: '#8a6a4a', belly: '#cfc3ae', v: 30 }, robin: { s: 0.85, col: '#4d4a48', belly: '#c4602f', v: 30 }, chickadee: { s: 0.55, col: '#5d6166', belly: '#e8e2d4', v: 28 }, cardinal: { s: 0.85, col: '#c0281f', belly: '#cf4a35', v: 28 }, dove: { s: 1.05, col: '#a3978a', belly: '#cbb9a8', v: 34 }, crow: { s: 1.6, col: '#16171b', belly: '#1d1f24', v: 34 }, gull: { s: 2, col: '#e9ebee', belly: '#f7f7f5', v: 30 }, goose: { s: 2.7, col: '#6d5d4b', belly: '#c9bda8', v: 46 } };
 
-export function makeAnimals(T, seed, { emit = () => {} } = {}) {
-  const S = T.street, R = stream(seed, 'animals'), birds = []; let t = 0, songAt = 2, geeseAt = R.range(50, 110), strollAt = 40;
+/** fences, world, low: what stands and goes up in the yards, so no bird is ever in it (life/perch.js). */
+export function makeAnimals(T, seed, { emit = () => {}, fences = () => [], world = () => null, low = () => null } = {}) {
+  const S = T.street, R = stream(seed, 'animals'), birds = [], at0 = makePerches(T, { fences, world, low }); let t = 0, songAt = 2, geeseAt = R.range(50, 110), strollAt = 40, n = 0;
 
   // ── Places to land ──
-  const wires = [], tops = [], lawns = [];
+  const wires = [], lawns = [];
   const poles = S.poles.filter((p) => Math.abs(p.u) < 330).map((p) => { const q = T.place(p.u, p.v); return { x: q.x, z: q.z, y: T.height(q.x, q.z), line: p.line || 0 }; }).sort((a, b) => a.x - b.x);
   for (let i = 0; i < poles.length - 1; i++) { const a = poles[i], b = poles[i + 1]; if (b.x - a.x > 150 || a.line !== b.line) continue; for (const [y, off, sag] of [[34.4, -3.8, 2.4], [34.4, 1.6, 2.4], [34.4, 3.8, 2.4], [30.2, 0, 2.9], [24.4, 0.4, 2.2], [22.8, -0.4, 2.6]]) wires.push((k) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k + y - 4 * sag * k * (1 - k) + 0.05, z: a.z + (b.z - a.z) * k + off, perch: 'wire', h: 0 })); }
-  for (const l of T.homes) for (const f of l.lot.fences || []) { if (f.kind === 'hedge') continue; const [ax, az] = lotToWorld(l.lot, ...f.a), [bx, bz] = lotToWorld(l.lot, ...f.b), y = f.high || { wood: 6.05, chain: 4.1, picket: 3.6, rail: 4.05, iron: 5.05 }[f.kind] || 5; tops.push((k) => ({ x: ax + (bx - ax) * k, y, z: az + (bz - az) * k, perch: 'fence', h: headTo(bz - az, -(bx - ax)) })); }
-  for (let i = 0; i < 500 && lawns.length < 60; i++) { const x = R.range(-200, 280), z = R.range(-125, 125); if (T.nav.open(x, z) && T.onRoad(x, z) > 28 && T.nav.open(x + 4, z) && T.nav.open(x - 4, z)) lawns.push({ x, z }); }
-  const jit = (c, r) => { for (let k = 0; k < 8; k++) { const x = c.x + R.range(-r, r), z = c.z + R.range(-r, r); if (T.nav.open(x, z)) return { x, y: 0, z, perch: 'ground', h: R.range(0, TAU) }; } return { x: c.x, y: 0, z: c.z, perch: 'ground', h: 0 }; };
+  for (let i = 0; i < 500 && lawns.length < 60; i++) { const x = R.range(-200, 280), z = R.range(-125, 125); if (T.nav.open(x, z) && T.onRoad(x, z) > 28 && T.nav.open(x + 4, z) && T.nav.open(x - 4, z) && at0.ground(x, z)) lawns.push({ x, z }); }
+  /** On the grass, r feet round c. null: no room there. */
+  const jit = (c, r) => { for (let k = 0; k < 10; k++) { const x = c.x + R.range(-r, r), z = c.z + R.range(-r, r); if (at0.ground(x, z)) return { x, y: 0, z, perch: 'ground', h: R.range(0, TAU) }; } return null; };
 
   // A flock moves as one: they all pick spots around the same place.
-  const flocks = []; const flock = (kind, n, like) => { const f = { kind, like, spot: null, next: 0, birds: [] }; for (let i = 0; i < n; i++) { const b = { kind, K: KINDS[kind], f, x: 0, y: 0, z: 0, h: 0, mode: 'sit', t: R.range(0, 5), T: 1, a: null, b: null, flap: R.range(0, 6), open: 0, dip: 0, turn: 0, s: KINDS[kind].s * R.range(0.92, 1.08), delay: 0 }; birds.push(b); f.birds.push(b); } flocks.push(f); settle(f, true); return f; };
+  const flocks = []; const flock = (kind, n, like) => { const f = { kind, like, spot: null, next: 0, birds: [] }; for (let i = 0; i < n; i++) { const b = { kind, K: KINDS[kind], f, id: birds.length, x: 0, y: 0, z: 0, h: 0, mode: 'sit', t: R.range(0, 5), T: 1, a: null, b: null, flap: R.range(0, 6), open: 0, dip: 0, turn: 0, s: KINDS[kind].s * R.range(0.92, 1.08), delay: 0, again: 0 }; birds.push(b); f.birds.push(b); } flocks.push(f); settle(f, true); return f; };
+  /** Feet from the nearest of everybody who plays. */
+  const lonely = (p, W) => (W?.all || []).reduce((a, q) => Math.min(a, Math.hypot(q.x - p.x, q.z - p.z)), W?.all?.length ? 1e9 : 0);
+  /** Feet from everybody where a bird comes down: on a fence it only goes up when somebody is quite near, so it dares to come nearer there too. */
+  const SHY = (p) => (p.perch === 'fence' ? 16 : 26);
+  /** Somewhere nobody is about: { line, at } a wire or a fence, { c } a piece of lawn. Within one flight; birds that nobody is near go where somebody is, also out of town. */
   function choose(f, W) {
-    const P = W?.threats || [], safe = (p) => !P.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 26);
-    for (let k = 0; k < 14; k++) { const pick = R.pick(f.like), line = pick === 'wire' && wires.length ? R.pick(wires) : pick === 'fence' && (W?.fenceTop?.length || tops.length) ? (W?.fenceTop?.length && R.chance(0.6) ? R.pick(W.fenceTop) : tops.length ? R.pick(tops) : null) : null; if (line) { const at = R.range(0.1, 0.9); if (safe(line(at))) return { line, at }; } else if (pick === 'ground' && lawns.length) { const c = R.pick(lawns); if (safe(c)) return { c }; } }
-    return { c: lawns[0] || { x: 0, z: 40 } };
+    const P = W?.threats || [], b0 = f.birds[0], left = lonely(b0, W) > 500, safe = (p) => p && (left ? lonely(p, W) < 600 : !W || Math.hypot(p.x - b0.x, p.z - b0.z) < 700) && !P.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < SHY(p)); let own = null;
+    for (let k = 0; k < 16; k++) {
+      const pick = R.pick(f.like);
+      if (pick === 'fence') { own ||= at0.lines(); const next = at0.next(), L = own.length && (!next.length || R.chance(0.7)) ? R.pick(own) : next.length ? R.pick(next) : null; for (let i = 0; L && i < 4; i++) { const at = R.range(0.06, 0.94), p = L.at(at); if (safe(p) && at0.alone(p, L)) return { line: L.at, L, at }; } }
+      else if (pick === 'wire' && wires.length) { const line = R.pick(wires), at = R.range(0.1, 0.9); if (safe(line(at))) return { line, at }; }
+      else if (pick === 'ground') { const c = (R.chance(0.35) && at0.yard(R)) || (lawns.length ? R.pick(lawns) : null); if (safe(c)) return { c }; }
+    }
+    if (W) for (let k = 0; k < 8; k++) { const c = at0.yard(R); if (safe(c)) return { c }; }
+    return wires.length ? { line: R.pick(wires), at: R.range(0.1, 0.9) } : { c: lawns[0] || { x: 0, z: 40 } };
   }
-  const place = (s, i, n) => (s.line ? (() => { const p = s.line(clamp(s.at + (i - n / 2) * R.range(0.012, 0.024), 0.02, 0.98)); if (p.perch === 'wire') p.h = R.chance(0.5) ? 0 : Math.PI; else p.h += R.chance(0.5) ? 0 : Math.PI; p.h += R.range(-0.5, 0.5); return p; })() : jit(s.c, 6));
-  function settle(f, now, W) { f.spot = choose(f, W); f.next = t + R.range(14, 45); f.birds.forEach((b, i) => { const to = place(f.spot, i, f.birds.length); if (now) { Object.assign(b, { x: to.x, y: to.y, z: to.z, h: to.h, mode: 'sit', perch: to.perch }); } else fly(b, to, R.range(0, 0.35)); }); }
-  function fly(b, to, delay = 0) { const d = Math.hypot(to.x - b.x, to.z - b.z); b.a = { x: b.x, y: b.y, z: b.z }; b.b = to; b.mode = 'wait'; b.delay = delay; b.t = 0; b.T = Math.max(0.9, d / b.K.v); b.bow = R.range(-0.18, 0.18) * d; b.rise = clamp(d * 0.16, 4, 20); }
+  const taken = (p, b) => birds.some((o) => { if (o === b) return false; const q = o.mode === 'sit' ? o : o.b; return q && Math.abs(q.x - p.x) < 0.6 && Math.abs(q.z - p.z) < 0.6 && Math.hypot(q.x - p.x, q.z - p.z) < 0.6 && Math.abs(q.y - p.y) < 1.5; });
+  /** Bird number i of n at that place, or null when there is no room for it. */
+  function place(s, i, n, b) {
+    if (!s.line) return jit(s.c, 6); const L = s.L, k = clamp(s.at + (L ? (i - (n - 1) / 2) * (L.gap + (L.posts ? 0 : R.range(0, 0.7))) / L.len : (i - n / 2) * R.range(0.012, 0.024)), 0.02, 0.98), p = s.line(k); if (!p || (L && (taken(p, b) || !at0.alone(p, L)))) return null;
+    if (L) { p.L = L; p.k = k; } if (p.perch === 'wire') p.h = R.chance(0.5) ? 0 : Math.PI; else p.h += R.chance(0.5) ? 0 : Math.PI; p.h += R.range(-0.5, 0.5); return p;
+  }
+  /** Where that bird goes: with the others, or by itself when there is no room beside them. */
+  function spotFor(b, i, W) { const f = b.f, n = f.birds.length; let p = f.spot && place(f.spot, i, n, b); for (let k = 0; !p && k < 14; k++) p = place(choose(f, W), 0, 1, b); if (!p && wires.length) p = place({ line: R.pick(wires), at: R.range(0.1, 0.9) }, 0, 1, b); return p || { x: b.x, y: Math.max(b.y, 60), z: b.z, perch: 'air', h: b.h }; }
+  function settle(f, now, W) { f.spot = choose(f, W); f.next = t + R.range(14, 45); f.birds.forEach((b, i) => { if (!now && b.mode === 'fly' && fine(b, W)) return; const to = spotFor(b, i, W); if (now) { Object.assign(b, { x: to.x, y: to.y, z: to.z, h: to.h, mode: 'sit', perch: to.perch, L: to.L || null, k: to.k }); } else fly(b, to, R.range(0, 0.35), W); }); }
+  /** In the air already, and where it goes to is good: it just flies on. */
+  const fine = (b, W) => b.b.perch !== 'air' && holds(b, b.b, 0.1) && !(W?.threats || []).some((o) => Math.hypot(o.x - b.b.x, o.z - b.b.z) < SHY(b.b));
+  function fly(b, to, delay = 0, W) { b.b = to; if (b.mode === 'fly') return off(b, W); b.mode = 'wait'; b.delay = delay; b.t = 0; b.hops = null; }
+  /** Up it goes: over whatever is in between (life/perch.js route). */
+  function off(b, W) { let d = Math.hypot(b.b.x - b.x, b.b.z - b.z); if (d > 700 && lonely(b, W) > 500) { const a = R.range(0, TAU); d = 260; b.x = b.b.x + Math.sin(a) * d; b.z = b.b.z + Math.cos(a) * d; b.y = b.b.y + R.range(30, 45); }      // nobody saw it go: it comes in from up there
+    d = Math.hypot(b.b.x - b.x, b.b.z - b.z); b.air = b.mode === 'fly'; b.mode = 'fly'; b.t = 0; b.far = 0; b.way = at0.route(b, b.b, R.range(-0.18, 0.18) * d, clamp(d * 0.16, 4, 20), t); b.T = Math.max(0.9, b.way.len / b.K.v); b.bow = R.range(-9, 9); }
+  /** Is the place it sits on, or is on its way to, still there, and still where it was? slack: it is there already. */
+  const holds = (b, p, slack) => { if (p.perch === 'ground') return at0.ground(p.x, p.z, slack); const L = p.L || b.L; if (p.perch !== 'fence' || !L) return true; if (at0.gone(L)) return false; const q = L.at(p.k ?? b.k); return !!q && at0.alone(p, L) && Math.hypot(q.x - p.x, q.z - p.z) < PERCH.moved * 2 && Math.abs(q.y - p.y) < PERCH.moved; };
   flock('sparrow', 7, ['wire', 'wire', 'ground', 'fence']); flock('sparrow', 5, ['fence', 'ground', 'wire']); flock('robin', 1, ['ground', 'ground', 'fence']); flock('robin', 1, ['ground', 'fence']); flock('crow', 2, ['wire', 'ground']); flock('dove', 2, ['wire', 'ground']); flock('cardinal', 1, ['fence', 'wire']); flock('chickadee', 2, ['fence', 'wire']);
   const high = [0, 1, 2].map((i) => ({ kind: i ? 'gull' : 'crow', K: KINDS[i ? 'gull' : 'crow'], cx: R.range(-160, 220), cz: R.range(-160, 160), r: R.range(60, 130), y0: R.range(85, 150), w: R.range(0.16, 0.24) * R.pick([1, -1]), ph: R.range(0, 6), x: 0, y: 0, z: 0, h: 0, flap: 0, open: 1, roll: 0, glide: true, s: KINDS[i ? 'gull' : 'crow'].s }));
   const geese = { on: false, t: 0, list: Array.from({ length: 9 }, (_, i) => ({ kind: 'goose', K: KINDS.goose, i, x: 0, y: -500, z: 0, h: 0, flap: i, open: 1, roll: 0, s: KINDS.goose.s })) };
@@ -62,19 +89,24 @@ export function makeAnimals(T, seed, { emit = () => {} } = {}) {
 
   const SONG = [['robin', 4, 11, 5], ['robin', 17, 21.5, 6], ['cardinal', 5, 12, 3], ['chickadee', 7, 18, 3], ['sparrow', 6, 20, 5], ['dove', 5.5, 11, 2], ['dove', 17, 20, 2], ['crow', 8, 18, 1.4]];
   function update(dt, W) {
-    t += dt; for (const f of flocks) {
+    t += dt; n++; at0.tick(); for (const f of flocks) {
       const c = f.birds[0]; let scare = null; for (const b of f.birds) if (b.mode === 'sit' || b.mode === 'hop') for (const o of W.threats) { const r = (o.r || 11) * (b.perch === 'wire' ? 0 : b.perch === 'fence' ? 0.75 : 1); if (Math.hypot(o.x - b.x, o.z - b.z) < r) { scare = o; break; } }
-      if (scare) { emit('flutter', { x: c.x, y: c.y, z: c.z, gain: 0.5 + f.birds.length * 0.08 }); settle(f, false, W); } else if (t > f.next && !f.birds.some((b) => b.mode === 'fly' || b.mode === 'wait')) settle(f, false, W);
-      for (const b of f.birds) {
-        if (b.mode === 'wait') { b.delay -= dt; if (b.delay <= 0) b.mode = 'fly'; }
+      // what one of them sits on has changed, or something is going up or parked where it stands: up they go too. A fence twenty times a second, the grass four times, each bird in its own turn
+      if (!scare) for (const b of f.birds) if (b.mode === 'sit' && (n + b.id) % (b.perch === 'fence' ? 3 : 15) === 0 && !holds(b, b, 0.35)) { scare = b; b.gone = true; }
+      if (scare) { emit('flutter', { x: c.x, y: c.y, z: c.z, gain: 0.5 + f.birds.length * 0.08 }); settle(f, false, W); for (const b of f.birds) if (b.gone || (b.mode === 'wait' && !holds(b, b, 0.35))) { b.gone = false; b.delay = 0; } } else if (t > f.next && !f.birds.some((b) => b.mode === 'fly' || b.mode === 'wait')) settle(f, false, W);
+      f.birds.forEach((b, i) => {
+        if (b.mode === 'wait') { b.delay -= dt; if (b.delay <= 0 || (n % 3 === 0 && b.perch === 'fence' && !holds(b, b, 0.35))) off(b, W); }
         else if (b.mode === 'fly') {
-          b.t += dt; const k = Math.min(1, b.t / b.T), e = k * k * (3 - 2 * k) * 0.5 + k * 0.5, A = b.a, B = b.b, dx = B.x - A.x, dz = B.z - A.z, L = Math.hypot(dx, dz) || 1, s = Math.sin(Math.PI * k), x0 = b.x, z0 = b.z; b.x = A.x + dx * e - dz / L * b.bow * s; b.z = A.z + dz * e + dx / L * b.bow * s; b.y = A.y + (B.y - A.y) * e + b.rise * Math.pow(s, 0.8); const h = headTo(b.x - x0, b.z - z0), dh = wrap(h - b.h); b.h += clamp(dh, -9 * dt, 9 * dt); b.roll = clamp(dh * 2, -0.6, 0.6); b.open = 1; b.flap += dt * (b.K.s > 1.2 ? 26 : 48) * (k < 0.25 || k > 0.85 ? 1 : 0.25 + 0.75 * (Math.sin(b.t * 6 + b.bow) > -0.2)); if (k >= 1) { b.mode = 'sit'; b.perch = B.perch; b.x = B.x; b.y = B.y; b.z = B.z; b.h = B.h; b.t = R.range(0, 2); b.hops = null; }
+          if ((n + b.id) % 8 === 0 && !holds(b, b.b, 0.1)) { const to = spotFor(b, i, W); b.b = to; off(b, W); }      // it is gone, or in the way of something: somewhere else, from where it is now
+          else if ((n + b.id) % 8 === 4 && at0.inWay(b.way, b.far || 0, t)) { if (++b.again > 5) { b.again = 0; b.b = spotFor(b, i, W); } off(b, W); }      // over what has just been parked or tipped there
+          b.t += dt; let k = Math.min(1, b.t / b.T); if (k >= 1 && !holds(b, b.b, 0.1)) { b.b = spotFor(b, i, W); off(b, W); k = 0; } const e = b.air ? k * (1.5 - 0.5 * k) : k * k * (3 - 2 * k) * 0.5 + k * 0.5, x0 = b.x, z0 = b.z, B = b.b; b.far = b.way.len * e; along(b.way, b.far, b); const gone = Math.hypot(b.x - x0, b.z - z0), h = gone > 0.02 ? headTo(b.x - x0, b.z - z0) : Math.hypot(B.x - b.x, B.z - b.z) > 0.5 ? headTo(B.x - b.x, B.z - b.z) : B.h, dh = wrap(h - b.h); b.h += clamp(dh, -9 * dt, 9 * dt); b.roll = clamp(dh * 2, -0.6, 0.6); b.open = 1; b.flap += dt * (b.K.s > 1.2 ? 26 : 48) * (k < 0.25 || k > 0.85 ? 1 : 0.25 + 0.75 * (Math.sin(b.t * 6 + b.bow) > -0.2));
+          if (k >= 1) { b.mode = 'sit'; b.again = 0; b.perch = B.perch; b.x = B.x; b.y = B.y; b.z = B.z; b.h = B.h; b.L = B.L || null; b.k = B.k; b.t = R.range(0, 2); b.hops = null; if (B.perch === 'air') fly(b, spotFor(b, i, W), 0, W); }
         } else {
           b.open = Math.max(0, b.open - dt * 5); b.roll = 0; b.t -= dt; b.dip = Math.max(0, b.dip - dt * 3.5);
           if (b.hops) { b.hops.t += dt / 0.22; const k = Math.min(1, b.hops.t); b.x = b.hops.x + (b.hops.X - b.hops.x) * k; b.z = b.hops.z + (b.hops.Z - b.hops.z) * k; b.y = Math.sin(Math.PI * k) * 0.35; if (k >= 1) { b.hops = null; b.y = 0; } }
-          else if (b.t < 0) { b.t = R.range(0.25, 1.9); const q = R.next(); if (b.perch === 'ground') { if (q < 0.45) b.dip = 1; else if (q < 0.9) { b.h += R.range(-1, 1); const X = b.x - Math.sin(b.h) * 0.8, Z = b.z - Math.cos(b.h) * 0.8; if (T.nav.open(X, Z)) b.hops = { x: b.x, z: b.z, X, Z, t: 0 }; } } else if (q < 0.3) b.h += R.range(-0.4, 0.4); b.turn = R.range(-0.9, 0.9); }
+          else if (b.t < 0) { b.t = R.range(0.25, 1.9); const q = R.next(); if (b.perch === 'ground') { if (q < 0.45) b.dip = 1; else if (q < 0.9) { b.h += R.range(-1, 1); const X = b.x - Math.sin(b.h) * 0.8, Z = b.z - Math.cos(b.h) * 0.8; if (at0.ground(X, Z)) b.hops = { x: b.x, z: b.z, X, Z, t: 0 }; } } else if (q < 0.3) b.h += R.range(-0.4, 0.4); b.turn = R.range(-0.9, 0.9); }
         }
-      }
+      });
     }
     for (const b of high) { b.ph += b.w * dt; b.x = b.cx + Math.cos(b.ph) * b.r; b.z = b.cz + Math.sin(b.ph) * b.r; b.y = b.y0 + Math.sin(b.ph * 2.3) * 9; b.h = headTo(-Math.sin(b.ph) * b.w, Math.cos(b.ph) * b.w); b.roll = b.w > 0 ? -0.35 : 0.35; b.flap += dt * (Math.sin(b.ph * 5) > 0.6 ? 14 : 0); }
     if (W.night < 0.6 && (geeseAt -= dt) <= 0 && !geese.on) { geese.on = true; geese.t = 0; geese.h = R.range(0, TAU); geese.y = R.range(95, 130); geese.ox = R.range(-50, 90); geese.oz = R.range(-40, 40); geeseAt = R.range(160, 300); geese.honk = 0; }

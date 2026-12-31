@@ -8,11 +8,11 @@
 // A player on his own feet has the version of plans/NEXT-fun.md 3.5 (N below, handy() in fence/now/grammar.js): tap it up and stop. A moment after his last tap an arc shows on the handle and fills, and when it is
 // full it locks. Any tap clears it. No walk key locks or drops anything, and nobody walks him. Everybody else has what follows.
 // Since 2026-12-26 (fence/vary.js) it does not lock by itself: tap it up, then press and hold to keep the tension till it locks. In the groove one long press does all of it: it pulls while he holds, and locks where he lets go.
-import { clamp, lerp, near, ramp, wob, lane, pullTo, AWAY, handOn, stretch, pullJump, STRETCH, makeCrank, tapPace } from './common.js';
+import { clamp, lerp, near, ramp, wob, lane, pullTo, AWAY, handOn, stretch, pullJump, STRETCH, TAP, makeCrank, tapPace } from './common.js';
 import { leanRight, faceOf, lowOf, highOf } from '../model.js';
 import { note, row, tighten, inBands, zone, stepOf, GRADES, PERFECT } from '../grade.js'; import { greenEnds } from '../aged.js';
 import { makeFling, flingOf } from './fling.js'; import { VARY, how, count } from '../vary.js';
-import { handy, wideOf } from '../now/grammar.js'; import { toolOf, widen } from '../now/tool.js'; import { PULL as DIAL, GRAB } from '../now/dials.js';
+import { handy, inGroove, quickOf } from '../now/grammar.js'; import { toolOf, widen } from '../now/tool.js'; import { PULL as DIAL, GRAB } from '../now/dials.js';
 
 const SLIPS = [0.32, 0.6], LANE = 2.3, PUSH = 2.2, SNAP_S = 0.8, OFF = 2.8, D2R = Math.PI / 180, BREAK = 1.24;
 /** Past this the come-along lets go with a bang and throws whoever is on it back down the run. */
@@ -38,8 +38,8 @@ export const pullScaleOf = (len, tool, even) => { if (tool.through === 1) return
 export const flung = new WeakSet();
 /** What a pull is worth: OKAY at the most after it let go. */
 export const capped = (M, q) => (flung.has(M) ? Math.min(q, GRADES[2].q) : q);
-/** The scale with PERFECT a bit wider in the groove. */
-export const inTune = (ctx, job, G) => { const w = wideOf(ctx, job); return w > 1 ? { ...G, bands: G.bands.map((b) => [Math.min(b[1], b[0] * w), ...b.slice(1)]) } : G; };
+/** His come-along in the groove (play/groove.js): the scale is what it always is, and every tap pulls so much further. tool: { pace, wide, shake, tap }. rate: how fast it comes up near the top, a second. bands: the scale. */
+export const inTune = (ctx, job, tool, rate, bands) => { const tap = tool.tap ?? TAP.most, quick = quickOf(ctx, job, Math.min(tap, rate / (TAP.pace - TAP.lose) / (bands[0][0] + bands[1][0]))); return { quick, pace: tool.pace * quick, tap: tap * quick }; };
 /** Where he is slid to when the work takes hold of him: s, r along and off the lane, but never more than GRAB.slide along it. */
 export const beside = (L, player, s, r) => { const a = L.along(player); return L.at(a + clamp(s - a, -GRAB.slide, GRAB.slide), r); };
 /**
@@ -144,10 +144,10 @@ export function makeMesh(ctx, run, rev = true) {
     if (P.phase === 'pull') {
       const tap = !!input.act?.pressed;
       const gust = wob(run.id + 77, P.t * 1.1) * 0.03 * clamp(P.T * 2);           // the wind leans on it while you pull
-      if (N) tool.spent(); const H = N ? { spot: tool.wide, jump: tool.shake, tap: tool.tap } : handOn(ctx, 'mesh'); G = N ? inTune(ctx, 'mesh', pullScaleOf(run.len, tool)) : pullScale(run.len, H);                     // a short one comes up fast, a long one takes its time and forgives more
+      if (N) tool.spent(); G = N ? pullScaleOf(run.len, tool) : G; const Q = N ? inTune(ctx, 'mesh', tool, 0.15 * G.S.rate * tool.pace, G.bands) : null, H = N ? { spot: tool.wide, jump: tool.shake, tap: Q.tap } : handOn(ctx, 'mesh'); G = N ? G : pullScale(run.len, H);                     // a short one comes up fast, a long one takes its time and forgives more
       const two = ctx.help?.() || 0; P.two = two;                                  // a second pair of hands: twice as quick, and half as careful
       if (pull <= 0 && !input.act?.down) P.how = how(ctx, 'mesh'); P.how ||= how(ctx, 'mesh'); if (N) P.how = 'old'; const way = P.how; P.dn = input.act?.down ? (P.dn || 0) + dt : 0; let locked = false;
-      const rate = () => (pull < 0.45 ? 0.4 : lerp(0.4, 0.15, ramp(pull, 0.45, 0.95))) * G.S.rate * (1 + 0.9 * two) * (N ? tool.pace : tapPace(ctx.pace?.('mesh') ?? 1));
+      const rate = () => (pull < 0.45 ? 0.4 : lerp(0.4, 0.15, ramp(pull, 0.45, 0.95))) * G.S.rate * (1 + 0.9 * two) * (N ? Q.pace : tapPace(ctx.pace?.('mesh') ?? 1));
       const keep = way === 'full' && P.dn > HD.hold && pull > 0.1, one = way === 'short';
       if (keep || one) {                                                           // he holds it: nothing runs back, a rusty one gives a little
         if (tap && one) M.state = 'pull'; if (one ? P.dn > 0 : true) { C.since = 0; C.t += dt * (one ? 1 : H.jump); if (one) { pull = clamp(pull + rate() * dt, 0, BREAK); if ((click -= dt) <= 0) { click = 0.24; ctx.emit('pull', { x: end.x, y: Y0 + 2.5, z: end.z, q: clamp(P.T), over: P.T > 1.05 }); ctx.kick(0.06 + 0.16 * clamp(P.T)); } } else pull -= HD.slip * H.jump * dt; rust(end); }
@@ -168,7 +168,7 @@ export function makeMesh(ctx, run, rev = true) {
       if (pull > G.edge && !over0) { over0 = 1; ctx.emit('bite', { x: end.x, y: 0, z: end.z, q: 0, post: true }); }
       P.progress = 0.6 + 0.3 * clamp(P.T);
       const leave = !N && Math.abs(input.my || 0) > 0.4 && C.since > 0.6 && P.T > 0.2; // good enough for you? walk away from it
-      if (N) { locked = K.step(tap, C.since, P.T, G, grip()); K.now.hot = wideOf(ctx, 'mesh') > 1; P.lock = K.full; }
+      if (N) { locked = K.step(tap, C.since, P.T, G, grip()); K.now.hot = inGroove(ctx, 'mesh'); P.lock = K.full; }
       if (locked || (!N && way === 'old' && C.still && P.T >= 0.8) || leave) {
         const got = N ? capped(M, pullQ(P.T, G.bands)) : pullQ(P.T, G.bands); P.lock = 0; count(ctx, 'mesh', got); if (N) { K.lock(got, grip()); ctx.emit('jobDone', grip()); }
         P.phase = 'snap'; M.state = 'snap'; M.snapT = f.t; snapAt = P.t; P.pullQ = got; M.T = P.T; M.tremble = 0; if (greenEnds(f, run).length) ctx.emit('digNote', { text: 'The concrete at the end is still dark and wet. That post will lean by tomorrow', who: 'you' });

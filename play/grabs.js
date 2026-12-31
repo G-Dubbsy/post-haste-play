@@ -14,6 +14,8 @@ import { covered, endsOf, far, kindOf, lay, lying, mid, middle, near, spot, topA
 import { route } from './round.js';
 
 const { hypot, sin, cos, min, max, abs, sign, PI } = Math, PILED = { post: 'posts', pipe: 'pipe', sack: 'concrete', roll: 'mesh' };
+/** How far from the mast he can be pointing, feet: right under it. */
+const POUNDER = 2.2;
 const NONE = [], NAME = { posts: ['post', 'posts'], concrete: ['bag of concrete', 'bags of concrete'], pipe: ['pipe', 'pipes'], mesh: ['roll of mesh', 'rolls of mesh'], gate: ['gate', 'gates'], panel: ['panel', 'panels'] };
 /** What a wood, a farm or a temp fence calls them. nameAs says which, once a Project (play/load.js). */
 const NAMES = {
@@ -44,7 +46,7 @@ export function layRow({ sp, box, ids, wide, open }) {
   return best;
 }
 
-export function makeGrabs({ me, world, truck, trailer, rigs, yard, kit, load, haul, gates, wrap, mh, you, folks = null, scrap = () => null, rig = () => null }) {
+export function makeGrabs({ me, world, truck, trailer, rigs, yard, kit, load, haul, gates, wrap, mh, you, folks = null, scrap = () => null }) {
   const st = me.state; let line = null, lineF = null, last = [], fresh = [], tick = 0, moved = new Map(); void trailer;      // fresh: put down since the last look round, so two things let go of together don't land on each other
   const lined = () => { const f = yard().fence; if (f !== lineF) { lineF = f; line = lineOf(f).map(([x, z]) => ({ kind: 'work', zone: spot(x, z, AIM.r.work) })); } return line; };
 
@@ -54,7 +56,7 @@ export function makeGrabs({ me, world, truck, trailer, rigs, yard, kit, load, ha
   /** The work on the fence. Two pieces of work in one place: the first one shows, the next when it is done. */
   function work(L) {
     const B = yard().build, f = yard().fence, at = []; for (const o of B.tempSpots || NONE) { const Z = spot(o.x, o.z, AIM.r.work); if (o.long) Object.assign(Z, { h: o.h, c: cos(o.h), s: sin(o.h), b: o.long }); L.push({ key: `job:${o.id}`, id: o.id, q: o.q, pt: o, sort: 'work', x: o.x, z: o.z, kind: 'work', zone: Z, y: 4.2, s: 'job', sSay: '', soft: o.dead }); }      /* temp fence (duo/tempwork.js) */ if (!B.foot || B.done || (st.carry && !B.armful?.())) return;
-    for (const o of B.spotsNow) { if (o.id === 'rig' && rig()) continue; /* getting on it is the machine's own step, below */ const [x, z] = markOf(f, o.q, o), G = o.q.kind === 'gate' && o.q.run, sd = o.q.side; if (at.some((p) => hypot(p[0] - x, p[1] - z) < (p[2] === o.q.kind ? 3 : 1.5))) continue; at.push([x, z, o.q.kind]); L.push({ key: `job:${o.id}`, id: o.id, q: o.q, pt: o, /* a gate is all of its opening */ ends: G ? [sd.ax + sd.ux * G.s0, sd.az + sd.uz * G.s0, sd.ax + sd.ux * (G.s0 + G.len), sd.az + sd.uz * (G.s0 + G.len)] : null, sort: 'work', x, z, kind: 'work', zone: spot(x, z, AIM.r.work), y: 4.2, s: 'job', sSay: '' }); }
+    for (const o of B.spotsNow) { const [x, z] = markOf(f, o.q, o), G = o.q.kind === 'gate' && o.q.run, sd = o.q.side; if (at.some((p) => hypot(p[0] - x, p[1] - z) < (p[2] === o.q.kind ? 3 : 1.5))) continue; at.push([x, z, o.q.kind]); L.push({ key: `job:${o.id}`, id: o.id, q: o.q, pt: o, /* a gate is all of its opening */ ends: G ? [sd.ax + sd.ux * G.s0, sd.az + sd.uz * G.s0, sd.ax + sd.ux * (G.s0 + G.len), sd.az + sd.uz * (G.s0 + G.len)] : null, sort: 'work', x, z, kind: 'work', zone: spot(x, z, AIM.r.work), y: 4.2, s: 'job', sSay: '' }); }
   }
   /** Material on the ground. Every one is there by itself, however they lie across each other: any post is as good as the next. With the key held down the nearest others of its kind come along too (G.next). */
   function piles(L, ld, M) {
@@ -65,6 +67,8 @@ export function makeGrabs({ me, world, truck, trailer, rigs, yard, kit, load, ha
   }
   /** How much room there is around a place to climb on: 2.6 and up is enough. Below zero: something lies in it, so only when there is no other place at all. */
   const roomAt = (d, L) => L.reduce((n, o) => { if (o.area || o.line || o.last) return n; if (o.zone.spot) return min(n, hypot(o.x - d.x, o.z - d.z)); const f = far(o.zone, d.x, d.z) - AIM.r.machine; return min(n, f < 0 ? f - 1 : f + 2.6); }, 2.7);
+  /** Up against it anywhere, on his side of a fence: its step may be where he can't get to. */
+  const against = (m) => { const dx = st.x - m.state.x, dz = st.z - m.state.z, c = cos(m.state.heading), s = sin(m.state.heading); return hypot(max(0, abs(dx * c - dz * s) - m.solid.hx), max(0, abs(dx * s + dz * c) - m.solid.hz)) < 2 && !world.cross?.(st.x, st.z, m.state.x, m.state.z); };
   /** One place to climb on. The walk-behind auger: the back of it, or further round when something is in the way there. The skid steer and the mini excavator: the front. The truck: the driver's door. */
   function step(m, L) {
     const h = m.state.heading, c = cos(h), s = sin(h), back = (d) => (d.x - m.state.x) * s + (d.z - m.state.z) * c, left = (d) => (d.x - m.state.x) * c - (d.z - m.state.z) * s, D = m.doorsAt(); if (m === truck) return D.find((d) => left(d) < 0) || D[0];
@@ -95,8 +99,8 @@ export function makeGrabs({ me, world, truck, trailer, rigs, yard, kit, load, ha
           const zone = lying(t, t.cur, M.ground(t.cur[0], t.cur[2])), g = big ? M.gripOf(t) : zone; L.push({ key: `mh:${t.id}`, sort: big ? 'tool' : 'other', kind: t.kind, x: g.x, z: g.z, zone, stand: g.stand, y: 3, obj: M.objOf(t.id), eSay: big ? M.barrowSay(t) : ODD[t.kind] || 'Pick it up', e: bare && !(big && (wheels() || across(zone))) ? () => { M.take(y, big ? { k: 'barrow', b: t } : { k: 'pick', t }); return true; } : null });
         }
       }
-      /* last, so nothing lies on the step */ for (const m of rigs) if (!m.taken && me.on !== m && m.obj?.visible !== false && abs(m.state.z) < 5000) { const d = step(m, L); L.push({ key: `in:${m.kind}`, sort: 'machine', kind: 'step', x: d.x, z: d.z, zone: spot(d.x, d.z, AIM.r.machine), y: m === truck ? 6 : 5, obj: m.obj, soft: true, sSay: yard().build.stop === m ? `Get on the ${m.name || 'auger'} and move it off the fence line` : RIDE[m.kind] || `Get on the ${m.name || m.kind}`, s: bare || arm || scrap()?.held.length ? () => { down(); me.getOn(m, d); return true; } : null }); }
-      { const m = rig(); if (m) { const d = step(m, L); L.push({ key: 'in:rig', sort: 'machine', kind: 'step', x: d.x, z: d.z, zone: spot(d.x, d.z, AIM.r.machine), y: 5, obj: m.obj, soft: true, sSay: `Get on the ${m.name}`, s: bare || arm || scrap()?.held.length ? () => { down(); return yard().ride.getOn(); } : null }); } }      // the one with the post pounder (play/rigride.js)
+      /* last, so nothing lies on the step */ for (const m of rigs) if (!m.taken && me.on !== m && m.obj?.visible !== false && abs(m.state.z) < 5000) { const d = step(m, L); L.push({ key: `in:${m.kind}`, beside: m.pounds && against(m) ? 99 : 0, sort: 'machine', kind: 'step', x: d.x, z: d.z, zone: spot(d.x, d.z, AIM.r.machine), y: m === truck ? 6 : 5, obj: m.obj, soft: true, sSay: yard().build.stop === m ? `Get on the ${m.name || 'auger'} and move it off the fence line` : RIDE[m.kind] || `Get on the ${m.name || m.kind}`, s: bare || arm || scrap()?.held.length ? () => { down(); me.getOn(m, d); return true; } : null }); }
+      { const P = ld?.pound; if (P?.on && arm?.k === P.k && P.takes) { const [x, z] = P.at(); L.push({ key: 'rig:load', sort: 'machine', kind: 'step', x, z, zone: spot(x, z, POUNDER), y: 4.5, obj: null, sSay: `Set the ${nameOf(P.k, 1)} in the pounder`, s: () => P.set() }); } }      // it holds one post, and he puts it there, whoever sits on it (play/load.js)
       return (last = L);
     },
     /** What he has hold of that isn't in his arms: { say, drop() }, or null. The lines on the hoses: dim() puts them all out. */

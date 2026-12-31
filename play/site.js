@@ -26,14 +26,20 @@ const PIECE = ['id', 'k', 'side', 'x', 'z', 'h', 'len', 'r', 'br', 'ball', 'term
 const oldRec = (old, d) => (old ? { o: d || {}, sc: old.scrap.filter((p) => p.st !== 'on').map((p) => Object.fromEntries(PIECE.filter((k) => p[k] !== undefined).map((k) => [k, typeof p[k] === 'number' ? Math.round(p[k] * 1000) / 1000 : p[k]]))) } : null);
 function layOld(f, r) { if (!f.old || !r.o || typeof r.o !== 'object') return; put(f.old, r.o, makeFenceSync(f.old, { boss: true })); for (const p of Array.isArray(r.sc) ? r.sc : []) if (p && !f.old.scrap.some((q) => q.id === p.id)) addScrap(f.old, { ...p, st: 'lie', by: -1 }); }
 
+/** The post in the pounder does not stay in it when the yard is left: it lies in the box nearest the next one to drive again, and is not counted as used any more. used, have: what the boxes have used and hold. */
+function cupOut(f, spots, used, have) {
+  const k = f.spec?.farm ? 'pipe' : 'posts', p = f.posts.find((q) => q.driven && q.state !== 'set') || f.posts[0], L = spots.map((s, i) => i).filter((i) => (used[i]?.[k] || 0) > 0).sort((a, b) => Math.hypot(spots[a].x - p.x, spots[a].z - p.z) - Math.hypot(spots[b].x - p.x, spots[b].z - p.z)); if (!L.length) return;
+  used[L[0]][k]--; if (have) have[L[0]][k] = (have[L[0]][k] || 0) + 1;      // have null: it was put back there the last time this yard was kept
+}
 /** pals: what each friend did here so far (duo/game.js D.works). It goes in with his own: tomorrow the friend's page starts from nothing. */
 /** ray: Inspector Ray did not pass it, and named so many things. */
 /** up: everything is up and nobody has told the customer yet (play/handover.js): the fence stays as it is, and he tells them when he is back. */
 /** w: the last day something was done here. cold: how many mornings it has stood there with nothing done the day before. */
 export function packSite({ fence, build, yard, load = null, pals = [], was = null, day, lvl, offer, bid, dr, ruts = 0, poured = 0, walked = false }) {
   const b = {}; for (const k of SUMS) b[k] = num(build[k]); for (const pal of pals) { const x = pal.x || []; b.money += num(pal.d); b.best += num(pal.b); b.hits += num(pal.h); b.sumQ += num(pal.q); b.cost += num(x[0]); b.bads += num(x[1]); b.awfuls += num(x[2]); b.work += num(x[3]); b.drops += num(x[4]); }
-  const spots = yard.lay.spots, piles = load ? load.kept() : null;      // what he had put down or carried stays in the yard, in the nearest box
-  return { sg: 1, w: !was || num(build.progress) > was.p ? day : num(was.w, was.day), cold: num(was?.cold), day, lvl, offer, bid, dr: dr ? 1 : 0, p: num(build.progress), secs: Math.round(num(yard.clock)), f: fence.book.all().d || {}, ...oldRec(fence.old, fence.old?.book?.all().d), used: spots.map((s) => ({ ...s.used })), have: piles || was?.have || spots.map((s) => ({ ...s.have })), did: load ? load.did : was?.did || [], b, ruts: Math.round(num(ruts)), poured, walked: walked ? 1 : 0, ...(yard.up ? { up: 1, ...(yard.ray?.st === 'fail' ? { ray: yard.ray.list().length } : null) } : null), ...(was?.men ? { men: was.men } : null) };
+  const F = fence.book.all().d || {}, cup = F.g?.n === 1; if (cup) F.g.n = 0;
+  const spots = yard.lay.spots, piles = load ? load.kept() : null, used = spots.map((s) => ({ ...s.used })), live = !!piles || !was?.have, have = piles || (was?.have || spots.map((s) => s.have)).map((s) => ({ ...s })); if (cup && !load?.pound?.half) cupOut(fence, spots, used, live ? have : null);      // half: it stands part of the way in the ground already, so it is that post and not one more      // what he had put down or carried stays in the yard, in the nearest box
+  return { sg: 1, w: !was || num(build.progress) > was.p ? day : num(was.w, was.day), cold: num(was?.cold), day, lvl, offer, bid, dr: dr ? 1 : 0, p: num(build.progress), secs: Math.round(num(yard.clock)), f: F, ...oldRec(fence.old, fence.old?.book?.all().d), used, have, did: load ? load.did : was?.did || [], b, ruts: Math.round(num(ruts)), poured, walked: walked ? 1 : 0, ...(yard.up ? { up: 1, ...(yard.ray?.st === 'fail' ? { ray: yard.ray.list().length } : null) } : null), ...(was?.men ? { men: was.men } : null) };
 }
 /** The record of a yard a crew built at without him, as they leave it. f: their fence, bare: the same one with nothing done. sum: what the grades came to so far. men: who stays there with him, when he joins them. Their whole load is there: what of it is in the fence already is worked out when somebody opens the yard (sent). */
 export function crewSite({ fence, bare, p, secs, sum, day, lvl, offer, bid, ruts = 0, men = null, was = null }) {
@@ -46,7 +52,8 @@ const cure = (f, r, day) => { if (r.day < day) for (const p of f.posts) if (p.st
 export function openSite(r, { fence, build, yard, sync, day }) {
   put(fence, r.f, sync); layOld(fence, r); cure(fence, r, day); for (const k of SUMS) build[k] = num(r.b?.[k]); yard.wind(num(r.secs));
   if (r.sent) { const U = usedUp(fence); for (const s of yard.lay.spots) for (const k of KINDS) { s.used[k] = Math.min(s.want[k], s.sides.reduce((a, i) => a + U[i][k], 0)); s.have[k] = s.want[k] - s.used[k]; } return; }
-  yard.lay.spots.forEach((s, i) => { for (const k in s.used) { s.used[k] = num(r.used?.[i]?.[k]); s.have[k] = num(r.have?.[i]?.[k]); } });
+  const L = yard.lay.spots; L.forEach((s, i) => { for (const k in s.used) { s.used[k] = num(r.used?.[i]?.[k]); s.have[k] = num(r.have?.[i]?.[k]); } });
+  if (r.f?.g?.n === 1) { if (fence.rig) fence.rig.n = 0; cupOut(fence, L, L.map((s) => s.used), L.map((s) => s.have)); }      // an older save with a post still in the pounder: back on the pile, once
 }
 export function siteFence(S, lot, J, r, seed) { const ground = makeGround({ seed, along: J.points, trees: [], from: lot.from, kind: J.soil || 'easy', low: lowOf(S, J) }), f = oldOn(makeFence({ points: J.points, ground, inside: J.inside, gates: J.gates, closed: J.closed, pads: J.pads || [], spec: J.spec, house: J.house, gaps: J.gaps }), J, { ground, inside: J.inside, seed }); layFence(f, r); return f; }
 export const wallsOf = (f) => f.runs.filter((r) => !r.gate && !r.up && (isUp(r) || r.panel?.fin)).map((r) => { const s = f.sides[r.side], m = r.s0 + r.len / 2; return { x: s.ax + s.ux * m, z: s.az + s.uz * m, hx: r.len / 2, hz: 0.12, rot: -Math.atan2(s.uz, s.ux), top: (f.spec.height || 5) * (r.tiers || 1), tag: 'fence' }; });

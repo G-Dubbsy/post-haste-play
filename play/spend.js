@@ -33,8 +33,14 @@ export const owns = (co, id) => co.own.includes(id);
 export const has = (co, id) => owns(co, id) || co.today.rented.includes(id);
 /** Not for sale to this company yet: what it takes, { own, built, has }, or null when he can buy it. */
 export const locked = (co, id) => { const g = BY.get(id), l = g?.lock; return !l || owns(co, id) || owns(co, l.own) || (co.built || 0) >= l.built ? null : { ...l, has: co.built || 0 }; };
-/** Of no use without another one he hasn't got today (the auger for the skid steer): that one, or null. */
-export const without = (co, id) => { const n = BY.get(id)?.needs; return !n || owns(co, id) || has(co, n) ? null : BY.get(n); };
+/** What an attachment goes on: one of these machines. The first is the one he is offered. [] : it is no attachment. */
+export const bases = (id) => [BY.get(id)?.needs || []].flat();
+/** The machine it goes on today: kind when he picked one, else one he has, else the first of them. '' : it is no attachment. */
+export const baseOf = (co, id, kind = '', on = has) => { const L = bases(id); return L.includes(kind) ? kind : L.find((k) => on(co, k)) || L[0] || ''; };
+/** Has he a machine for it today? */
+export const based = (co, id, on = has) => bases(id).some((k) => on(co, k));
+/** Of no use without a machine he hasn't got today (the auger for the skid steer): that one, or null. */
+export const without = (co, id) => (!bases(id).length || owns(co, id) || based(co, id) ? null : BY.get(bases(id)[0]));
 export const short = (co, price) => max(0, price - co.money);
 /** Money in or out, in the book. */
 export function book(co, k, t, m) { m = round(m); if (!m) return; const L = co.today.lines, was = k !== 'in' && k !== 'buy' && L.find((l) => l.k === k && l.t === t); if (was) was.m += m; else L.push({ k, t, m }); if (k !== 'in') co.spent[k] = max(0, (co.spent[k] || 0) - m); }
@@ -68,9 +74,9 @@ function payLoans(co) {
   } return took;
 }
 export function rent(co, id) { const g = BY.get(id); if (!g || !(g.rent > 0) || has(co, id) || without(co, id) || short(co, g.rent)) return false; pay(co, 'rent', g.name, g.rent); co.today.rented.push(id); return true; }
-// ── An attachment and its machine ── the post pounder goes on the mini excavator: one press takes both, and each stands on the bill on its own line
-/** What of the two he hasn't got: the machine first. how: 'rent' for today, 'buy' for good. { parts: [{ id, name, m }], sum }: nothing and 0 when he has both. */
-export function pairOf(co, id, how = 'rent') { const g = BY.get(id), parts = [BY.get(g?.needs), g].filter((q) => q && !(how === 'buy' ? owns : has)(co, q.id)).map((q) => ({ id: q.id, name: q.name, m: how === 'buy' ? q.price : q.rent })); return { parts, sum: parts.reduce((a, q) => a + q.m, 0) }; }
+// ── An attachment and its machine ── the post pounder goes on the mini excavator or the skid steer: one press takes both, and each stands on the bill on its own line
+/** What of the two he hasn't got: the machine first. how: 'rent' for today, 'buy' for good. kind: the machine he picked for it, else one he has, else the mini excavator. { parts: [{ id, name, m }], sum }: nothing and 0 when he has both. */
+export function pairOf(co, id, how = 'rent', kind = '') { const g = BY.get(id), parts = [BY.get(baseOf(co, id, kind, how === 'buy' ? owns : has)), g].filter((q) => q && !(how === 'buy' ? owns : has)(co, q.id)).map((q) => ({ id: q.id, name: q.name, m: how === 'buy' ? q.price : q.rent })); return { parts, sum: parts.reduce((a, q) => a + q.m, 0) }; }
 /** In words: "mini excavator $340 + post pounder attachment $90 = $430". cash: dollars as the page writes them. */
 export const pairWords = (P, cash) => P.parts.map((q) => `${q.name[0].toLowerCase()}${q.name.slice(1)} ${cash(q.m)}`).join(' + ') + (P.parts.length > 1 ? ` = ${cash(P.sum)}` : '');
 const rentAll = (co, P) => { for (const q of P.parts) { pay(co, 'rent', q.name, q.m); co.today.rented.push(q.id); } return P.sum; };
@@ -78,8 +84,8 @@ const rentAll = (co, P) => { for (const q of P.parts) { pay(co, 'rent', q.name, 
 export function rentPair(co, id) { const P = pairOf(co, id); return P.sum > 0 && !short(co, P.sum) && rentAll(co, P) > 0; }
 /** Both for good, or neither. */
 export function buyPair(co, id) { const P = pairOf(co, id, 'buy'); return P.sum > 0 && !short(co, P.sum) && !P.parts.some((q) => locked(co, q.id)) && P.parts.every((q) => buy(co, q.id)); }
-/** What a Project has to have there (the mini excavator with the post pounder on it): a day's rent for each of the two he hasn't got, whether or not there is money for it now. Gives back what it came to, 0 when he has both. */
-export const dropOff = (co, id) => rentAll(co, pairOf(co, id));
+/** What a Project has to have there (the post pounder and the machine it goes on, kind): a day's rent for each of the two he hasn't got, whether or not there is money for it now. Gives back what it came to, 0 when he has both. */
+export const dropOff = (co, id, kind = '') => rentAll(co, pairOf(co, id, 'rent', kind));
 /** A save from before the post pounder was an attachment. Bought: he keeps it, and what it costs less now comes back to him, off what he has paid when it is on payments. His or rented today: a mini excavator is along for the rest of that day, for nothing. Changes own and today, gives back the dollars. */
 export function wasMachine(own, today) {
   const his = own.own.includes('pounder'); if (!his && !today.rented.includes('pounder')) return 0; if (!own.own.includes('ex') && !today.rented.includes('ex')) today.rented.push('ex'); today.swap = 0; if (!his) return 0;
@@ -89,7 +95,7 @@ export function wasMachine(own, today) {
 /** What the first morning after that says to him. '' when there is nothing to say. */
 export function swapWords(co, cash) {
   const T = co.today, x = BY.get('ex'); if (T.swap === undefined) return ''; const lent = !owns(co, 'ex') && T.rented.includes('ex') && !T.lines.some((l) => l.k === 'rent' && l.t === x.name);      // lent: nobody paid for it
-  return `<b>The post pounder is an attachment for the mini excavator now.</b> ${T.swap ? `You keep yours, and ${cash(T.swap)} came back to you.` : 'You have yours today, as you paid for it.'}${lent ? ' Today a mini excavator comes with it for nothing.' : ''}${owns(co, 'ex') ? '' : ` From tomorrow on it takes your own, or a rented one for ${cash(x.rent)} a day.`}`;
+  return `<b>The post pounder is an attachment now: it goes on a mini excavator or a skid steer.</b> ${T.swap ? `You keep yours, and ${cash(T.swap)} came back to you.` : 'You have yours today, as you paid for it.'}${lent ? ' Today a mini excavator comes with it for nothing.' : ''}${based(co, 'pounder', owns) ? '' : ` From tomorrow on it takes your own, or a rented one for ${cash(x.rent)} a day.`}`;
 }
 /** Which of his trucks or trailers he takes. */
 export function useIt(co, id) { if (!owns(co, id) || (co.out || []).some((o) => o.truck === id)) return false; if (isTruck(id)) co.use.truck = id; else if (isTrailer(id)) co.use.trailer = id; else return false; return true; }
@@ -131,4 +137,4 @@ export const perkOf = (co) => ({ ties: owns(co, 'twister') ? PERK.ties : 1, pull
 /** What today comes to, for the day sheet. lines by kind; left: what the day made, before anything he bought. */
 export function sums(today) { const by = Object.fromEntries(Object.keys(KINDS).map((k) => [k, today.lines.filter((l) => l.k === k)])), t = (L) => L.reduce((a, l) => a + l.m, 0), out = Object.keys(KINDS).filter((k) => !['in', 'tip', 'buy'].includes(k)).reduce((a, k) => a + t(by[k]), 0); return { by, came: t(by.in), out, tips: t(by.tip), bought: t(by.buy), left: t(by.in) + out + t(by.tip) }; }
 /** What he could buy tomorrow with this much, dearest first (no truck or trailer that carries less than one he has), and the next thing up that he can't yet. */
-export function canAfford(co, tools = []) { const best = (L) => max(...L.filter((g) => owns(co, g.id)).map((g) => g.load)), worse = (g) => [TRUCKS, TRAILERS].some((L) => L.includes(g) && g.load < best(L)), all = [...GOODS.filter((g) => g.price > 0 && !owns(co, g.id) && !locked(co, g.id) && (!g.needs || owns(co, g.needs)) && !worse(g)), ...tools].sort((a, b) => b.price - a.price); return { yes: all.filter((g) => g.price <= co.money), next: all.filter((g) => g.price > co.money).at(-1) || null }; }
+export function canAfford(co, tools = []) { const best = (L) => max(...L.filter((g) => owns(co, g.id)).map((g) => g.load)), worse = (g) => [TRUCKS, TRAILERS].some((L) => L.includes(g) && g.load < best(L)), all = [...GOODS.filter((g) => g.price > 0 && !owns(co, g.id) && !locked(co, g.id) && (!g.needs || based(co, g.id, owns)) && !worse(g)), ...tools].sort((a, b) => b.price - a.price); return { yes: all.filter((g) => g.price <= co.money), next: all.filter((g) => g.price > co.money).at(-1) || null }; }

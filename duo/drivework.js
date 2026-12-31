@@ -1,10 +1,13 @@
 // duo/drivework.js: driven posts with more than one of you. One runs the pounder, another can keep the post plumb for him: hold Space near
 // it. The same for a post in a hole while he stands it up, pours and plumbs it: worth a bit more for both (VARY.two in fence/vary.js). Two pieces of work: 'drive' by hand or with the gas pounder, 'drivem' with the machine that has the post pounder on it (there is one of it, so
 // one player at a time). Also the drive step's share of the work list in duo/work.js: where it starts, from which end, whether it gets anywhere. No three.js.
-import { undriven, rigName } from '../fence/passes/drive.js';
+import { undriven, rigName, mastTip } from '../fence/passes/drive.js';
 import { byMachine, drivenNames } from '../fence/driven.js';
 import { isTall } from '../fence/model.js';
 import { vary } from '../play/groove.js';
+
+/** A machine went from under somebody, or he comes back and it is gone: how that is said. */
+export const crewTook = (name) => `The yard crew took the ${name}`;
 
 const { hypot, atan2, min } = Math, REACH = 14, FAR = REACH, CLOSE = 6.5, STAND = 1.35, HOLD = new Set(['stand', 'climb', 'hold', 'pound', 'deep']), POUR = new Set(['drop', 'pour', 'plumb']);
 const sets = (pal) => vary.on && /^set\d/.test(pal.c || '');
@@ -15,6 +18,7 @@ export const DRIVE_KIND = new Set(['drive', 'drivem']);
 
 export function makeDriveWork(fence) {
   const every = (sd) => sd.posts.map((i) => fence.posts[i]).filter((p) => p.driven), posts = (sd, k = 'drive') => every(sd).filter((p) => byMachine(fence, p) === (k === 'drivem')), at = (st, sd) => (st.x - sd.ax) * sd.ux + (st.z - sd.az) * sd.uz;
+  /** The machines here that take the post pounder, by name. */ const carriers = () => (fence.rigs?.() || []).filter((m) => m.pounds !== undefined && m.obj?.visible && Math.abs(m.state.z) < 5000 && hypot(m.state.x - (fence.rig?.x || 0), m.state.z - (fence.rig?.z || 0)) < 300).map((m) => m.name).join(' or the ');
   const post = (pal) => (pal.cp >= 0 ? fence.posts[pal.cp] : null), small = (pal, p) => !sets(pal) || !isTall(p);
   return {
     any: (sd, k) => posts(sd, k).length > 0,
@@ -23,9 +27,15 @@ export function makeDriveWork(fence) {
     /** Somebody else has the machine. mates: everybody else on this Project. */
     taken: (q, mates) => (q.kind === 'drivem' ? mates.find((m) => m.w && m.c?.startsWith('drivem')) || null : null),
     /** Why it has to wait, when it is because of that. */
-    wait(q, mates) { const m = this.taken(q, mates); return m ? `${m.name || 'Your friend'} is driving posts with the ${rigName(fence)}. There is only one` : ''; },
+    wait(q, mates) { const m = this.taken(q, mates); return m ? `${m.name || 'Your friend'} is driving posts with the ${rigName(fence)}. There is only one post pounder` : ''; },
     /** Standing at the machine is as good as standing at the posts: the side it is nearest to. */
     atRig(q, st, open) { const R = fence.rig; if (q.kind !== 'drivem' || !R || hypot(R.x - st.x, R.z - st.z) > 8) return null; const far = (k) => min(...posts(k.side, 'drivem').filter(undriven).map((p) => hypot(p.x - R.x, p.z - R.z)), 1e9), a = open.filter((k) => k.kind === 'drivem').sort((x, y) => far(x) - far(y)); return a[0] === q ? [R.x, R.z, hypot(R.x - st.x, R.z - st.z)] : null; },
+    /** The machine's posts are next and nobody drives any: where the post pounder is, and what to do about it. null: he is on it, or somebody is. */
+    where(st, on, K) {
+      const R = fence.rig; if (!R || on || R.on) return null; const N = rigName(fence), [x, z] = [R.x, R.z];
+      if (R.m) return R.aboard ? { text: `The posts are next. The post pounder is on the ${N}: bring it into the yard`, mark: [x, 6, z, 'Post pounder'] } : st.near === R.m.kind ? { text: K('E', `get on the ${N} and drive the posts`), mark: [x, 6, z, 'Get on'] } : { text: `Next, if you like: drive the posts with the ${N}`, mark: [x, 6, z, 'Get on'] };
+      return z < -9000 ? { text: 'The posts are next, and they take the post pounder. It is not here' } : { text: `The posts are next. Drive the ${carriers() || 'skid steer or the mini excavator'} up to the post pounder and hook it up`, mark: [x, 5, z, 'Post pounder'] };
+    },
     /** Any post, any time, whatever else stands or not (his answer, 2026-12-23). */
     ready: () => true,
     moved: (q, pal) => posts(q.side, q.kind).map((p) => `${p.state}${Math.round(p.high || 0)}`).join() + (pal?.ph || ''),
@@ -52,3 +62,12 @@ export function makeDriveWork(fence) {
   };
   function by(p) { return fence.sides.find((s) => s.posts.includes(p.id)); }
 }
+
+// ── The post pounder holds one post (M4) ── fence.rig.n: 1 there is a post in it, 0 it is empty, and no number at all means loaded: the older games and the pages that play by themselves. Somebody puts
+// every post in by hand (play/load.js, play/grabs.js), the helper brings one (play/bring.js) or a hired man keeps at it (play/gang.js). The post leaving it is fence/passes/drive.js.
+/** Where a post goes into the machine: under the mast, on the ground. */
+export function jawsAt(R) { const t = mastTip(R); return [t.x, t.z]; }
+/** Which material the machine's posts are: on a farm the driven ones lie with the line posts. */
+export const rigKind = (f) => (f.spec.farm ? 'pipe' : 'posts');
+/** How many posts still have to go through it: not in the ground, and not standing there half driven either. */
+export const rigLeft = (f) => f.posts.reduce((n, p) => n + (p.driven && p.state !== 'set' && p.state !== 'post' && byMachine(f, p) ? 1 : 0), 0);

@@ -1,17 +1,20 @@
 // play/rayman.js: Inspector Ray in person (Career K5). play/ray.js decides what he finds and whether you get paid; this is the man and his car. No three.js.
 //
 //   he drives up     when the fence is nearly up (RAYMAN.call), parks at the curb near the truck and waits by the fence with his clipboard
-//                    somebody stands on the road and stays there: he drives around them, when nothing comes the other way
+//                    something stands on the road: he drives around it, when nothing comes the other way
 //   he looks         walks to a few places along the line: a gate that drags and the bad ones first. He points at what he does not like and says so
 //   a slide gate     he goes to it first, rolls it open and shut and watches it run; one that binds he points at. Never while somebody stands or drives in the opening
 //   a tall fence     he looks up at it, and points up at what is wrong up there
 //   he says no       holds up a red board with a cross, and stands there with it until the things are put right; then he goes and looks at those
 //   he says yes      holds up a green board with a tick, walks back to his car and drives off
 // The host has him, everybody sees him (duo/folksync.js, duo/wire.js). His words: CAST.ray in play/castwords.js, his looks: CAST_LOOK.ray in life/view/person.js.
+// Where something of yours takes his place at the curb he parks further on, and where he can't get by he takes a place short of it and walks. He never drives into it (life/steer.js).
 // The car stops for anybody in front of it. If he can't get there the look goes on without him: ray.busy never holds it longer than RAY.wait (play/ray.js).
 //
 //   const M = makeRayman({ S, life, say, quiet, nearest, players, get truck, get fence, get build, get yard })      M.step(dt)      M.man, M.car, M.stops
 import { gapTo } from '../gen/solids.js';
+import { deepIn } from '../life/cars.js';
+import { makeDriver, goAway, tired, curbLine, curbFree, otherCurb } from '../life/steer.js';
 import { emit } from '../shared/bus.js';
 import { faults, RAY } from './ray.js';
 import { drags } from './gates.js';
@@ -19,6 +22,8 @@ import { slideOf, partsOf } from '../fence/slide.js';
 
 const { hypot, min, max, abs, sin, cos, sign, sqrt, PI } = Math, clamp = (v, a, b) => max(a, min(b, v));
 /** Numbers to change. call: how far the fence is when he sets off. from: feet down the road where his car comes in, v: feet a second, late: the same when you are done already. pace: how fast he walks. at: seconds at each place. most: places he goes to. far, next: feet he walks at most to the first place and to each one after it. hold: seconds he keeps the board up when it is yes. */
+/** short: seconds he gets no further before he takes another place at the curb, and jam: so many times longer for a vehicle of the town. */
+export const STUCK = { short: 12, jam: 2 };
 export const RAYMAN = { call: 0.8, from: 330, v: 27, late: 40, pace: 7.4, at: 1.9, most: 3, hold: 7, near: 11, /** bind: seconds he pushes at a slide gate that binds. high: feet up from where he points up. */ bind: 3.2, high: 9, far: 62, next: 34, hear: 90 };
 export const RAYCAR = '#a8926b';
 
@@ -26,29 +31,33 @@ export function makeRayman(X) {
   const { S, life, say, quiet, nearest } = X, A = life.people, T = life.T, C = life.cars; let yard = null, car = null, man = null, stops = [], last = [], seen = 0;
   /** Where he parks: ahead of the truck on its side of the road, or behind the trailer, with nothing there and no corner near. */
   function curb() {
-    const s = sign(S.truck.z - T.bend(S.truck.x)) || 1, dir = s, K = X.truck?.state, solids = S.solids || [];
-    for (const d of [48, 58, 70, 84, 100, 118, -92, -106, -122, -140]) {
+    const s = sign(S.truck.z - T.bend(S.truck.x)) || 1, dir = s, K = X.truck?.state, solids = S.solids || [], his = [...(life.W?.blocks || []), ...(life.W?.trucks || [])].map((o) => ({ x: o.x, z: o.z, hx: (o.r ?? o.hx ?? o.W / 2) + 2.5, hz: (o.r ?? o.hz ?? o.L / 2) + 2.5, rot: o.rot ?? o.h ?? 0 }));
+    for (const d of [48, 58, 70, 84, 100, 118, -92, -106, -122, -140, 134, 150, -156, -172]) {
       const x = S.truck.x + dir * d, z = T.bend(x) + s * 10.9; if (S.crosses.some((c) => abs(c - x) < 36) || C.still.some((c) => abs(c.x - x) < 21 && abs(c.z - z) < 9) || C.cars.some((c) => c.mode === 'parked' && abs(c.x - x) < 24 && abs(c.z - z) < 9)) continue;
+      if (his.some((o) => abs(o.x - x) < 60 && deepIn({ x, z, hx: 3.1, hz: 8.1, rot: PI / 2 }, o) > -2.5)) continue;
       if (K && abs(K.x - x) < 34 && abs(K.z - z) < 9) continue; if ([-7, 0, 7].some((k) => solids.some((o) => abs(o.x - x) < 40 && abs(o.z - z) < 40 && gapTo(o, x + k, z) < 3.2)) || !T.nav.nearest(x, T.bend(x) + s * 23.5, 6)) continue; return { x, s, dir };
     } return null;
   }
-  /** The car drives in and out by itself, along its lane and over to the curb. to: where it goes, or null for away. */
+  /** The car drives in and out by itself (life/steer.js): along its lane and over to the curb, round what stands there. Out of the yard again: car.out, and car.x is where it pulls out. */
   function drive(dt) {
-    const c = car.c, { dir, s } = car; if (car.stuck > 1.6) car.round = 62; car.round = max(0, (car.round || 0) - c.v0 * dt);      // round: feet he still keeps out for
-    const want = car.round > 0 ? 1 : 0; car.sw = (car.sw || 0) + clamp(want - (car.sw || 0), -c.v0 * dt / 11, c.v0 * dt / 11);
-    const lane = s * (4 - 6 * car.sw), aim = s * (4 - 6 * want), side = s * 10.9, togo = car.out ? 1e9 : (car.x - c.x) * dir, off = car.out ? clamp((c.x - car.x) * dir / 40, 0, 1) : clamp(togo / 40, 0, 1), k = off * off * (3 - 2 * off);
-    let v = car.out ? RAYMAN.v : max(X.yard?.ray?.st === 'look' ? RAYMAN.late : 0, RAYMAN.v); v = min(v, sqrt(max(0, 2 * 9 * (togo - 0.1))), want || car.sw > 0.05 ? 9 : 99); const ahead = c.v0 * c.v0 / 34 + 20;      // v0: his own speed. life/cars.js sets v to 0 for anything parked
-    const inWay = (o, long, wide) => { const d = (o.x - c.x) * dir; return d > 0 && d < ahead + long + 8 + (o.v > 1 && -sin(o.h) * dir < 0 ? o.v * 1.8 : 0) && abs(o.z - (c.z + (T.bend(o.x) + (off < 0.5 ? side : aim) - c.z) * min(1, d / 30))) < wide; };
-    /** Somebody who drives across at a corner goes first. */
-    const across = (o) => { const d = (o.x - c.x) * dir, vz = -cos(o.h) * o.v, z = c.z - o.z; return o.v > 1 && abs(vz) > abs(sin(o.h) * o.v) && d > 4 && d < ahead + 14 && (abs(z) < 12 || (z * vz > 0 && abs(z) < abs(vz) * 2.6 + 12)); };
-    if ([...X.players(), ...(life.W.dog ? [life.W.dog] : []), ...A.people.filter((p) => !p.hidden && p !== man)].some((o) => o.mode !== 'truck' && inWay(o, 1, 5)) || C.cars.some((o) => o !== c && o.mode !== 'away' && (across(o) || inWay(o, o.L / 2, 3.9 + o.W / 2 + (-sin(o.h) * dir > 0.3 ? 1.6 : 0)))) || [X.truck?.state, ...X.players()].some((o) => o && (o === X.truck?.state || o.mode === 'truck') && inWay(o, 9, 6.6))) v = 0;
-    car.stuck = v === 0 && togo > 2 ? (car.stuck || 0) + dt : 0; const v1 = c.v0 || 0, nv = v < v1 ? max(v, v1 - 20 * dt) : min(v, v1 + 9 * dt); c.v0 = nv; const x = c.x + dir * nv * dt, lat = side + (lane - side) * k, slope = car.out ? clamp((lane - side) / 40 * 6 * off * (1 - off), -0.4, 0.4) : clamp(-(lane - side) / 40 * 6 * off * (1 - off), -0.4, 0.4);
-    const h = Math.atan2(-dir, -slope - (T.bend(x + 1) - T.bend(x)) * dir); C.put(c, x, T.bend(x) + lat, h); c.v = nv; c.spin += nv * dt; c.brake = !car.out && togo < 60;
-    if (!car.out && togo < 0.6) { car.there = true; c.v0 = 0; c.brake = false; C.put(c, c.x, T.bend(c.x) + side, Math.atan2(-dir, -(T.bend(c.x + 1) - T.bend(c.x)) * dir)); } if (car.out && (c.x - car.x) * dir > 260 && nearest(c.x, c.z).d > 230) { c.gone = true; car = null; }
+    const c = car.c, D = car.D ||= makeDriver({ hx: c.W / 2, hz: c.L / 2, at: (u) => curbLine(T, car, u, 40), see: () => (life.W ? { W: life.W, T, still: C.still } : null), folk: X.players, side: (u) => car.out || abs(u) > 28, self: (o) => o === c || o === man, honk: () => emit('horn', { who: 'car', x: c.x, y: 3, z: c.z }) }), near = nearest(c.x, c.z).d; let way = 1;
+    if (car.u === undefined) { car.u = (c.x - car.x) * car.dir; D.reset(car.u).v = RAYMAN.v; }
+    if (car.out) {
+      if (!car.q) { car.q = { s: 0 }; D.join(0, [c.x, c.z, c.h]); D.total = 0; } goAway(D, car.q, dt, { ends: [-1e4, 1e4], fast: RAYMAN.v, slow: 9, acc: 9, near }); car.u = car.q.s; way = car.q.way; if (tired(D, near) || (car.u > 260 && near > 230) || (car.u < -60 && near > 230)) { c.gone = true; car = null; return; }
+    } else {
+      const back = car.u > 0, top = max(X.yard?.ray?.st === 'look' ? RAYMAN.late : 0, RAYMAN.v); way = back ? -1 : 1; car.u = D.step(dt, car.u, 0, min(back ? 7 : top, sqrt(18 * abs(car.u)) + 1), { acc: 9 });
+      const stuck = D.stuck > STUCK.short * (D.who === 'folk' || (D.who === 'town' && D.thing?.mode !== 'parked') ? STUCK.jam : 1); let taken = false; if ((car.look = (car.look || 0) - dt) <= 0) { car.look = 0.5; taken = car.u < -50 && car.u > -200 && !curbFree(D, T, car); }
+      if (abs(car.u) < 0.05) { car.there = true; car.u = 0; } else if (stuck || taken) {      // something is in his place, or he gets no further: another place at the curb. With none left he waits and looks again, three times, then he stops right there and walks
+        const P = otherCurb(D, T, car, car.u, { ok: fits, tried: (car.tried ||= []), ...(stuck ? {} : { back: false }) }); if (!P && stuck && (car.waits = (car.waits || 0) + 1) < 4) { car.tried = []; D.stuck = 0; } else if (!P && stuck) { car.rest = abs(D.pose[1] - T.bend(D.pose[0])); car.there = true; } if (P || car.there) { const u = P ? (c.x - P.x) * P.dir : 0; car.x = P ? P.x : c.x; D.join(u, D.pose); car.u = u; }
+      }
+    }
+    const [x, z, h] = D.pose; car.stuck = D.v < 0.4 && !car.there ? D.stuck : 0; c.put = null; C.put(c, x, z, h); c.v = car.there ? 0 : D.v; c.back = way < 0 && !car.there; c.spin += D.v * dt * way; c.brake = !car.there && !car.out && abs(car.u) < 60;
   }
+  /** Room there for a car at the curb: no corner, nothing on the grass, and a way onto the lot. */
+  const fits = (x) => { const s = car.s, z = T.bend(x) + s * 10.9; return !S.crosses.some((c) => abs(c - x) < 36) && ![-7, 0, 7].some((k) => (S.solids || []).some((o) => abs(o.x - x) < 40 && abs(o.z - z) < 40 && gapTo(o, x + k, z) < 3.2)) && !!T.nav.nearest(x, T.bend(x) + s * 23.5, 6); };
   function come() {
     const p = curb(); if (!p) return false; let x = p.x - p.dir * RAYMAN.from; for (let i = 0; i < 6 && C.cars.some((c) => c.mode !== 'away' && abs(c.x - x) < 24 && abs(c.z - T.bend(x) - p.s * 4) < 6); i++) x -= p.dir * 26;
-    car = { ...p, c: C.park({ kind: 'wagon', col: RAYCAR, x, z: T.bend(x) + p.s * 4, h: -p.dir * PI / 2 }), there: false, out: false }; car.c.v0 = RAYMAN.v; return true;
+    car = { ...p, c: C.park({ kind: 'wagon', col: RAYCAR, x, z: T.bend(x) + p.s * 4, h: -p.dir * PI / 2 }), there: false, out: false }; return true;
   }
   const beside = () => { const c = car.c, s = sign(car.s); return [c.x - 0.5 * car.dir, c.z + s * (c.W / 2 + 1.6)]; }, open = (x, z, r = 5) => { const q = T.nav.nearest(x, z, r); return q && [q[0], q[1]]; };
   /** The walk to a spot, a point every 4 ft or so, and how long it is. */
@@ -96,7 +105,7 @@ export function makeRayman(X) {
     if (!p.told && N.d < 60 && speak('hello', 5)) p.told = p.met = true; else if (p.told && p.st > 30 && N.d < 40 && speak('waiting')) p.st = 0; if (N.d < 14) { p.lookAt = N.s; A.kit.face(p, N.s.x, N.s.z, dt, 4); }
   }
   return {
-    get man() { return man; }, get car() { return car?.c || null; }, get stops() { return stops; }, get there() { return !!car?.there; }, curb,
+    get man() { return man; }, get car() { return car?.c || null; }, get stops() { return stops; }, /** Him at the wheel, for the checks. */ get wheel() { return car; }, get there() { return !!car?.there; }, curb,
     step(dt) {
       if (man && (man.gone || !A.people.includes(man))) man = null; if (car && !car.there) drive(dt); const Y = X.yard, ray = Y?.ray;
       if (Y !== yard) { if (car && !car.out && !man) { car.out = true; car.x = car.c.x; car.there = false; } if (car && !car.out) return; if (car && ray && nearest(car.c.x, car.c.z).d > 200) { car.c.gone = true; car = null; } yard = Y; stops = []; last = []; seen = 0; }

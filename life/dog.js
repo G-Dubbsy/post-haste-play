@@ -48,7 +48,21 @@ export function makeDog(T, seed, { emit = () => {} } = {}) {
     }
   }
 
-  function update(dt, W) { if (d.mode === 'glove') { d.gait += d.v * dt; d.y = T.ground(d.x, d.z); return; } const x0 = d.x, z0 = d.z; act(dt, W); traffic(x0, z0, dt, W); }
+  function update(dt, W) { if (d.mode === 'glove') { d.gait += d.v * dt; d.y = T.ground(d.x, d.z); return; } const x0 = d.x, z0 = d.z; if (!(d.shoo > 0 && aside(dt, W))) act(dt, W); traffic(x0, z0, dt, W); }
+  /** Somebody has waited for it long enough: off the road at a trot, and it sits there till he is by. d.shoo: seconds that still counts (life/cars.js). True while it is at it. */
+  function aside(dt, W) {
+    d.shoo -= dt; if (!d.off) { d.off = way(W); if (!d.off) { d.shoo = 0; return false; } d.path = null; d.spot = null; set('idle', { until: 1 }); }
+    t += dt; if (Math.hypot(d.off[0] - d.x, d.off[1] - d.z) > 1.2) { d.shoo = Math.max(d.shoo, 3); d.offT = (d.offT || 0) + dt; const [x, z] = d.off, l = Math.hypot(x - d.x, z - d.z), s = Math.min(l, TROT * dt), h = headTo(x - d.x, z - d.z); d.h += clamp(wrap(h - d.h), -9 * dt, 9 * dt); d.x += (x - d.x) / l * s; d.z += (z - d.z) / l * s; d.v = TROT; d.sit = d.lie = d.nose = d.leg = d.up = 0; } else walk(T, d, dt, 0);
+    d.gait += d.v * dt; d.y = T.ground(d.x, d.z); if (d.shoo <= 0 || d.offT > 8) { d.shoo = 0; d.off = null; d.offT = 0; } return true;
+  }
+  /** Where to: off the road, a few steps from whoever asks, and round his truck, his machines and the parked cars, not through them. */
+  function way(W) {
+    const L = [...W.cars.filter((c) => c.mode !== 'away' && !c.gone), ...(W.trucks || []), ...(W.blocks || [])].filter((o) => Math.abs(o.x - d.x) < 60 && Math.abs(o.z - d.z) < 60).map((o) => ({ x: o.x, z: o.z, hx: (o.r ?? o.hx ?? o.W / 2) + 0.9, hz: (o.r ?? o.hz ?? o.L / 2) + 0.9, c: Math.cos(o.rot ?? o.h ?? 0), s: Math.sin(o.rot ?? o.h ?? 0) }));
+    /** How deep in one of them. Its middle line reaches 14 ft further at both ends: that is where it drives. */
+    const deep = (o, x, z, m = 0) => { const a = x - o.x, b = z - o.z; return Math.min(o.hx - Math.abs(a * o.c - b * o.s), o.hz + m - Math.abs(a * o.s + b * o.c)); }, from = L.map((o) => Math.max(0, deep(o, d.x, d.z)));
+    const clear = (x, z) => { const n = Math.ceil(Math.hypot(x - d.x, z - d.z)); for (let i = 1; i <= n; i++) if (L.some((o, k) => deep(o, d.x + (x - d.x) * i / n, d.z + (z - d.z) * i / n) > from[k] + 1e-3)) return false; return true; };
+    let best = null; for (const r of [8, 13, 19, 26, 34]) for (let a = 0; a < 16; a++) { const q = T.nav.nearest(d.x + Math.sin(a * 0.3927) * r, d.z + Math.cos(a * 0.3927) * r, 3); if (!q || T.onRoad(q[0], q[1]) < 17.5 || L.some((o) => deep(o, q[0], q[1], 14) > 0)) continue; const l = Math.hypot(q[0] - d.x, q[1] - d.z); if (l > 6 && (!best || l < best[2]) && clear(q[0], q[1])) best = [q[0], q[1], l]; } return best;
+  }
   function act(dt, W) {
     t += dt; d.mt += dt; const P = person(W), far = Math.hypot(P.x - d.x, P.z - d.z), moving = P.speed > 0.8; still = moving ? 0 : still + dt; let sit = 0, lie = 0, nose = 0, leg = 0, up = 0, wag = 0.45, lookAt = null, pant = 0.3;
     for (const k in cool) cool[k] -= dt;

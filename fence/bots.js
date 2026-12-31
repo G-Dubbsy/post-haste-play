@@ -5,7 +5,7 @@ import { clamp } from './passes/common.js'; import { VARY } from './vary.js';
 import { woodBot } from './woodbots.js';
 import { makeTearBot } from './tearbot.js';
 import { makeTempBot, TEMP_PASS } from './tempbots.js';
-import { makeFarmBot, FARM_PASS } from './farmbots.js'; import { makeHands, SPREAD } from './now/hands.js';
+import { makeFarmBot, FARM_PASS } from './farmbots.js'; import { makeHands, SPREAD } from './now/hands.js'; import { mastTo } from './passes/drive.js';
 
 export const SKILL = {
   good: { lag: 0.17, hand: 0.035, steer: 1.0, dead: 0.5, shy: 0.74, late: 0.0, pour: 0.02 },
@@ -37,15 +37,16 @@ export function makeBot(level = 'good', seed = 7, own = null) {
     const T = P.tw; if ((T ? T.n : 0) !== V.n) { V.n = T ? T.n : 0; V.gap = Math.max(0.09, 0.1 + K.lag * 0.32 + R.bell() * K.hand * 1.3); } out.mx = !T ? (at && Math.floor(t * 12) % 2 === 0 ? -1 : 0) : T.t >= V.gap ? -T.side : 0;
   }
   /** Driven posts: fence/passes/drive.js. The ladder where it takes one, up, down to the ring, plumb on the way, and pushed back in a rock. */
-  function driveBot(P, S, out, steer) {
+  function driveBot(P, S, out, steer, st = null) {
     out.my = 0; out.alt = false; if (P.phase === 'climb') { out.my = 1; out.mx = steer(S.lean, 0.9); return; }
     if (P.phase === 'lset') { if (P.post !== stood) { stood = P.post; hit = false; aim = R.bell() * K.hand * 1.4 + K.late; } if (!hit && P.err !== null && P.err >= aim && P.err < 0.4) { hit = true; tap = 0.06; } tap -= 1 / 60; out.act = tap > 0; if (hit && tap < -0.8) hit = false; return; }
-    if (P.phase === 'ride') { out.act = !!P.can && Math.floor(t * 5) % 2 === 0; return; }
+    if (P.phase === 'ride') { const p = P.post, f = P.rig?.(); if (!p || !f || !st) return; const o = p.state === 'post' ? mastTo(f, st, p.x, p.z) : mastTo(f, st, p.mx, p.mz); out.mx = o.mx; out.my = o.my; out.act = o.act && !!P.can && Math.floor(t * 5) % 2 === 0; return; }
     if (P.phase === 'walk' || P.phase === 'stand' || P.phase === 'mount') { out.act = P.near < 0.3 && Math.floor(t * 6) % 2 === 0; if (P.post !== target) { target = P.post; aim = R.bell() * K.hand * 0.3; hit = false; if (level === 'bad') aim = R.range(-0.32, 0.14); } return; }
-    if (P.phase === 'deep') { out.alt = level !== 'bad'; out.act = !out.alt && Math.floor(t * 6) % 2 === 0; return; }
+    if (P.frame && level !== 'bad' && P.deep > P.target + (P.phase === 'deep' ? 0.02 : 0.12)) { out.alt = true; return; }      // too low: back up to the mark, and off
+    if (P.phase === 'deep') { out.alt = !P.frame && level !== 'bad'; out.act = !out.alt && Math.floor(t * 6) % 2 === 0; return; }
     if (!(Math.abs(aim) < 0.4)) aim = R.bell() * K.hand * 0.3; const v = P.rock ? 0.05 : 0.2; out.act = P.deep < P.target + (aim || 0) - v * K.lag * 0.7; out.mx = steer(S.lean, 0.9);
     if (out.act && P.be !== null && P.be !== undefined) { if (P.be < beatWas) beatAim = level === 'bad' && R.next() < 0.5 ? 9 : R.bell() * K.hand * 1.2 + K.late * 0.7; beatWas = P.be; if (P.be > beatAim - 0.1 && P.be < beatAim) out.act = false; }      // on the beat: he lifts his finger and presses as the ring closes
-    if (!out.act && P.deep < P.target - 0.1) out.my = 1;
+    if (!out.act && (P.frame || P.deep < P.target - 0.1)) out.my = 1;      // P.frame: a player's hands, it is finished when he walks on
   }
   let beatAim = 0, beatWas = 9, grabbed = null, soft = null, stop = 0, tapN = 0;
   /** Down the string: one press, a look, and the next. */
@@ -72,7 +73,7 @@ export function makeBot(level = 'good', seed = 7, own = null) {
     } else if (P.kind === 'set' && P.phase === 'brace') { out.my = 0; out.act = true;      // a big post: hold it till the braces are nailed
     } else if (P.kind === 'set') {
       if (P.phase === 'walk') { out.act = P.near < 0.5 + K.hand * 3 && P.near > -2; aim = null; } else { aim ??= 1.02 + R.bell() * K.pour * 1.6; out.act = P.phase !== 'plumb' && P.fill < aim; if (P.phase === 'plumb') out.my = 0, out.mx = P.sight ? nudge(S.side || 0, dt) : steer(S.lean, 0.8); }
-    } else if (P.kind === 'drive' || P.kind === 'drivem') { driveBot(P, S, out, steer);
+    } else if (P.kind === 'drive' || P.kind === 'drivem') { driveBot(P, S, out, steer, player);
     } else if (P.kind === 'rail' || P.kind === 'ties' || P.kind === 'rings' || P.kind === 'barb' || P.kind === 'down' || P.kind === 'smesh') {
       const b = P.beat, v = Math.max(1, player.speed); if (P.how === 'full' && (P.kind === 'ties' || P.kind === 'rings')) { varied(P, out, player); return out; }
       if (P.phase === 'cut') { const c = P.cutting; if (c?.how === 'full') out.mx = Math.abs(c.x) > 0.1 + K.dead * 0.13 ? -Math.sign(c.x) * K.steer : 0; cutTo ??= 1.02 + R.bell() * K.pour * 1.6; out.act = (P.saw || 0) < cutTo; return out; } cutTo = null;

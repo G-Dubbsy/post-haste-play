@@ -3,7 +3,7 @@ export const START = { ring: 0.9, tick: 0.45, rest: 0.35, rounds: 3, reach: 2.5 
 export const SIGN  = { half: 140, freeze: 350, second: 0.34, open: 2.6, post: 1.35, px: 3, line: 3.6, turn: 0.62, grow: 90, flash: 150, faint: 0.2, stay: 0.6 };      // second, turn: how strong and how big the ring after the next one is. grow: ms it takes to come up to full when its turn comes. line: the closing ring, px. flash, faint: a good press is this faint after so many ms. stay: one that was off stays this strong
 export const LANE  = { up: 0.12, down: 0.10, side: 2.2, off: 0.35, full: 0.30, keep: 0.25, turn: 50, away: 0.15, round: 0.7 };
 export const MISS  = { close: 4, late: 30 };                                                // no press on this many: the job closes. late: most that a slow picture forgives
-export const GROOVE_WIDE = 1.15, PERK_WIDE = 1.15;                                          // together never over 1.15
+export const PERK_WIDE = 1.15;                                                               // a tool that helps. The groove makes nothing wider: it makes it faster (GROOVE in play/groove.js)
 export const NOTES = [0, 2, 4, 7, 9];
 export const TIES  = { pace: 4.4, reach: 1.6, lane: 1.9, lead: 0.9, zip: 0.36, win: [65, 120, 170, 210], post: [75, 135, 190, 225], loose: 0.15, sway: 0.12 };
 export const RINGS = { pace: 4.6, reach: 2.1, lane: 1.9, lead: 0.9, early: [90, 170, 270, 330], late: [70, 130, 190, 230], shut: 0.30, lateShut: 0.22, drop: 2, forgive: 3, lift: 0.8 };

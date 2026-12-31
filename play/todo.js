@@ -50,7 +50,7 @@ export function makeTodo({ yard }) {
       const k = `${on}|${next}|${loud}|${first}|${list || ''}`; if ((t -= dt) > 0 && k === was) return; t = 0.25; was = k;      // a new sentence at once, the rest four times a second
       if (first && /dig the holes/i.test(next)) next = '';      // it has to be off the trailer before that
       L = []; const add = (s) => { const w = s && s.split(/[,.]/)[0]; if (s && L.length < MOST && !L.some((o) => o.split(/[,.]/)[0] === w)) L.push(s); };
-      if (list) L = list; else if (on) { add(next); add(first); for (const o of steps(yard, pass)) if (!next.toLowerCase().includes(o.name.toLowerCase())) add(o.text); if (yard.up) add(yard.hand?.extra?.()); }
+      if (list) L = list; else if (on) { const lead = first && /post|hole/i.test(next); add(lead ? first : next); add(lead ? next : first); /* the machine comes off the trailer before it drives a post */ for (const o of steps(yard, pass)) if (!next.toLowerCase().includes(o.name.toLowerCase())) add(o.text); if (yard.up) add(yard.hand?.extra?.()); }
       const h = L.map((s, i) => `<div${loud && next && !i ? ' class="loud"' : ''}>${s}</div>`).join(''); if (h && h !== html) el.innerHTML = html = h; el.classList.toggle('off', !h);
     },
   };

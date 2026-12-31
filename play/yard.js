@@ -15,7 +15,7 @@ import { on, emit } from '../shared/bus.js';
 import { drags } from './gates.js';
 import { SLIDE } from '../fence/slide.js';
 import { oldOn } from '../fence/old.js';
-import { stepFor, easeRig, MACH } from '../fence/passes/drive.js'; import { makeRigRide } from './rigride.js';
+import { stepFor, MACH } from '../fence/passes/drive.js'; import { tallOf, byMachine } from '../fence/driven.js';
 import { plugAt, rollAt } from '../fence/farm.js';
 import { makeLooseBoxes } from './loosebox.js';
 import { isUp as runUp, between } from '../fence/passes/down.js';
@@ -33,7 +33,7 @@ const askSoil = () => { const k = typeof location === 'undefined' ? '' : new URL
 function dropOff({ fence, world, lay, auger, keep }) {
   const skip = (s) => /^yard|traffic|auger|loader|^ex$/.test(s.tag || ''), clear = (x, z, r) => world.free(x, z, r, skip) && lay.spots.every((q) => hypot(q.x - x, q.z - z) > 9 + r * 0.6) && (keep || hypot(auger.state.x - x, auger.state.z - z) > 8) && fence.sides.every((s) => { const k = Math.max(0, Math.min(s.len, (x - s.ax) * s.ux + (z - s.az) * s.uz)); return hypot(s.ax + s.ux * k - x, s.az + s.uz * k - z) > 4 + r; });
   const near = (p, r, tries) => { for (const d of tries) for (let a = 0; a < 6.28; a += 0.45) { const x = p[0] + Math.sin(a) * d, z = p[1] + Math.cos(a) * d; if (clear(x, z, r)) return [x, z]; } return null; };
-  if (fence.rig) { const R = fence.rig, q = near([R.x, R.z], 4.6, [0, 4, 8, 12, 17, 23, 30]) || near([R.x, R.z], 3.4, [0, 4, 8, 12, 17, 23, 30, 40]); if (q) [R.x, R.z] = q; easeRig(fence); }
+  if (fence.rig) { const s = fence.sides[0], k = Math.min(9, s.len / 2), p = [s.ax + s.ux * k + s.nx * 13, s.az + s.uz * k + s.nz * 13], [x, z] = near(p, 4.6, [0, 4, 8, 12, 17, 23, 30]) || near(p, 3.4, [0, 4, 8, 12, 17, 23, 30, 40]) || p; fence.rigPlace = { x, z, h: atan2(-s.ux, -s.uz) }; }      // where the real machine is dropped off: nothing stands there by itself
   if (fence.posts.some((p) => p.driven && stepFor(fence, p, true) > 0)) { const s = lay.spots[0], q = near([s.x, s.z], 1.2, [10, 13, 17, 22]) || [s.x + 7, s.z]; fence.lad = { x: q[0], z: q[1], h: s.h || 0, at: null }; }
 }
 export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, duo = null, project = null, keep = false, digger = null }) {      // Career: keep the machines where they are; digger: the one that digs this Project
@@ -43,17 +43,18 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
   if (keep) { fence.cure = cures(J); fence.book = makeFenceSync(fence, { boss: true }); if (fence.old) fence.old.book = makeFenceSync(fence.old, { boss: true }); }      // Career: any yard may have to stay as it stands: one of several days, or one a crew of his began (play/site.js staysOpen)
   S.cut = fence.posts.map((p) => [p.x, p.z]);      // where a post goes through the front path the path is sawn out (play/place.js)
   fence.freeAt = (x, z) => world.free(x, z, 0.8, (s) => /^yard|traffic|auger/.test(s.tag || ''));      // nobody pulls mesh from inside the house
-  /* the machine with the post pounder: does all of it fit at x, z, pointing h? Everything solid counts, our own fence too. How big it is: MACH.body in fence/passes/drive.js */ const soft = (s) => /^yard(?!fence|gate|old)|traffic/.test(s.tag || '');
-  fence.rigFits = (x, z, h) => !world.fits || world.fits(x, z, ...MACH[fence.rig?.kind === 'ex' ? 'ex' : 'loader'].body, h, soft); fence.standAt = (x, z) => world.free(x, z, 0.9, (s) => /^yardrig|traffic/.test(s.tag || ''));      // standAt: room for somebody who gets off it
+  /* the machine that wears the post pounder: does all of it fit at x, z, pointing h? Everything solid counts, our own fence too. How big it is: MACH.body in fence/passes/drive.js It is not in its own way. */ const soft = (s) => /^yard(?!fence|gate|old)|traffic/.test(s.tag || '') || s === fence.rig?.m?.solid;
+  fence.rigFits = (x, z, h) => !world.fits || world.fits(x, z, ...MACH[fence.rig?.kind === 'ex' ? 'ex' : 'loader'].body, h, soft); /* and what it is in there, how deep: [[solid, feet]] */ fence.rigIn = (x, z, h) => (world.sunk ? world.sunk(x, z, ...MACH[fence.rig?.kind === 'ex' ? 'ex' : 'loader'].body, h, soft) : []); fence.standAt = (x, z) => world.free(x, z, 0.9, (s) => s === fence.rig?.m?.solid);      // standAt: room for somebody who gets off it, never in a town truck
+  fence.cupTop = (x, z) => { let b = null, bd = 1; for (const p of fence.posts) if (p.state === 'post' && byMachine(fence, p)) { const d = hypot(p.x - x, p.z - z); if (d <= bd) { bd = d; b = p; } } return b && tallOf(fence, b) + b.high / 12; };      // how high the top of the post under the pounder's cup is over the ground, feet, or null: on every page from the fence itself (play/gear.js lets the cup sit on it)
   fence.wallTo = (ax, az, bx, bz) => !!world.cross?.(ax, az, bx, bz);      // somebody's fence, ours, or the house between two places
   FENCE.top = fence.spec.height;      // hands go to this fence's top rail
-  const rigs = [auger, loader, ex].filter(Boolean), rides = () => !!me.on && rigs.includes(me.on), digs = (m) => !!m?.digs && rigs.includes(m), onRig = () => digs(me.on); let lastRig = digger || auger; fence.rigs = () => rigs;
+  const rigs = [auger, loader, ex].filter(Boolean), rides = () => !!me.on && rigs.includes(me.on), digs = (m) => !!m?.digs && rigs.includes(m), pounds = (m) => !!m?.pounds && rigs.includes(m) && !me.hopping && !(m.hold > 0) /* the piece is still being changed */ && !fence.rig?.aboard /* on the trailer or at the shop */, onRig = () => digs(me.on); let lastRig = digger || auger; fence.rigs = () => rigs;
   /** The machine that digs: the one somebody is on, or the last one anybody dug with. */
   const bigOne = () => ((fence.tall || fence.slide !== undefined) && fence.posts.some((p) => isTall(p) && p.state === 'mark') && !duo?.mates.some((m) => m.machine) && rigs.find((m) => m !== auger && digs(m))) || null;      // a tall fence with big holes left: the one that can dig them (fence/tall.js)
   const rig = () => (digs(me.on) ? (lastRig = me.on) : duo?.mates.some((m) => digs(m.machine)) ? (lastRig = duo.mates.find((m) => digs(m.machine)).machine) : bigOne() || (digs(lastRig) ? lastRig : auger));      // the skid steer digs while it has the auger on (play/gear.js)
-  fence.parked = () => [...rigs.filter((m) => me.on !== m), ...(fence.rig && !fence.rig.on ? [{ state: { x: fence.rig.x, z: fence.rig.z, heading: fence.rig.h }, solid: { hx: 3.1, hz: 4 } }] : [])];      // the machine stays where it was left: the work goes round it. fence.rig: the one with the post pounder on it (fence/passes/drive.js)
+  fence.parked = () => rigs.filter((m) => me.on !== m && m.obj.visible);      // the machine stays where it was left: the work goes round it. Not one that is not here at all
   /** One person: the same work list as for two (duo/work.js), with nobody at the other end. */
-  const alone = () => { const hand = { st, get onAuger() { return onRig(); }, /** The lift he stands on (actors/lift.js), for the higher parts of a tall fence. */ lift: () => me.lift?.() || null, rig, get hopping() { return me.hopping; }, get full() { return !B.pass && (!!st.carry || !!st.busy || !!B.riding); } }, B = makeWork({ fence, hand, auger, pal: { on: false, c: '', w: 0, cp: -1, ph: '', hp: 0, tk: '', ta: 0, mode: 'walk', name: '' }, boss: true, shout: emit, free }); return B; };
+  const alone = () => { const hand = { st, get onAuger() { return onRig(); }, /** He sits on the one that wears the post pounder. */ get onPound() { return pounds(me.on); }, /** The lift he stands on (actors/lift.js), for the higher parts of a tall fence. */ lift: () => me.lift?.() || null, rig, get hopping() { return me.hopping; }, get full() { return !B.pass && (!!st.carry || !!st.busy); } }, B = makeWork({ fence, hand, auger, pal: { on: false, c: '', w: 0, cp: -1, ph: '', hp: 0, tk: '', ta: 0, mode: 'walk', name: '' }, boss: true, shout: emit, free }); return B; };
   const build = duo ? duo.work(fence, me, auger, free, ex) : alone(), walled = new Map(); let clock = 0, cold = false, warned = false, outing = null, tallyT = 0;
   /** Beside side i, s feet along it and r feet in, facing down it. */
   const spot = (i, s, r) => { const q = fence.sides[i]; return [q.ax + q.ux * s + q.nx * r, q.az + q.uz * s + q.nz * r, atan2(-q.ux, -q.uz)]; };
@@ -62,14 +63,16 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
   if (!keep) { const k = Math.min(1, fence.sides.length - 1), s = fence.sides[k]; let p = J.start && world.free(J.start[0], J.start[1], 3.6, auger.solid) ? [...J.start, atan2(J.inside[0] - J.start[0], J.inside[1] - J.start[1]) + Math.PI] : null; if (!p) for (const [a, r] of [[7, 6.5], [10, 8], [5, 9], [14, 7], [7, 12]]) { const q = spot(k, Math.min(a, s.len - 3), r); if (world.free(q[0], q[1], 3.6, auger.solid)) { p = q; break; } } auger.place(...(p || spot(k, 6, 6))); }      // waiting in the yard, near the start of the first long side
   const room = makeRoom({ S, fence, world, shape: J.shape, inside }), lay = layout(fence, needs(fence).need, spot, room.free, room, S.truck ? [S.truck.x, S.truck.z] : null);      // where everything else goes: decided before anybody is put anywhere
   dropOff({ fence, world, lay, auger, keep }); if (fence.spec.hot) plugAt(fence, (x, z) => lay.spots.every((q) => hypot(q.x - x, q.z - z) > 10));      // the energizer, not under a pile
-  const ride = makeRigRide({ fence, me, build, duo }), OUT = 250;      // OUT: what it costs when a section has to come down to get the machine out
+  const OUT = 250;      // OUT: what it costs when a section has to come down to get the machine out
+  /** The machine that stands in the yard with nobody on it and no gate it fits through: the one the work is about first, then any other. A machine on the trailer is not in it, nor one the yard crew dropped off and fetches (theirs, Career), nor the one with the post pounder of a page that plays by itself: nobody there drives it out. */
+  const kept = () => (fence.runs.some((r) => r.gate && r.len >= 9.5) ? null : [...new Set([rig(), ...rigs])].find((m) => me.on !== m && !m.ride?.() && m !== G.theirs?.() && !(build.auto && m.pounds) && insideBy(fence, m.state.x, m.state.z, 0)) || null), manned = (R) => !!duo?.mates.some((m) => m.machine === R), leaves = (m, best) => { const a = m.state; fence.outing = outing = { ...best, m, t: 0, x: a.x, z: a.z, h: a.heading }; };
   const G = {
     room, lay, onWall: null, fence, build, rig, /** Career: this is the machine the work waits for now. */ digWith(m) { if (digs(m)) lastRig = m; }, ground, points, inside, spot, ahead, project: J, feet: fence.sides.reduce((a, s) => a + s.len, 0), par: J.par || fence.sides.reduce((a, s) => a + s.len, 0) * 2.6, get clock() { return clock; }, /** Back at a yard of several days: the clock goes on where it was, once somebody works. */ wind(t) { clock = t; cold = true; },
     /** Quick Build: easy ground, a bit of everything on the hardest level. Before the work starts. True when it changed. */
     groundFor(level) { if (J.soil || askSoil() || !ground.turn(level >= 1 ? 'mixed' : 'easy')) return false; for (const p of fence.posts) p.ground = ground.at(p.mx, p.mz); return true; },
     /** The next thing it would suggest is digging, and nobody is on the machine yet. */
     get waiting() { return !build.pass && !build.done && !build.hands && build.plan?.kind === 'dig' && !build.cut?.has(build.plan.side.i); },
-    get working() { return (build.working && !build.done) || !!build.riding; }, /** On and off the machine with the post pounder (play/rigride.js). */ ride,
+    get working() { return build.working && !build.done; }, /** Where a machine that drives posts is dropped off in this yard: { x, z, h }, or null. */ rigPlace: fence.rigPlace || null,
     /** A gate hung badly is taken up again (play/gates.js), also when the fence is finished. A panel that blew over is back on the list by itself. */
     redo(run, wait = false) { if (run.gate && !wait) build.take(run); else build.reopen(); },
     /** Career: nothing here to dig with, so it is done by hand (play/careerplay.js). */
@@ -81,39 +84,44 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
     get aim() { return null; },
     /** Fenced in the machine: { cost } once it has been got out. */
     trapped: null,
-    /** Is the machine shut in the yard with no gate it fits through? */
-    get shut() { const R = rig(), a = R.state; return me.on !== R && insideBy(fence, a.x, a.z, 0) && !fence.runs.some((r) => r.gate && r.len >= 9.5); },
+    /** Is a machine shut in the yard with no gate it fits through? Whatever it wears. */
+    get shut() { return !!kept(); },
     /** The last open side is going up with the machine still in there: say so, once. */
     warn() {
       const P = build.pass; if (warned || !P || P.kind === 'dig') return; const open = new Set(fence.runs.filter((r) => !r.gate && !r.up && !shut(r)).map((r) => r.side)); if (open.size !== 1 || !open.has(P.side.i) || !G.shut) return;
       warned = true; emit('digNote', { text: "Machine's still in there. Drive it out before you close it up", who: 'you' });
     },
-    /** Closed it up anyway: a bay comes down, the machine drives out over it, the bay goes back up. It costs. */
-    getOut() {
-      if (G.trapped || !G.shut || duo?.mates.some((m) => digs(m.machine))) return 0; const R = rig(), a = R.state, ok = (x, z, r) => world.free(x, z, r, (s) => /^yard/.test(s.tag || '') || s === R.solid); let best = null;
+    /** The bay that lets it out: the nearest one with room outside for it. null: there is none. */
+    gap(R = kept() || rig()) {
+      const a = R.state, ok = (x, z, r) => world.free(x, z, r, (s) => /^yard/.test(s.tag || '') || s === R.solid); let best = null;
       for (const r of fence.runs) if (!r.gate && r.rail && !(r.tiers > 1)) r.bays.forEach((id, k) => {
         const b = fence.bays[id], s = fence.sides[r.side], m = r.s0 + r.at[k] + b.len / 2, [ix, iz] = spot(s.i, m, 6), [ox, oz] = spot(s.i, m, -8); if (b.len < 7 || !ok(ox, oz, 2.6) || insideBy(fence, ox, oz, 0)) return;
         let d = hypot(ix - a.x, iz - a.z), hit = 0; for (let q = 0.2; q < 1; q += 0.2) if (!ok(a.x + (ix - a.x) * q, a.z + (iz - a.z) * q, 2)) hit++; d += hit * 25; if (!best || d < best.d) best = { d, b, ix, iz, ox, oz };
-      });
-      const cost = OUT; G.trapped = { cost }; build.money -= cost; if (best) fence.outing = outing = { ...best, t: 0, x: a.x, z: a.z, h: a.heading };
+      }); return best;
+    },
+    /** Closed it up anyway: a bay comes down, the machine drives out over it, the bay goes back up. It costs. */
+    getOut() {
+      const R = kept(); if (G.trapped || !R || manned(R)) return 0; const best = G.gap(R); if (!best) { G.trapped = { cost: 0 }; emit('digNote', { text: `The ${R.name || 'auger'} is shut in, and there is no room to bring it out here. It stays in the yard`, who: 'you' }); return 0; }      // nothing moves, so nothing is paid
+      const cost = OUT; G.trapped = { cost }; build.money -= cost; leaves(R, best);
       emit('digNote', { text: `You fenced the machine in. A section had to come down and go back up. -$${cost}`, who: 'you' }); return cost;
     },
     /** The machine driving out over the section that came down. */
     goOut(dt) {
       const o = outing; if (!o) return; o.t += dt; const { b, t } = o, e = (v) => { const k = Math.max(0, Math.min(1, v)); return k * k * (3 - 2 * k); }; b.out = e(t / 0.7) * (1 - e((t - 4.2) / 0.8));
       const k1 = e((t - 0.5) / 1.5), k2 = e((t - 2) / 1.9), x = t < 2 ? o.x + (o.ix - o.x) * k1 : o.ix + (o.ox - o.ix) * k2, z = t < 2 ? o.z + (o.iz - o.z) * k1 : o.iz + (o.oz - o.iz) * k2, want = atan2(-(o.ox - o.ix), -(o.oz - o.iz)), turn = atan2(Math.sin(want - o.h), Math.cos(want - o.h));
-      if (t < 4) rig().place(x, z, o.h + turn * k1); if (t > 5) { b.out = 0; fence.outing = outing = null; }
+      if (t < 4) o.m.place(x, z, o.h + turn * k1); if (t > 5) { b.out = 0; fence.outing = outing = null; const R = kept(), more = R && R !== o.m && !manned(R) ? G.gap(R) : null; if (more) leaves(R, more); }      // two of them in there: the other one comes out the same way, for the same money
     },
     /** The machine is a drive away from the marks it is wanted at (for the pretend players: they are put there). */
     get far() { const a = rig().state, q = build.pass || build.plan; let d = 1e9; for (const p of q?.kind === 'dig' ? q.side.posts.map((i) => fence.posts[i]) : fence.posts) if (p.state === 'mark') d = Math.min(d, hypot(a.x - p.mx, a.z - p.mz)); return d > 27; }, /** Set by the page: he is on the ground, or getting up. */ down: null,
     step(dt, input) {
       if (!build.pass && !duo) build.hands = !!G.byHand?.() && !onRig(); if (!build.done && !hand.still && ((clock > 0 && !cold) || build.pass)) { cold = false; clock += dt; }
-      build.update(dt, input, { down: !!G.down?.() }); ride.step(dt, input, !!G.down?.()); if (build.pass?.kind !== 'dig' && !build.pass?.free) G.warn();
+      build.update(dt, input, { down: !!G.down?.() }); if (build.pass?.kind !== 'dig' && !build.pass?.free) G.warn();
       if ((tallyT -= dt) > 0) return; tallyT = 0.25; const all = build.tally(); solid();      // a run at a time, in whatever order they go up
-      if (hand.step(0.25, all, !!build.pass)) { build.finish(); G.getOut(); const p = fence.posts[0]; emit('fenceDone', { x: p.x, y: 3, z: p.z, q: build.quality, money: build.money }); }
+      if (hand.step(0.25, all, !!build.pass)) { G.armsDown?.(); build.finish(); G.getOut(); const p = fence.posts[0]; emit('fenceDone', { x: p.x, y: 3, z: p.z, q: build.quality, money: build.money }); }
     },
   };
-  const hand = G.hand = makeHandover({ fence, build, boss: !duo?.guest, ray: () => G.ray }); hand.shut = () => (!G.trapped && G.shut && !duo?.mates.some((m) => digs(m.machine)) ? `The ${rig().name || 'auger'} is shut in the yard: $${OUT} to get it out` : '');      // nothing ends by itself: he tells them (play/handover.js)
+  let gapAt = '', gapWas = false; const hasGap = () => { const R = kept() || rig(), a = R.state, k = `${R.kind} ${Math.round(a.x)} ${Math.round(a.z)}`; if (k !== gapAt) { gapAt = k; gapWas = !!G.gap(R); } return gapWas; };      // looked at again when the machine stands somewhere else
+  const hand = G.hand = makeHandover({ fence, build, boss: !duo?.guest, ray: () => G.ray }); hand.shut = () => (!G.trapped && G.shut && !manned(kept()) ? `The ${kept().name || 'auger'} is shut in the yard${hasGap() ? `: $${OUT} to get it out` : '. There is no way out for it'}` : '');      // nothing ends by itself: he tells them (play/handover.js)
   /**
    * Any order means you can close the yard up before the back of it is dug, with the machine on the wrong side. Whatever it can't get to any more
    * is dug by hand (build.cut: those sides). Looked at when something went up or the machine was left somewhere else, a few hundred spots a step.
@@ -147,7 +155,7 @@ export function makeYard({ S, world, me, auger, loader = null, ex = null, seed, 
     const s = fence.sides[i]; for (const r of [14, 17, 20, 24]) for (const b of [12, 18, 24, 6]) { const [x, z, h] = spot(i, s.len - b, r); if (world.free(x, z, 4.6, auger.solid) && fence.sides.every((q) => (x - q.ax) * q.nx + (z - q.az) * q.nz > 9)) return [x, z, h]; } return null;
   }
   function wall(side) {
-    for (const r of side.runs.map((k) => fence.runs[k])) { const m = r.s0 + r.len / 2; const o = { x: side.ax + side.ux * m, z: side.az + side.uz * m, hx: r.len / 2, hz: 0.12, rot: -atan2(side.uz, side.ux), top: 5, tall: (fence.spec.height || 5) * (r.tiers || 1), tag: r.gate ? 'yardgate' : 'yardfence' }; if (r.gate) { r.wall = o; o.gate = r.id; } else { world.add(o); walled.set(r, o); } }      // a gate is only a wall while it is hung and shut: see gateTick
+    for (const r of side.runs.map((k) => fence.runs[k])) { const m = r.s0 + r.len / 2; const o = { x: side.ax + side.ux * m, z: side.az + side.uz * m, hx: r.len / 2, hz: 0.12, rot: -atan2(side.uz, side.ux), top: 5, tall: (fence.spec.height || 5) * (r.tiers || 1), tag: r.gate ? 'yardgate' : 'yardfence' }; if (r.gate) { r.wall = o; o.gate = r.id; } else { o.run = r.id; world.add(o); walled.set(r, o); } }      // a gate is only a wall while it is hung and shut: see gateTick
     G.onWall?.(side);
   }
   // ── A real machine in a tight yard ── what it knocks over, and what that costs whoever is driving

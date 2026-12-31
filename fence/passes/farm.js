@@ -13,7 +13,7 @@
 // For the pretend players (fence/farmbots.js) every pass says P.mode: walk, hold (let go at 1), beat (tap on 0), fill, twist, roll, pull, none.
 import { clamp, lerp, near, ramp, wob, lane, pullTo, AWAY, handOn, stretch, pullJump, makeCrank, tapPace } from './common.js'; import { standOn } from '../route.js'; import { VARY, how, count, squeeze, squeezeQ } from '../vary.js';
 import { beatQ, fallQ, beatBands, fallBands, row, note as say, LETGO, tighten, inBands, zone, PERFECT, GRADES } from '../grade.js';
-import { pullQ, pullWord, PULL, pullScale, pullScaleOf, words, makeLock, flung, capped, inTune, beside } from './mesh.js'; import { handy, wideOf, bandsOf, gradeAt } from '../now/grammar.js'; import { toolOf } from '../now/tool.js'; import { PULL as DIAL, STAPLE, CLIP, START, GRAB } from '../now/dials.js';
+import { pullQ, pullWord, PULL, pullScale, pullScaleOf, words, makeLock, flung, capped, inTune, beside } from './mesh.js'; import { handy, inGroove, quickOf, feetOf, toward, bandsOf, gradeAt } from '../now/grammar.js'; import { toolOf } from '../now/tool.js'; import { PULL as DIAL, STAPLE, CLIP, START, GRAB } from '../now/dials.js';
 import { makeFling, flingOf } from './fling.js';
 import { makeGate } from './gate.js';
 import { leanRight, setLeanRight, missOf, lineQ, D2R } from '../model.js';
@@ -76,19 +76,20 @@ const blankLast = (lead) => ({ step: 0, side: 0, age: 9, to: 0, miss: false, n: 
  */
 function nails(ctx, at, k0, done, now0 = null) {
   const tool = toolOf(ctx, 'staple'), K = tool.pace, LEAD = 1.1 / K, EVERY = STAPLE.every / K, WIN = tool.win(STAPLE.win);      // the hammer's level: the count goes at its pace
-  const n = at.length, now = now0 || blankNow('staple', 'press', n), last = blankLast(LEAD), M = at.map((p) => ({ to: 0, lead: LEAD, x: p[0], y: p[1], z: p[2], big: 1 })), held = []; let t = -1, i = k0, any = false, rounds = 0, missed = 0, runs = 0, ticked = k0 - 1, armed = false; for (let k = 0; k < k0; k++) now.dots[k] = 3;
+  const n = at.length, now = now0 || blankNow('staple', 'press', n), last = blankLast(LEAD), M = at.map((p) => ({ to: 0, lead: LEAD, x: p[0], y: p[1], z: p[2], big: 1 })), held = []; let t = -1, quick = 1, i = k0, any = false, rounds = 0, missed = 0, runs = 0, ticked = k0 - 1, armed = false; for (let k = 0; k < k0; k++) now.dots[k] = 3;
   const place = (k) => ({ x: at[k][0], y: at[k][1], z: at[k][2] }), due = (k) => STAPLE.first / K + (k - k0) * EVERY, mark = (k, step, side, miss, to) => { Object.assign(last, place(k), { step, side, miss, to, age: 0 }); last.n++; now.last = last; now.dots[k] = step; }; now.tool = tool.title;
   const S = {
     now, quit: false, done: k0 >= n, age(dt) { last.age += dt; },
     step(dt, act, help, late) {
-      if (S.done || S.quit) return; tool.spent(); if (t < 0) { t = 0; ctx.emit('jobOpen', place(i)); } else t += dt; if (!act?.down) armed = true;
-      const wide = help ? STAPLE.help : wideOf(ctx, 'staple'), b = bandsOf(WIN, { wide, half: EVERY * 500 }); for (let e = 0; e < 2; e++) for (let j = 0; j < 4; j++) now.bands[e][j] = b[e][j]; now.hot = wideOf(ctx, 'staple') > 1; now.state = 'go';
+      if (S.done || S.quit) return; tool.spent(); quick = toward(quick, quickOf(ctx, 'staple', WIN[0]), t < 0 ? 9 : dt); const c = feetOf(quick, EVERY), lead = LEAD / quick;      // in the groove (play/groove.js): the count goes faster, c, and the ring closes faster still
+      if (t < 0) { t = 0; ctx.emit('jobOpen', place(i)); } else t += dt * c; if (!act?.down) armed = true; last.lead = lead;
+      const b = bandsOf(WIN, { wide: (help ? STAPLE.help : 1) / quick, half: EVERY * 500 / c }); for (let e = 0; e < 2; e++) for (let j = 0; j < 4; j++) now.bands[e][j] = b[e][j]; now.hot = inGroove(ctx, 'staple'); now.state = 'go';
       if (i < n && ticked < i && t >= due(i)) { ticked = i; ctx.emit('tick', place(i)); }
-      while (i < n && (t - due(i)) * 1000 > b[1][3] + late + 0.5) { held.push(i); runs = 0; mark(i, 0, 1, true, 0); if (any) ctx.emit('pieceMiss', place(i)); i++; if (any) book(); }
-      if (i < n && armed && act?.pressed) { const ms = (t - due(i)) * 1000, g = gradeAt(ms, b, late); if (g.step >= 1) { any = true; book(); mark(i, g.step, g.side, false, -ms / 1000); runs = g.step === PERFECT ? runs + 1 : 0; const k = i++; say(g.side < 0 ? 'too soon' : g.side > 0 ? 'too late' : ''); done(k, g.q, false); } }
+      while (i < n && (t - due(i)) * 1000 / c > b[1][3] + late + 0.5) { held.push(i); runs = 0; mark(i, 0, 1, true, 0); if (any) ctx.emit('pieceMiss', place(i)); i++; if (any) book(); }
+      if (i < n && armed && act?.pressed) { const ms = (t - due(i)) * 1000 / c, g = gradeAt(ms, b, late); if (g.step >= 1) { any = true; book(); mark(i, g.step, g.side, false, -ms / 1000); runs = g.step === PERFECT ? runs + 1 : 0; const k = i++; say(g.side < 0 ? 'too soon' : g.side > 0 ? 'too late' : ''); done(k, g.q, false); } }
       now.i = min(i, n - 1); now.run = runs; now.marks.length = 0; now.lit = 0;
       if (i >= n) { if (!any) { if (t < due(n - 1) + START.rest + WIN[3] / 1000) return; if (++rounds >= START.rounds) { S.quit = true; return; } held.length = 0; i = k0; ticked = k0 - 1; t = 0; for (let k = k0; k < n; k++) now.dots[k] = -1; return; } S.done = true; now.state = 'done'; now.sum = { missed, clean: 0, best: false }; ctx.emit('jobDone', place(n - 1)); return; }
-      for (let k = i; k < n; k++) { M[k].to = due(k) - t; if (M[k].to <= LEAD) now.marks.push(M[k]); } const ms = (t - due(i)) * 1000; now.lit = ms >= -b[0][0] && ms <= b[1][0] ? 2 : ms < 0 && ms >= -140 ? 1 : 0;
+      for (let k = i; k < n; k++) { M[k].to = (due(k) - t) / c; M[k].lead = lead; if (M[k].to <= lead) now.marks.push(M[k]); } const ms = (t - due(i)) * 1000 / c; now.lit = ms >= -b[0][0] && ms <= b[1][0] ? 2 : ms < 0 && ms >= -140 ? 1 : 0;
     },
   };
   function book() { for (const k of held) { missed++; say(''); done(k, 0, true); } held.length = 0; }
@@ -96,19 +97,20 @@ function nails(ctx, at, k0, done, now0 = null) {
 }
 /** Clips on a T-post (3.7): hold, the arc fills in CLIP.fill seconds (longer with worse pliers), let go when it is full. A touch is nothing. Held CLIP.most seconds too long it is on, badly. There is no clock on it until he holds. */
 function twists(ctx, at, k0, done, now0 = null) {
-  const tool = toolOf(ctx, 'clip'), FILL = CLIP.fill / tool.pace, WIN = tool.win(CLIP.win), n = at.length, now = now0 || blankNow('clip', 'hold', n), last = { ...blankLast(FILL), hold: 1 }, M = { to: 0, lead: FILL, x: 0, y: 0, z: 0, big: 1 }; let i = k0, held = -1, open = false, armed = false, idle = 0, full = false; for (let k = 0; k < k0; k++) now.dots[k] = 3; const place = (k) => ({ x: at[k][0], y: at[k][1], z: at[k][2] }); now.tool = tool.title;
+  const tool = toolOf(ctx, 'clip'), FILL = CLIP.fill / tool.pace, WIN = tool.win(CLIP.win), n = at.length, now = now0 || blankNow('clip', 'hold', n), last = { ...blankLast(FILL), hold: 1 }, M = { to: 0, lead: FILL, x: 0, y: 0, z: 0, big: 1 }; let i = k0, held = -1, quick = 1, open = false, armed = false, idle = 0, full = false; for (let k = 0; k < k0; k++) now.dots[k] = 3; const place = (k) => ({ x: at[k][0], y: at[k][1], z: at[k][2] }); now.tool = tool.title;
   const S = {
     now, quit: false, done: k0 >= n, age(dt) { last.age += dt; },
     step(dt, act, help, late) {
       if (S.done) return; tool.spent(); if (!open) { open = true; ctx.emit('jobOpen', place(i)); } if (!act?.down) armed = true; now.state = 'go';
-      const b = bandsOf(WIN, { wide: help ? STAPLE.help : wideOf(ctx, 'clip') }); for (let e = 0; e < 2; e++) for (let j = 0; j < 4; j++) now.bands[e][j] = b[e][j]; now.hot = wideOf(ctx, 'clip') > 1;
-      if (held < 0) { idle += dt; if (armed && act?.pressed) { held = 0; full = false; } } else if (act?.down) held += dt; let over = held < 0 ? 0 : (held - FILL) * 1000;
+      // in the groove the arc fills faster
+      quick = toward(quick, quickOf(ctx, 'clip', WIN[0]), held < 0 ? 9 : dt); const b = bandsOf(WIN, { wide: (help ? STAPLE.help : 1) / quick }); M.lead = last.lead = FILL / quick; for (let e = 0; e < 2; e++) for (let j = 0; j < 4; j++) now.bands[e][j] = b[e][j]; now.hot = inGroove(ctx, 'clip');
+      if (held < 0) { idle += dt; if (armed && act?.pressed) { held = 0; full = false; } } else if (act?.down) held += dt * quick; let over = held < 0 ? 0 : (held - FILL) * 1000 / quick;
       if (held >= FILL && !full) { full = true; ctx.emit('tick', place(i)); }
       if (held >= 0 && (!act?.down || over >= CLIP.most * 1000)) {
         const h = held / FILL; held = -1; idle = 0; armed = !act?.down; if (over >= -b[0][3]) { const g = gradeAt(over, b, late), step = max(1, g.step); Object.assign(last, place(i), { step, side: g.side, miss: false, to: 0, age: 0, hold: h }); last.n++; now.last = last; now.dots[i] = step; say(g.side < 0 ? LETGO[0] : g.side > 0 ? LETGO[1] : ''); const k = i++; done(k, GRADES[step].q, false); }
       }
       now.i = min(i, n - 1); now.marks.length = 0; now.hold = null; now.lit = 0; if (i >= n) { S.done = true; now.state = 'done'; now.sum = { missed: 0, clean: 0, best: false }; ctx.emit('jobDone', place(n - 1)); return; }
-      Object.assign(M, place(i)); now.marks.push(M); if (held >= 0) { now.hold = held / FILL; over = (held - FILL) * 1000; M.to = -over / 1000; now.lit = over >= -b[0][0] && over <= b[1][0] ? 2 : 0; } else M.to = -idle;
+      Object.assign(M, place(i)); now.marks.push(M); if (held >= 0) { now.hold = held / FILL; over = (held - FILL) * 1000 / quick; M.to = -over / 1000; now.lit = over >= -b[0][0] && over <= b[1][0] ? 2 : 0; } else M.to = -idle;
     },
   };
   return S;
@@ -326,8 +328,8 @@ export function makeFWire(ctx, run, rev = false) {
       const q = twisting(ctx, P, b, act, dt, { x: mx, y: 2, z: mz }); if (q === -1) { P.T = 0.02; wait = 0.8; return; } if (q !== null) { b.state = 'done'; b.q = clamp(max(0.3, 0.35 * b.sq + 0.65 * q)); b.back = 1; ctx.hit(q, PAY.twist * 0.4, { x: mx, y: 5, z: mz }); ctx.emit('railJoin', { x: mx, y: 2, z: mz, q }); P.on = false; P.phase = 'rig'; P.rigT = 0.9; P.T = 0; M.T = 0; end.pull = start.pull = null; } return;
     }
     if (P.phase === 'pull') {
-      P.stand(player, end.x, end.z); const W = wayOf(M), rig = W.back > 0, pace = N && !rig ? tool.pace : tapPace(ctx.pace?.('fwire') ?? 1); if (N && !rig) tool.spent(); P.mode = rig ? 'pull' : 'crank'; player.pose = rig ? (act.down ? 'wave' : 'idle') : C.on && got > 0 ? 'pull' : 'idle';      // a machine: hold. By hand: tap, it runs back between taps
-      player.carry = rig ? null : 'comealong'; if (!rig) coast = 0; else if (act.down) coast = W.run; else coast = max(0, coast - dt); const on = rig ? act.down || coast > 0 : !C.still, H = rig ? STEADY : N ? { spot: tool.wide, jump: tool.shake, tap: tool.tap } : handOn(ctx, 'fwire'); G = N && !rig ? inTune(ctx, 'fwire', pullScaleOf(run.len, tool, EVEN)) : pullScale(run.len, H, EVEN); P.now = N && !rig ? K.now : null; const size = rig ? min(FAST, G.S.rate) : G.S.rate; if (P.T === 0 && got) { got = 0; C.reset(); }
+      P.stand(player, end.x, end.z); const W = wayOf(M), rig = W.back > 0, own = N && !rig ? pullScaleOf(run.len, tool, EVEN) : null, Q = own ? inTune(ctx, 'fwire', tool, 0.46 * WORK.pull * W.pull * own.S.rate * tool.pace, own.bands) : null, pace = Q ? Q.pace : tapPace(ctx.pace?.('fwire') ?? 1); if (N && !rig) tool.spent(); P.mode = rig ? 'pull' : 'crank'; player.pose = rig ? (act.down ? 'wave' : 'idle') : C.on && got > 0 ? 'pull' : 'idle';      // a machine: hold. By hand: tap, it runs back between taps
+      player.carry = rig ? null : 'comealong'; if (!rig) coast = 0; else if (act.down) coast = W.run; else coast = max(0, coast - dt); const on = rig ? act.down || coast > 0 : !C.still, H = rig ? STEADY : N ? { spot: tool.wide, jump: tool.shake, tap: Q.tap } : handOn(ctx, 'fwire'); G = own || pullScale(run.len, H, EVEN); P.now = N && !rig ? K.now : null; const size = rig ? min(FAST, G.S.rate) : G.S.rate; if (P.T === 0 && got) { got = 0; C.reset(); }
       if (P.job !== 'wire' || (got <= 0 && !act.down)) { P.how = how(ctx, 'wire'); P.job = 'wire'; } if (N && !rig) P.how = 'old'; const HM = VARY.mesh; P.dn = act.down ? (P.dn || 0) + dt : 0; let locked = false; const one = !rig && P.how === 'short' && P.dn > 0, keepIt = !rig && P.how === 'full' && P.dn > HM.hold && got > 0.1;
       if (keepIt || one) {      // he holds the tension: nothing runs back, a rusty come-along gives a little. In the groove it pulls while he holds
         const k = (got < 0.45 ? 1.25 : lerp(1.25, 0.46, ramp(got, 0.45, 0.95))) * WORK.pull * W.pull * size * (1 + 0.9 * P.help) * pace; C.since = 0; C.t += dt * (one ? 1 : H.jump); got = clamp(got + (one ? k : -HM.slip * H.jump) * dt, 0, WORK.break); if (one && (click -= dt) <= 0) { click = 0.24; ctx.emit('pull', { x: end.x, y: 2.5, z: end.z, q: clamp(P.T), over: P.T > 1.05 }); }
@@ -342,7 +344,7 @@ export function makeFWire(ctx, run, rev = false) {
         const [x, z] = midOf(b); b.state = 'pop'; b.tw = 0; P.pop = b; P.on = false; P.phase = 'mend'; P.T = 0; M.T = 0.25; M.state = 'limp'; M.tremble = 0; end.pull = start.pull = null; end.jolt = start.jolt = f.t; ctx.miss(0.3, 'the brace let go'); ctx.kick(1); ctx.emit('bite', { x, y: 1, z, q: 0, post: true }); ctx.emit('bracePop', { x, y: 2, z }); ctx.emit('twang', { x, y: 2, z, q: 1 }); ctx.emit('digNote', { text: 'The brace let go! Twist its wire tight again' }); return;
       }
       if (got >= WORK.break) return flingNow(player);
-      if (N && !rig) { locked = K.step(!!act.pressed, C.since, P.T, G, grip()); K.now.hot = wideOf(ctx, 'fwire') > 1; } const leave = !N && !act.down && abs(input.my || 0) > 0.4 && idle > 0.6 && P.T > 0.2; if (locked || ((rig || (!N && P.how === 'old')) && !on && P.T >= 0.7) || leave) { const worth = N ? capped(M, pullQ(P.T, G.bands)) : pullQ(P.T, G.bands); if (!rig) count(ctx, 'wire', worth); if (N && !rig) { K.lock(worth, grip()); ctx.emit('jobDone', grip()); } M.state = 'snap'; M.snapT = f.t; snapAt = P.t; P.pullQ = worth; M.T = P.T * (1 - 0.3 * clamp(g / 9)); M.tremble = 0; keep(); passed = 0; P.phase = 'snap'; ctx.emit('meshSnap', { x: end.x, y: 2.5, z: end.z, q: P.pullQ, len: run.len, T: P.T, two: P.help ? 1 : 0 }); ctx.kick(0.4 + 0.6 * P.pullQ); }
+      if (N && !rig) { locked = K.step(!!act.pressed, C.since, P.T, G, grip()); K.now.hot = inGroove(ctx, 'fwire'); } const leave = !N && !act.down && abs(input.my || 0) > 0.4 && idle > 0.6 && P.T > 0.2; if (locked || ((rig || (!N && P.how === 'old')) && !on && P.T >= 0.7) || leave) { const worth = N ? capped(M, pullQ(P.T, G.bands)) : pullQ(P.T, G.bands); if (!rig) count(ctx, 'wire', worth); if (N && !rig) { K.lock(worth, grip()); ctx.emit('jobDone', grip()); } M.state = 'snap'; M.snapT = f.t; snapAt = P.t; P.pullQ = worth; M.T = P.T * (1 - 0.3 * clamp(g / 9)); M.tremble = 0; keep(); passed = 0; P.phase = 'snap'; ctx.emit('meshSnap', { x: end.x, y: 2.5, z: end.z, q: P.pullQ, len: run.len, T: P.T, two: P.help ? 1 : 0 }); ctx.kick(0.4 + 0.6 * P.pullQ); }
       return;
     }
     if (P.phase === 'snap') {                                    // it hums tight, all the way down the line
@@ -390,7 +392,7 @@ const floor3 = (v) => Math.floor(v * 6);
 export function wrapClips(f, run) { const ps = run.posts.map((i) => f.posts[i]); run.bays.forEach((id, j) => { const b = f.bays[id], q = ((ps[j].fq ?? 0.8) + (ps[j + 1].fq ?? 0.8)) / 2; b.tieQ = q; b.q = clamp(0.5 * (b.meshQ ?? 0.8) + 0.5 * q); }); run.tied = true; }
 export function makeFClip(ctx, run, rev = false) {
   const f = ctx.fence, side = f.sides[run.side], L = lane(f, side, rev, run.s0, run.s0 + run.len), ps = run.posts.map((i) => f.posts[i]), only = ctx.aim?.post || null, todo = ps.slice(1, -1).filter((p) => !(p.fast >= 3) && (!only || p === only)); if (rev) todo.reverse(); const N = handy(ctx, run), P = core(ctx, 'fclip', side, { run, N, count: todo.length, post: todo[0] || null, k: 0, lane: L, rev });
-  let n = 0, qs = [], wait = 0; const wrap = () => { if (!only || ps.slice(1, -1).every((p) => p.fast >= 3)) wrapClips(f, run); P.done = true; P.progress = 1; }, steel = (p) => p.ft === 'tee', need = (p) => (steel(p) ? 2 : 3), high = (p, k) => (steel(p) ? [3.5, 1.1] : [3.8, 2.2, 0.7])[min(k, need(p) - 1)];
+  let n = 0, qs = [], wait = 0; const wrap = () => { if (!only || ps.slice(1, -1).every((p) => p.fast >= 3)) wrapClips(f, run); P.done = true; P.progress = 1; }, steel = (p) => p.ft === 'tee', need = (p) => (steel(p) ? 2 : 3), high = (p, k) => wireAt(p, (steel(p) ? [3.5, 1.1] : [3.8, 2.2, 0.7])[min(k, need(p) - 1)]);
   const next = () => { n++; P.post = todo[n] || null; P.k = 0; qs = []; P.lift = 0; P.beat = 0; P.phase = 'walk'; P.progress = n / todo.length; if (!P.post) wrap(); };
   // a player on his own feet: this one post, and then he goes to the next himself
   let S = null; if (N) { ownFeet(P); if (P.post) P.now = blankNow(steel(P.post) ? 'clip' : 'staple', steel(P.post) ? 'hold' : 'press', need(P.post)); } const over = () => { if (ps.slice(1, -1).every((p) => p.fast >= 3)) wrapClips(f, run); P.done = true; P.progress = 1; };
@@ -428,12 +430,12 @@ export function makeFHot(ctx, run, rev = false) {
   P.update = (dt, { player, input }) => {
     if (P.done) return; P.t += dt; P.err = null; P.help = ctx.help?.() || 0; if (only?.ins && open().length) { P.done = true; P.progress = 1; return; } const act = input.act || {}, p = only && !only.ins ? only : open()[0] || null; if (P.post !== p) { P.post = p; P.beat = 0; } const q0 = p || last; P.look = { x: q0.x, y: 3.4, z: q0.z }; player.carry = p ? (steel(p) ? 'pliers' : 'hammer') : 'pliers'; player.pose = 'carry';
     if (wait > 0) { wait -= dt; P.mode = 'none'; player.pose = 'idle'; return; } if (!P.walk(player, ...at(q0))) { P.phase = 'walk'; return; } P.stand(player, q0.x, q0.z); player.pose = 'tie';
-    if (p) { P.phase = steel(p) ? 'snapon' : 'nail'; const q = beats(P, act, dt, 0.5); if (q === null) return; p.ins = 1; p.iq = q; qs.push(q); ctx.hit(q, PAY.ins, { x: p.x, y: 5.2, z: p.z }); ctx.emit(steel(p) ? 'tie' : 'knockNail', { x: p.x, y: HOT.y, z: p.z, q }); P.progress = 0.85 * (1 - open().length / ps.length); P.beat = 0; wait = 0.06; P.lift = 0; if (only) P.done = true; return; }
-    P.phase = 'wind'; const q = lifting(P, act, dt, 0.4 * min(2.5, S.rate) + 0.2, S.room, pullJump(STEADY, run.id + 13, P.t, P.lift)); P.progress = 0.86; if (q === null) return; run.hot = 2; run.hotT = q; P.lift = 0; ctx.hit(q, PAY.wind, { x: last.x, y: 5.2, z: last.z }); ctx.emit('ratchet', { x: last.x, y: HOT.y, z: last.z, q });
+    if (p) { P.phase = steel(p) ? 'snapon' : 'nail'; const q = beats(P, act, dt, 0.5); if (q === null) return; p.ins = 1; p.iq = q; qs.push(q); ctx.hit(q, PAY.ins, { x: p.x, y: 5.2, z: p.z }); ctx.emit(steel(p) ? 'tie' : 'knockNail', { x: p.x, y: wireAt(p, HOT.y), z: p.z, q }); P.progress = 0.85 * (1 - open().length / ps.length); P.beat = 0; wait = 0.06; P.lift = 0; if (only) P.done = true; return; }
+    P.phase = 'wind'; const q = lifting(P, act, dt, 0.4 * min(2.5, S.rate) + 0.2, S.room, pullJump(STEADY, run.id + 13, P.t, P.lift)); P.progress = 0.86; if (q === null) return; run.hot = 2; run.hotT = q; P.lift = 0; ctx.hit(q, PAY.wind, { x: last.x, y: 5.2, z: last.z }); ctx.emit('ratchet', { x: last.x, y: wireAt(last, HOT.y), z: last.z, q });
     run.hotq = 0.7 * mean() + 0.3 * q; for (const i of run.bays) { const b = f.bays[i]; b.q = 0.92 * (b.q ?? 0.8) + 0.08 * run.hotq; } P.done = true; P.progress = 1; player.facing = 0;
   };
   P.guide = () => {
-    const p = P.post || last, at = { x: p.x, y: HOT.y, z: p.z, label: '' }; if (P.phase === 'walk') return { ...at, y: 3, ...to(P, P.post ? 'to the next post' : 'to the last post'), mark: [p.x, 5.6, p.z, P.post ? 'Insulator' : 'Wind it tight'] };
+    const p = P.post || last, at = { x: p.x, y: wireAt(p, HOT.y), z: p.z, label: '' }; if (P.phase === 'walk') return { ...at, y: 3, ...to(P, P.post ? 'to the next post' : 'to the last post'), mark: [p.x, 5.6, p.z, P.post ? 'Insulator' : 'Wind it tight'] };
     if (P.err == null) return at;
     if (P.phase === 'wind') return { ...at, ring: true, err: P.err, bands: tighten(LIFT(P), S.room), hold: true, ...(P.lift >= 0.7 && abs(P.lift - 1) < 0.1 ? { label: 'Let go!' } : { key: ['Space', 'hold to wind the hot wire tight. Let go when the ring closes'] }) };
     return { ...at, ring: true, err: P.err, bands: BEAT(P), key: ['Space', 'put the insulator on, tap on the ring'] };
@@ -462,3 +464,9 @@ export function makeFGate(ctx, run) {
 }
 export const FARM_MAKERS = { fset: makeFSet, fbrace: makeFBrace, fwire: makeFWire, fclip: makeFClip, fhot: makeFHot, fplug: makePlug, funplug: (c, side) => makePlug(c, side, true), gate: makeFGate };
 void missOf;
+
+// ── a post that went in too low takes the wire down with it (fence/farmview.js draws it, the staples, the clips and the insulators go on there) ──
+/** Feet a post stands lower than it should. A high one only sticks up. */
+export function lowOf(p) { return clamp(-(p.high || 0) / 12, 0, 2.5); }
+/** How high the wire that is h feet up on a good post sits on this one: the top wire goes down as much as the post, the bottom one stays off the grass, the others in between. The hot wire is over the top one, so it goes down as much. */
+export function wireAt(p, h) { const d = lowOf(p); return d ? h - d * clamp((h - FARM.wireLow) / (FARM.high - FARM.wireLow)) : h; }

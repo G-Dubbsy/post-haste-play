@@ -18,7 +18,7 @@ import { postPoint } from '../fence/shape.js';
 import { makeOf } from '../fence/driven.js';
 import { RUST, lookOf } from '../shared/rust.js';
 import { SKINS } from '../shared/skins.js';
-import { rowsAt, POST, STRINGER } from '../fence/wood.js';
+import { rowsAt, POST, STRINGER } from '../fence/wood.js'; import { lowOf } from '../fence/passes/farm.js';
 import { stool } from '../actors/reach.js';
 import { barOf, lean, WHEEL } from '../actors/handles.js';
 
@@ -74,7 +74,7 @@ export function makeToolView({ scene, me, duo = null, crew = () => [], carts = (
   function flatOne(h, st, pass, fence) {
     h.flat = null; if (pass?.kind !== 'stringer' || pass.phase !== 'level' || !pass.run) return false; const run = pass.run, i = run.bays.findIndex((k) => fence.bays[k].wt != null); if (i < 0) return false;
     const b = fence.bays[run.bays[i]], sd = fence.sides[run.side], p = fence.posts[run.posts[i]], q = fence.posts[run.posts[i + 1]], y = rowsAt(fence.spec)[b.ws?.length || 0]; if (y == null) return false;
-    const d = hypot(q.x - p.x, q.z - p.z) || 1, a = b.wt * PI / 180 * (b.wf ? 1 : -1), k = POST / 2 + STRINGER.t / 2, F = h.flat = { x: (p.x + q.x) / 2 - sd.nx * k, z: (p.z + q.z) / 2 - sd.nz * k, y: y - sin(b.wt * PI / 180) * d / 2 + STRINGER.h / 2 + 0.01, ux: (q.x - p.x) / d, uz: (q.z - p.z) / d, a }, o = h.person.obj, gy = o.position.y;
+    const d = hypot(q.x - p.x, q.z - p.z) || 1, la = lowOf(p), lb = lowOf(q), /* beside a post that is too low the 2x4 lies lower (fence/woodview.js), and the level on it */ a = b.wt * PI / 180 * (b.wf ? 1 : -1) - (la || lb ? atan2(lb - la, d) : 0), k = POST / 2 + STRINGER.t / 2, F = h.flat = { x: (p.x + q.x) / 2 - sd.nx * k, z: (p.z + q.z) / 2 - sd.nz * k, y: max(y - sin(b.wt * PI / 180) * d / 2 - (la + lb) / 2, la || lb ? STRINGER.h / 2 + 0.04 : -9) + STRINGER.h / 2 + 0.01, ux: (q.x - p.x) / d, uz: (q.z - p.z) / d, a }, o = h.person.obj, gy = o.position.y;
     h.held = true; const hd = o.rotation.y, t = clamp(wrap(atan2(-(F.x - o.position.x), -(F.z - o.position.z)) - hd), -1.2, 1.2), side = cos(hd) * F.ux - sin(hd) * F.uz > 0 ? 1 : -1; h.person.twist(t * 0.8, st.pose === 'stoop' ? 0 : smooth(3.4, 1.6, y));
     for (const [k2, v] of [['r', h.r], ['l', h.l]]) { const s = (k2 === 'r' ? 1 : -1) * side * 0.8; v.set(F.x + F.ux * s, gy + F.y + sin(a) * s + 0.17, F.z + F.uz * s); h.bar.set(F.ux * side, sin(a) * side, F.uz * side); h.person.reach(k2, v, h.bar); }
     return true;

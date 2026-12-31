@@ -141,9 +141,21 @@ export function makeFence({ points, closed = false, gates = [], spec = {}, groun
   { const t = Math.max(1, ...runs.map((r) => r.tiers || 1)); if (t > 1) F.tall = t; }      // how many heights at most: such a fence needs a lift (actors/lift.js)
   if (slid) F.slide = slid.id;
   if (S.farm) { for (const p of posts) p.ft ||= 'big'; F.braces = farmBraces(F); }
-  // the machine with the post pounder on it (fence/passes/drive.js): dropped off inside the fence, near where the first of its posts goes. Which of the two comes out of where the fence is, so both screens have the same one. Career says which (spec.rig, play/career.js): there it is always the mini excavator
-  if (posts.some((p) => p.driven && (p.make === 'fwood' || S.driven === 'machine'))) { const s = sides[0], k = Math.min(9, s.len / 2); F.rig = { kind: S.rig || (Math.abs(Math.round(points[0][0] * 3 + points[0][1] * 7 + s.len)) % 2 ? 'ex' : 'loader'), x: s.ax + s.ux * k + s.nx * 13, z: s.az + s.uz * k + s.nz * 13, h: headingOf(s.ux, s.uz) }; }
+  // a real machine drives some of its posts (fence/passes/drive.js): F.rig is what the work reads about its post pounder (rigRecord below). F.rigKind: which of the two machines this yard is given when nobody says so, worked out of where the fence is, so every screen has the same one. Career says which (spec.rig, play/career.js)
+  if (posts.some((p) => p.driven && (p.make === 'fwood' || S.driven === 'machine'))) { const s = sides[0]; F.rigKind = S.rig || (Math.abs(Math.round(points[0][0] * 3 + points[0][1] * 7 + s.len)) % 2 ? 'ex' : 'loader'); F.rigAt = null; F.rig = rigRecord(F); }
   return F;
+}
+
+const NOWHERE = { m: null, kind: '', x: 0, z: -9999, h: 0, v: 0, on: false, aboard: true };
+/**
+ * What the work reads about the post pounder. Only n is kept here, and only n goes over the line and into a save: 1 a post is in it, 0 it is empty, no number: it is never empty.
+ * Everything else is asked of f.rigAt(), a small function play/gear.js hands in (gear.tell): this file knows nothing of machines. There are no setters: whoever writes it is told so by name.
+ *   m   the machine that wears the pounder, or null: it lies somewhere, or it is not here      kind   'ex' or 'loader': the machine it is on, or was on last
+ *   x, z, h   that machine, or where the loose one lies      v   feet it went this step      on   somebody sits on that machine      aboard   it is on the trailer or at the shop, or not his at all
+ */
+export function rigRecord(f) {
+  const at = () => f.rigAt?.() || NOWHERE;
+  return { n: undefined, get m() { return at().m; }, get kind() { return at().kind || f.rigKind; }, get x() { return at().x; }, get z() { return at().z; }, get h() { return at().h; }, get v() { return at().v; }, get on() { return at().on; }, get aboard() { return at().aboard; } };
 }
 
 /** Is (x, z) inside polygon q ([[x, z], ...])? */

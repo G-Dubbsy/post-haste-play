@@ -1,6 +1,6 @@
 // play/driveview.js: driven posts of any kind (fence/driven.js), what you see and hear of it. The gas post pounder or the hand driver on the top end of the post, his
 // hands on its handles, the step ladder he is up on while the post is still tall, the orange ring painted where the post meets the grass, and
-// the exhaust, and the dirt that jumps at every blow. The weight is lifted and comes down with the same blow that moves the post (strokeOf, swingOf there). The machine with the post pounder on it is play/mastrig.js. For you and for everybody else on the Project. It only looks: the work is fence/passes/drive.js.
+// the exhaust, and the dirt that jumps at every blow. The weight is lifted and comes down with the same blow that moves the post (strokeOf, swingOf there). The post pounder on a machine is play/poundview.js. For you and for everybody else on the Project. It only looks: the work is fence/passes/drive.js.
 //
 //   const dv = makeDriveView({ scene, me, duo, air, place, soil });
 //   dv.aim({ fence, pass, others })            before the people are drawn: where everybody's hands go
@@ -17,7 +17,7 @@ import { postPoint } from '../fence/shape.js';
 import { makeOf, tallOf, anyDriven } from '../fence/driven.js';
 import { stepFor, ladderHigh, stepOut, LADDER, DRIVE, strokeOf, swingOf, beatOf } from '../fence/passes/drive.js';
 import { Shape } from '../actors/shape.js';
-import { makeMastRig } from './mastrig.js';
+import { makePoundView } from './poundview.js';
 import { hue } from '../view/fxpool.js';
 
 const V3 = THREE.Vector3, { sin, cos, abs, min, max, hypot, random, PI } = Math, UP = new V3(0, 1, 0), clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v), smooth = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -47,9 +47,9 @@ function ladderOf(high) {
   const g = S.geometry(); ladders.set(high, g); return g;
 }
 
-export function makeDriveView({ scene, me, duo = null, crew = () => [], air = null, place = null, soil = null, world = null }) {
+export function makeDriveView({ scene, me, duo = null, crew = () => [], air = null, place = null, soil = null }) {
   const root = new THREE.Group(); root.name = 'post driving'; scene.add(root); const recs = new Map(), q = new THREE.Quaternion(), qy = new THREE.Quaternion(), v = new V3(), w = new V3(), ax = new V3(); let t = 0;
-  const paints = new Map(), paint = (c) => { if (!paints.has(c)) paints.set(c, new THREE.MeshBasicMaterial({ color: c, toneMapped: false })); return paints.get(c); }, ringG = new THREE.CylinderGeometry(1, 1, 0.13, 14, 1, true), mast = makeMastRig({ scene, world, place });
+  const paints = new Map(), paint = (c) => { if (!paints.has(c)) paints.set(c, new THREE.MeshBasicMaterial({ color: c, toneMapped: false })); return paints.get(c); }, ringG = new THREE.CylinderGeometry(1, 1, 0.13, 14, 1, true), pound = makePoundView(); let F = null;
   const rec = (key, person) => { let h = recs.get(key); if (!h || h.person !== person) { h?.g.removeFromParent(); recs.set(key, h = { person, key, g: new THREE.Group(), held: false, r: new V3(), l: new V3(), bar: new V3(), lad4: null, ex: 0, at: new V3(), axis: new V3(0, 1, 0), yaw: 0, live: false }); root.add(h.g); } return h; };
   function build(h) {
     const lv = lookOf('pounder') || 0, now = kitHere() && `kit ${lv}`; if (h.kit === now) return; h.kit = now; h.g.clear(); const skin = lv || null, fin = SKINS[lv].mat, a = kitHere() && whole(GAS.m, { not: ['barrel'], key: 'drive', skin }), b = kitHere() && bits(GAS.m, ['barrel'], { skin }), d = kitHere() && whole(HAND.m);
@@ -99,9 +99,9 @@ export function makeDriveView({ scene, me, duo = null, crew = () => [], air = nu
   const each = (fn, { pass }) => { fn(rec('me', me.person), me.state, pass, true); duo?.each((key, person, s, q) => fn(rec(key, person), s, q, false)); for (const c of crew()) fn(rec(c.key, c.person), c.state, c.pass, false); };
   const dv = {
     root, recs,
-    mast, aim(o) { if (!o.fence || !anyDriven(o.fence)) return; fenceOf = o.fence; each((h, st, pass) => { seat(h, st, pass, o.fence); hands(h, st, pass); }, o); },
-    update(dt, o) { if (!o.fence || !anyDriven(o.fence)) return; t += dt; fenceOf = o.fence; each((h, st, pass, own) => show(h, st, pass, o.fence, dt, own), o); if (o.fence.rig) { const riders = []; each((h, st, pass, own) => riders.push({ person: h.person, state: st, pass, mine: own }), o); mast.update(dt, { fence: o.fence, riders }); } },
-    clear() { mast.clear(); for (const h of recs.values()) { if (h.held) { h.person.reach('r', null); h.person.reach('l', null); } h.g.removeFromParent(); } recs.clear(); },
+    pound, /** The machine with the post pounder on, for page scripts. */ mast: { get machine() { return F?.rig?.m || null; } }, aim(o) { if (!o.fence || !anyDriven(o.fence)) return; fenceOf = o.fence; each((h, st, pass) => { seat(h, st, pass, o.fence); hands(h, st, pass); }, o); },
+    update(dt, o) { F = o.fence || null; pound.update(dt, o); if (!o.fence || !anyDriven(o.fence)) return; t += dt; fenceOf = o.fence; each((h, st, pass, own) => show(h, st, pass, o.fence, dt, own), o); },
+    clear() { F = null; pound.clear(); for (const h of recs.values()) { if (h.held) { h.person.reach('r', null); h.person.reach('l', null); } h.g.removeFromParent(); } recs.clear(); },
     dispose() { dv.clear(); off.forEach((f) => f()); root.removeFromParent(); },
   };
   return dv;

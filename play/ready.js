@@ -11,17 +11,23 @@
 //   T.near(x, z)   does the chute reach there?        T.chutes()   the players it reaches        T.step(dt)       T.pack() / T.hear(v)   for everybody else in the yard
 //
 // off -> soon (ordered) -> come -> wait -> go -> off. The host works it out. It drives into nothing: whoever is in front of it, it stops for and honks.
+// On the road it goes round what stands there when it fits (life/steer.js). When it does not, it stands where it is, or on its way out it turns back.
 // A wheelbarrow behind it, by the chute, is filled in one go: LOAD posts, wet already, so no bags and no hose. A hole the chute reaches needs no wheelbarrow.
 import { READY } from './prices.js';
 import { emit } from '../shared/bus.js';
 import { lotToWorld } from '../gen/lot.js';
 import { pavedOf } from '../gen/paved.js';
+import { makeDriver, goAway, seenBy } from '../life/steer.js';
 
 const { sin, cos, abs, min, max, hypot, ceil, round } = Math, MODES = ['off', 'soon', 'come', 'wait', 'go'];
 /** Half its size. How far the chute reaches from the back of it, how near a wheelbarrow stands to be filled, and how long that takes. FAR: how far off it first shows. LANE: how far toward the middle of the road it drives past what is parked. */
 export const MIXER = { hx: 4.1, hz: 13.5, top: 12.5 }, REACH = 22, BY = 14, SECS = 1.4, FAR = 420, LANE = 9.5;
 /** Backing in: the turn off the road it tries (feet), how near the fence line its back end stops, how fast it goes, and after how many seconds of something in the way it stays where it is. */
 export const BACK = { turns: [28, 24, 32, 36], line: 7, speed: 5.5, wait: 25, gain: 8 };
+/** On the road: seconds of something in the way before it stands where it is, and how many times longer it waits when it is `far` feet from its place, or for a vehicle of the town: that one drives on. tell: seconds of something of his in the way before it says so. */
+const ROAD = { wait: 16, far: 24, more: 4, tell: 9 };
+/** Out of the drive with a vehicle of the town in front of it: seconds it waits, feet it goes back in, seconds it stays there. */
+const GIVE = { after: 8, ft: 18, stay: 5 };
 /** Feet ahead of the company's truck, or behind it past its trailer, the nearest first. */
 const SPOTS = [...Array.from({ length: 27 }, (_, i) => 42 + i * 6), ...Array.from({ length: 23 }, (_, i) => -62 - i * 6)].sort((a, b) => abs(a) - abs(b)), ease = (k) => { k = min(1, max(0, k)); return k * k * (3 - 2 * k); };
 
@@ -67,23 +73,27 @@ export function makeReady({ world = null, fence, at, people = () => [], carts = 
     }
     if (!best) return null; const C = curb(); if (C && far(C.x + sin(C.h) * MIXER.hz, C.z + cos(C.h) * MIXER.hz) < best.m + BACK.gain) return null; const [a, b] = ends(best.Q); return { ...best.Q, from: -min(FAR, a), to: min(FAR, b) };
   }
+  const near = (x, z) => people().reduce((b, p) => (p.player ? min(b, hypot(p.x - x, p.z - z)) : b), 1e9); let q = null, D = null, tell = 0, toldRoad = false, give = null, gave = 0;
+  /** Him at the wheel, in a town that has eyes for him (life/steer.js). null: none, and it looks for itself as it always did. */
+  const wheel = () => (world && seenBy(world) ? D ||= makeDriver({ hx: MIXER.hx, hz: MIXER.hz, at: spot, see: () => seenBy(world), side: (s) => !S.in && (S.mode === 'go' || s < (P.turn ? -26 : -44)), rest: (s) => (s > -90 && s < 45 ? 0 : -2.6 * Math.sign(P.mid[0] * cos(P.h) - P.mid[1] * sin(P.h))), self: (o) => abs(o.x - S.x) < 6 && abs(o.z - S.z) < 6 && (o.hz > 13 || o.L > 26), honk: () => emit('horn', { who: 'car', x: S.x, y: 6, z: S.z }) }) : null);
   const place = () => drive() || curb();
   const rear = (k = MIXER.hz) => [S.x + sin(S.h) * k, S.z + cos(S.h) * k], here = () => S.mode === 'wait';
-  function put() { [S.x, S.z, S.h] = spot(S.s); if (!world) return; if (solid) world.remove(solid); solid ||= { hx: MIXER.hx, hz: MIXER.hz, top: MIXER.top, tag: 'delivery' }; solid.x = S.x; solid.z = S.z; solid.rot = S.h; world.add(solid); }
-  const off = () => { S.mode = 'off'; S.v = 0; S.in = S.back = false; S.aim = null; P = null; if (solid) { world.remove(solid); solid = null; } };
+  function put(p = null) { [S.x, S.z, S.h] = p || spot(S.s); if (!world) return; if (solid) world.remove(solid); solid ||= { hx: MIXER.hx, hz: MIXER.hz, top: MIXER.top, tag: 'delivery' }; solid.x = S.x; solid.z = S.z; solid.rot = S.h; world.add(solid); }
+  const off = () => { q = give = null; S.mode = 'off'; S.v = 0; S.in = S.back = false; S.aim = null; P = null; if (solid) { world.remove(solid); solid = null; } };
   /** Toward s = to, forward or backing. Somebody or something at the end that goes first, or beside it where it swings: it waits. */
   function move(to, top, dt) {
-    const sg = to < S.s ? -1 : 1, left = abs(to - S.s), now = spot(S.s); S.back = sg < 0; let want = min(top, 1.5 + left * 0.55), who = false;
-    for (const k of sg > 0 ? [3, 8, 14] : [3, 8]) { if (k > left + 4) break; const [x, z, h] = spot(S.s + k * sg), nx = x - sin(h) * MIXER.hz * sg, nz = z - cos(h) * MIXER.hz * sg; if (people().some((p) => hypot(p.x - nx, p.z - nz) < 6) || (S.in && things().some((p) => hypot(p.x - nx, p.z - nz) < 4.5)) || (world && !world.free(nx, nz, 4, mine))) who = true; }
+    const sg = to < S.s ? -1 : 1, left = abs(to - S.s), now = spot(S.s); S.back = sg < 0; let want = min(top, 1.5 + left * 0.55), who = false; const D = wheel(), road = D && !S.in;
+    for (const k of sg > 0 ? [3, 8, 14] : [3, 8]) { if (k > left + 4) break; const [x, z, h] = spot(S.s + k * sg), nx = x - sin(h) * MIXER.hz * sg, nz = z - cos(h) * MIXER.hz * sg; if (!road && people().some((p) => hypot(p.x - nx, p.z - nz) < 6) || (S.in && things().some((p) => hypot(p.x - nx, p.z - nz) < 4.5)) || (!road && world && !world.free(nx, nz, 4, mine))) who = true; }
     if (S.in && !who) { const next = spot(S.s + 2.5 * sg); who = people().some((p) => { const g = gap(p, next); return g < 1.2 && g < gap(p, now) - 0.05; }); }
     if (who) { want = 0; stuck += dt; if ((honk -= dt) <= 0 && stuck > 0.6) { honk = 4; emit('horn', { who: 'car', x: S.x, y: 6, z: S.z }); } } else { stuck = 0; }
+    if (D) { D.v = max(0, S.v); S.s = D.step(dt, S.s, to, want, { acc: 9 }); S.v = D.v; stuck = max(stuck, D.stuck); put(D.pose); if (S.back) beep(dt); return abs(to - S.s) < 0.05; }
     S.v += max(-26 * dt, min(9 * dt, want - S.v)); S.s = sg > 0 ? min(to, S.s + max(0, S.v) * dt) : max(to, S.s - max(0, S.v) * dt); put(); if (S.back) beep(dt); return abs(to - S.s) < 0.05;
   }
   let bt = 0; const beep = (dt) => { if ((bt -= dt) <= 0) { bt = 1.05; emit('backup', { x: S.x, y: 4, z: S.z }); } }, hum = (dt) => { if (S.mode === 'off' || S.mode === 'soon') return; const v = abs(S.v); if (S.mode !== 'wait') rev += (min(1, 0.15 + v / 34) - rev) * min(1, dt * 3); else rev += ((S.pour > 0 ? 0.5 : 0.12) - rev) * min(1, dt * 3); emit('engine', { who: 'diesel', x: S.x, y: 4, z: S.z, rate: rev, load: S.pour > 0 ? 0.7 : S.mode === 'wait' ? 0.15 : 0.45, speed: v, gain: S.mode === 'wait' ? 0.55 : 1 }); }; let rev = 0.15;
   const T = {
-    state: S, holes, todo, place, curb, price: () => READY.order + READY.post * todo(), get poured() { return poured; }, set poured(n) { poured = n; }, get on() { return S.mode !== 'off'; }, get here() { return here(); }, load: (id) => loads.get(id) || 0,
+    state: S, /** Him at the wheel, for the checks. */ get wheel() { return D; }, holes, todo, place, curb, price: () => READY.order + READY.post * todo(), get poured() { return poured; }, set poured(n) { poured = n; }, get on() { return S.mode !== 'off'; }, get here() { return here(); }, load: (id) => loads.get(id) || 0,
     can() { if (guest || S.mode !== 'off' || holes() < READY.holes || todo() < 1) return null; if (money() < T.price()) return `$${ceil(T.price() - money())} short`; return place() ? '' : 'No room for it on the road'; },
-    order() { if (T.can() !== '') return false; P = place(); Object.assign(S, { mode: 'soon', soon: READY.soon, s: P.from, v: 0, in: false, back: false, left: READY.free, holes: holes() }); billed = 0; warned = false; pay(T.price(), 'Concrete truck'); return true; },
+    order() { if (T.can() !== '') return false; P = place(); Object.assign(S, { mode: 'soon', soon: READY.soon, s: P.from, v: 0, in: false, back: false, left: READY.free, holes: holes() }); billed = 0; warned = toldRoad = false; pay(T.price(), 'Concrete truck'); return true; },
     send(words = 'The concrete truck drives off') { if (guest || (S.mode !== 'wait' && S.mode !== 'come' && S.mode !== 'soon')) return false; if (S.mode === 'soon' || (!S.in && S.s < P.from + 1)) off(); else { S.mode = 'go'; S.aim = null; } say(words, 5); return true; },
     clear() { if (S.mode !== 'off') off(); loads.clear(); filling.clear(); poured = 0; },
     near: (x, z) => { if (!here()) return false; const [a, b] = rear(); return hypot(x - a, z - b) < REACH; },
@@ -93,8 +103,13 @@ export function makeReady({ world = null, fence, at, people = () => [], carts = 
     lose(id) { const n = T.load(id); loads.delete(id); return n > 0; },
     step(dt) {
       if (guest || S.mode === 'off') return; S.pour = max(0, S.pour - dt); hum(dt);
-      if (S.mode === 'soon') { if ((S.soon -= dt) <= 0) { S.mode = 'come'; put(); } return; }
-      if (S.mode === 'come') { const inn = S.in, here = move(inn ? -P.deep : 0, inn ? BACK.speed : 27, dt), no = inn && stuck > BACK.wait; if (here && P.turn && !inn) { S.in = true; S.v = 0; bt = 0; return; } if (here || no) { S.mode = 'wait'; S.v = 0; S.back = false; stuck = 0; if (no) { say('Something is in the way. The concrete truck stays where it is: bring the wheelbarrow to the chute', 6); return; } emit('horn', { who: 'car', x: S.x, y: 6, z: S.z }); const n = todo(), open = wet().filter((p) => p.state === 'hole').length; say(`The concrete truck is here. Bring the wheelbarrow to the chute${open < n / 2 ? ', and dig the rest of the holes' : ''}`, 6); } return; }
+      if (S.mode === 'soon') { if ((S.soon -= dt) <= 0) { const D = wheel(); if (D) { let s = P.from; while (s < -24 && !D.clear(s)) s += 8; if (s >= -24) { S.soon = 1; if (!((tell = (tell || 0) + 1) % 25)) say('The concrete truck can\'t get in. Clear the road', 5); return; } S.s = s; } D?.reset(S.s); S.mode = 'come'; put(); } return; }
+      if (S.mode === 'come') { const inn = S.in, here = move(inn ? -P.deep : 0, inn ? BACK.speed : 27, dt), no = S.v < 0.5 && stuck > (inn ? BACK.wait : wheel() ? ROAD.wait * (abs(S.s) > ROAD.far || (D?.who === 'town' && D.thing?.mode !== 'parked') ? ROAD.more : 1) : Infinity); if (D?.who === 'his' && !inn && stuck > ROAD.tell && !toldRoad) { toldRoad = true; say('The concrete truck can\'t get by. Clear the road for it', 5); } if (here && P.turn && !inn) { S.in = true; S.v = 0; bt = 0; return; } if (here || no) { S.mode = 'wait'; S.v = 0; S.back = false; stuck = 0; if (no) { say('Something is in the way. The concrete truck stays where it is: bring the wheelbarrow to the chute', 6); return; } emit('horn', { who: 'car', x: S.x, y: 6, z: S.z }); const n = todo(), open = wet().filter((p) => p.state === 'hole').length; say(`The concrete truck is here. Bring the wheelbarrow to the chute${open < n / 2 ? ', and dig the rest of the holes' : ''}`, 6); } return; }
+      if (S.mode === 'go' && !S.in && wheel()) { if (!q) { q = { s: S.s }; D.total = D.stuck = 0; D.v = max(0, S.v); } goAway(D, q, dt, { ends: [P.from, P.to], fast: 30, acc: 9, near: near(S.x, S.z) }); S.s = q.s; S.v = D.v; S.back = q.way < 0; put(D.pose); if (S.back) beep(dt); if (q.gone) off(); return; }
+      if (S.mode === 'go' && S.in && S.s > -0.5 && wheel()) { S.in = false; q = null; return; }
+      if (S.mode === 'go' && S.in && D) {      // out of the drive and a vehicle of the town stands there: it is waiting for him, so he goes back in a bit and lets it by
+        if (give !== null) { if ((move(give, 4, dt) || S.v < 0.2) && (gave += dt) > GIVE.stay) { give = null; S.v = 0; } return; } if (D.who === 'town' && D.stuck > GIVE.after) { give = max(-P.deep, S.s - GIVE.ft); gave = 0; D.stuck = 0; return; }
+      }
       if (S.mode === 'go') { if (move(P.to, S.in && S.s < 0 ? 9 : 30, dt)) off(); return; }
       if (!todo()) { T.send('The last post is set. The concrete truck drives off'); return; }
       if (!calm()) S.left -= dt; if (!warned && S.left < 60) { warned = true; say(`The concrete truck has a minute left. After that it is $${READY.late} every ${READY.every} seconds`, 5); }

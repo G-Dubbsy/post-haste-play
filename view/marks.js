@@ -58,7 +58,7 @@ export function makeMarks({ scene, S, place, surface, yard = null, fence = null,
 
   // ── wheels ── each one's place on its machine, worked out once
   const local = (m) => { const s = m.state, n = sin(s.heading), c = cos(s.heading); return m.wheels().map((w) => { const dx = w.x - s.x, dz = w.z - s.z; return { x: dx * c - dz * n, z: dx * n + dz * c, rear: w.rear }; }); };
-  const rigs = machines.map((m) => ({ m, truck: m.kind === 'truck', wide: m.kind === 'truck' ? 1.0 : m.gauge ? 1.1 : 0.8, v: 0, spin: 0, last: m.state.heading, wheels: (m.kind === 'truck' ? local(m) : [-1, 1].map((k) => ({ x: k * (m.gauge || 1.34), z: 0.9, rear: true }))).map((w) => ({ ...w, pen: pen(), dust: 0, bits: 0 })) }));
+  const rigOf = (m) => ({ m, truck: m.kind === 'truck', wide: m.kind === 'truck' ? 1.0 : m.gauge ? 1.1 : 0.8, v: 0, spin: 0, last: m.state.heading, wheels: (m.kind === 'truck' ? local(m) : [-1, 1].map((k) => ({ x: k * (m.gauge || 1.34), z: 0.9, rear: true }))).map((w) => ({ ...w, pen: pen(), dust: 0, bits: 0 })) }), rigs = machines.map(rigOf);
   if (trailer) rigs.push({ m: trailer, tow: true, wide: 0.85, v: 0, spin: 0, last: trailer.state.heading, wheels: [-1, 1].map((k) => ({ x: k * 3.62, z: 0, rear: true, pen: pen(), dust: 0, bits: 0 })) });
   function roll(r, dt) {
     if (r.truck && r.id !== r.m.id) { r.id = r.m.id; local(r.m).forEach((w, i) => Object.assign(r.wheels[i], w)); }      // another truck: its wheels stand somewhere else

@@ -7,8 +7,8 @@
 import { clamp, lerp, ramp, lane, brake, wob, handOn } from './common.js';
 import { leanRight, setLeanRight, missOf, lineQ, refit, isTall, depthOf, mixOf } from '../model.js'; import { BIG, TOO_HEAVY } from '../tall.js';
 import { inches } from './dig.js'; import { standOn } from '../route.js';
-import { GRADES, PERFECT, GOOD, stepOf, fallBands, note, row, tighten, capped, zone } from '../grade.js'; import { vary } from '../../play/groove.js'; import { VARY, dealt, sighted, isShort, graded } from '../vary.js'; import { WX, WEATHER } from '../../play/weather.js';
-import { handy } from '../now/grammar.js'; import { toolOf, widen } from '../now/tool.js'; import { POST } from '../now/dials.js'; import { postNow, clear, ARC } from '../now/postsigns.js';
+import { GRADES, PERFECT, GOOD, stepOf, fallBands, note, row, tighten, capped, zone } from '../grade.js'; import { vary, GROOVE } from '../../play/groove.js'; import { VARY, dealt, sighted, isShort, graded } from '../vary.js'; import { WX, WEATHER } from '../../play/weather.js';
+import { handy, quickOf } from '../now/grammar.js'; import { toolOf, widen } from '../now/tool.js'; import { POST } from '../now/dials.js'; import { postNow, clear, ARC } from '../now/postsigns.js';
 
 const LANE = 2.1, BEFORE = 2.3, CLOSE = [1.15, 0.95], { abs } = Math;
 /** here: is there a wheelbarrow to draw? play/toolview.js says so once the models are in; with nobody drawing (the checks) there is. fill: how full the tool one looks, 0..1 (play/tools.js). */
@@ -20,6 +20,8 @@ const SG = VARY.sight, PLUMB = fallBands(0.6, 5.4), FULL = [[0.068, 0.14, 0.24, 
 const SLOP = 0.065, EVERY = 1.1, CALM = 0.9;      // CALM: from this full on no lump comes for a player on his feet, or a lump would decide what he let go at
 /** No hose near the wheelbarrow: the water comes by the pail, and that is so many seconds more for a full hole, whatever wheelbarrow it is. */
 export const PAIL = 4;
+/** Degrees: a hole dug this straight holds the post straight. More, and in the groove too he has to push it plumb. */
+const STRAIGHT = 1, uneasy = (F, bias) => !!(F.drift || F.bob || F.jolts || F.back) || Math.abs(bias) > STRAIGHT;
 const CURE = 2.1, HOLD = 0.45, STAND = { hollow: 0.42, solid: 0.2 };
 // What the ground does to a post standing in it. grip: how far the concrete has gone off (0..1) before it starts to hold, and when it's solid.
 // push: how easily you move it. flow: how fast it fills. drift: wanders by itself. bob: rocks like a float.
@@ -38,7 +40,7 @@ const FEEL = {
 export function makeSet(ctx, side, rev = true, live = null) {
   const foot = !!ctx.foot?.(), f = ctx.fence, all = side.posts.map((i) => f.posts[i]), todo = all.filter((p) => !p.driven && (p.state === 'hole' || p.state === 'post'));      // a driven one that stands is not waiting for concrete
   if (rev) todo.reverse(); let L = lane(f, side, rev);
-  const P = { kind: 'set', side, progress: todo.length ? 0 : 1, done: !todo.length, phase: 'walk', post: todo[0] || null, live: !!live, count: todo.length, lean: 0, leanV: 0, fill: 0, cure: 0, bias: 0, grip: 0, near: 9, t: 0, /** He looks down the string and nudges it in line, in place of the plumb check. */ sight: false, /** In the groove: he pours, and it stands. */ one: false, helped: false };
+  const P = { kind: 'set', side, progress: todo.length ? 0 : 1, done: !todo.length, phase: 'walk', post: todo[0] || null, live: !!live, count: todo.length, lean: 0, leanV: 0, fill: 0, cure: 0, bias: 0, grip: 0, near: 9, t: 0, /** He looks down the string and nudges it in line, in place of the plumb check. */ sight: false, /** In the groove: he pours, and it stands. */ one: false, /** In the groove, for a player himself: how much faster it goes than plain, 1 or more. 0: not in it. A post with nothing wrong is one press (one). One the ground or a crooked hole pushes over he still has to push plumb. */ quick: 0, helped: false };
   /** A player on his own feet (fence/now/): that it goes by the string is said before he pours, and the concrete does not start to set until he first nudges it. Then an arc fills while it does. */
   const N = handy(ctx, { up: all.some(isTall) }) ? postNow('set', '', 'hold') : null; let nudged = false; P.frame = !!N;
   let to = 0, step = 1, again1 = 0, late = 0, heldT = 0, slop = EVERY, TL = null, HD = handOn(ctx, 'set'), redo = 0, spade = 0, F = FEEL.loam, way = 1, jolt = 0, k = 0, dropT = 0, away = 0, splash = 0, calm = 0, off = false; const hollow = !(f.spec.solid ?? f.spec.wood), ENOUGH = 0.8;
@@ -53,7 +55,7 @@ export function makeSet(ctx, side, rev = true, live = null) {
     P.fix = ''; P.near = 9;
     P.fill = p.fill || 0; P.cure = 0; off = false; P.bias = leanRight(p, L.ux, L.uz) * 1.15; P.lean = again ? leanRight(p, L.ux, L.uz) : P.bias * 0.6 + p.ground.tilt; P.leanV = 0; P.grip = 0; away = 0; calm = 0;
     F = FEEL[p.ground.soil] || FEEL.loam; way = p.ground.tilt < 0 ? -1 : 1; jolt = again ? 9 : 0; P.pail = ctx.water?.() === false; if (P.pail && !f.pails) { f.pails = 1; ctx.emit('digNote', { text: 'No water near: you carry it by the pail. Bring the end of the garden hose close and the mix goes faster', who: 'you' }); } P.note = F.note || (WX.wet * WX.slick > 0.15 ? 'Rain in the hole. The good mark is smaller' : ''); if (!again) P.bias += way * (F.back || 0);
-    P.helped = false; heldT = 0; P.one = !again && !isTall(p) && isShort(ctx, 'set'); nudged = false; P.sight = again ? abs(p.off || 0) > 0.01 : !P.one && !isTall(p) && Math.abs(P.bias) < 3 && sighted(f, p, side); if (P.one || P.sight) P.lean = P.bias = 0; if (!P.sight) p.off = 0; else { P.note = ''; p.off = to = again ? p.off : (dealt(p, 5) < 0.5 ? -1 : 1) * lerp(...SG.off, dealt(p, 4)); step = lerp(...SG.nudge, dealt(p, 6)); again1 = late = 0; }
+    P.helped = false; heldT = 0; P.one = !again && !isTall(p) && isShort(ctx, 'set'); P.quick = P.one && handy(ctx) ? 1 : 0; if (P.quick && uneasy(F, P.bias)) P.one = false; nudged = false; P.sight = again ? abs(p.off || 0) > 0.01 : !P.one && !isTall(p) && Math.abs(P.bias) < 3 && sighted(f, p, side); if (P.one || P.sight) P.lean = P.bias = 0; if (!P.sight) p.off = 0; else { P.note = ''; p.off = to = again ? p.off : (dealt(p, 5) < 0.5 ? -1 : 1) * lerp(...SG.off, dealt(p, 4)); step = lerp(...SG.nudge, dealt(p, 6)); again1 = late = 0; }
     if (again) P.phase = P.fill < ENOUGH ? 'pour' : 'plumb'; else if (hollow && P.fill < ENOUGH) P.phase = 'pour'; else raise(p);
   };
   /** Into the hole with it: dry for a wood post, into the wet concrete for a hollow one. */
@@ -100,7 +102,7 @@ export function makeSet(ctx, side, rev = true, live = null) {
   const wheel = () => { TL = toolOf(ctx, 'set'); HD = { spot: TL.wide, jump: TL.shake, fill: TL.through * (1 - 0.4 * TL.shake) }; N.tool = TL.title; }; if (N) wheel();
   /** own: in a company of his own what the concrete is worth is what its bar says, no more. says(): from here on it says to let go: POST.act seconds before the middle of PERFECT, by the clock, so that a hand that answers it is right. */
   const own = () => !!N && TL.own, poured = () => zone(P.fill - 1, full()), says = () => { if (!own()) return 0.97; const [lo, hi] = full(); return 1 + (hi[0] - lo[0]) / 2 - POST.act * (P.rate || 0); };
-  const spot = () => HD.spot * (1 - WEATHER.pour * WX.slick), full = () => (N && (HD.fill ?? 1) !== 1 ? widen(FULL, HD.fill * spot() / HD.spot) : tighten(FULL, spot())), worth = (lean, high) => capped(clamp(0.64 * (1 - ramp(Math.abs(lean), 0.6, 6)) + 0.22 * (own() && poured() === PERFECT ? 1 : P.fill <= 1 ? 1 - ramp(0.96 - P.fill, 0, 0.4) : 1 - ramp(P.fill - 1.09, 0, 0.3)) + 0.14 * (1 - ramp(Math.abs(high), 0.6, 5))), spot() < 1 ? P.fill - 1 : 0, full()), /** The same for one that goes by the string, and for one press: not better than the step that one thing is in. */ now = (lean, high) => { const p = P.post, q = Math.min(own() ? GRADES[poured()].q : 1, P.sight ? GRADES[zone(p.off, inLine())].q : 1, P.one ? GRADES[zone(P.fill - 1, full())].q : 1, worth(lean, high)); return P.helped && P.fill > 0 ? Math.min(1, q + VARY.two.bonus) : q; }, inLine = () => tighten(SG.bands, spot());
+  const spot = () => HD.spot * (1 - WEATHER.pour * WX.slick), full = () => (N && (HD.fill ?? 1) !== 1 ? widen(FULL, HD.fill * spot() / HD.spot) : tighten(FULL, spot())), worth = (lean, high) => capped(clamp(0.64 * (1 - ramp(Math.abs(lean), 0.6, 6)) + 0.22 * (own() && poured() === PERFECT ? 1 : P.fill <= 1 ? 1 - ramp(0.96 - P.fill, 0, 0.4) : 1 - ramp(P.fill - 1.09, 0, 0.3)) + 0.14 * (1 - ramp(Math.abs(high), 0.6, 5))), spot() < 1 ? P.fill - 1 : 0, full()), /** The same for one that goes by the string, and for one press: not better than the step that one thing is in. */ now = (lean, high) => { const p = P.post, q = Math.min(own() ? GRADES[poured()].q : 1, P.sight ? GRADES[zone(p.off, inLine())].q : 1, P.one || P.quick ? GRADES[zone(P.fill - 1, full())].q : 1, worth(lean, high)); return P.helped && P.fill > 0 ? Math.min(1, q + VARY.two.bonus) : q; }, inLine = () => tighten(SG.bands, spot());
   const highOf = (p) => { const h = p.hole, want = depthOf(f, p), miss = missOf(p).d; return (miss > 0.6 ? (miss - 0.6) * 6 * (p.id % 2 ? 1 : -0.7) : 0) + clamp((want - h.depth) * 5 + Math.max(0, h.wide - 0.4) * 5, 0, 8) + (P.fill < 0.85 ? -1.2 * (1 - P.fill) * 3 : 0); };
   const finish = () => {
     const p = P.post; P.lean = rests(); setLeanRight(p, Math.abs(P.lean) < 0.25 ? 0 : P.lean, L.ux, L.uz);
@@ -164,13 +166,13 @@ export function makeSet(ctx, side, rev = true, live = null) {
     }
     if (P.phase === 'pour') {
       if (N) { wheel(); if (act) TL.spent(); } else HD = handOn(ctx, 'set'); if (act && P.fill < 1.36) {
-        player.pose = barrow() ? (L.st > 0 ? 'scoopL' : 'scoopR') : 'pour'; player.carry = barrow() ? 'shovel' : 'bag'; const r = (0.6 + 0.12 * ctx.flow()) * (F.flow || 1) * (N ? TL.pace : ctx.pace?.('set') ?? 1) * (1 - 0.4 * HD.jump) / (1 + p.hole.wide * 0.5) / (p.terminal ? 1.3 : 1) / (0.5 + 0.5 * mixOf(p)); P.rate = P.pail ? r / (1 + r * PAIL) : r; P.fill += dt * P.rate; if (HD.jump && (slop -= dt) <= 0 && !(N && P.fill > CALM)) { slop = EVERY * (1 + 0.5 * wob(p.id + 9, P.t * 3)); P.fill = Math.min(1.36, P.fill + SLOP * HD.jump * (barrow() || mixed ? 1 : Math.min(1, (ctx.pace?.('set') ?? 1) * 4))); ctx.emit('splash', { x: p.x, y: 0.3, z: p.z, q: 0.3 + 0.4 * HD.jump }); }
+        player.pose = barrow() ? (L.st > 0 ? 'scoopL' : 'scoopR') : 'pour'; player.carry = barrow() ? 'shovel' : 'bag'; const r = (0.6 + 0.12 * ctx.flow()) * (F.flow || 1) * (N ? TL.pace : ctx.pace?.('set') ?? 1) * (1 - 0.4 * HD.jump) / (1 + p.hole.wide * 0.5) / (p.terminal ? 1.3 : 1) / (0.5 + 0.5 * mixOf(p)); P.rate = P.pail ? r / (1 + r * PAIL) : r; if (P.quick) { const [lo, hi] = full(); P.rate *= P.quick = quickOf(ctx, 'set', (lo[0] + hi[0]) / 2 / P.rate * 1000); } P.fill += dt * P.rate; if (HD.jump && (slop -= dt) <= 0 && !(N && P.fill > CALM)) { slop = EVERY * (1 + 0.5 * wob(p.id + 9, P.t * 3)); P.fill = Math.min(1.36, P.fill + SLOP * HD.jump * (barrow() || mixed ? 1 : Math.min(1, (ctx.pace?.('set') ?? 1) * 4))); ctx.emit('splash', { x: p.x, y: 0.3, z: p.z, q: 0.3 + 0.4 * HD.jump }); }
         splash -= dt; if (splash <= 0) { splash = 0.12; ctx.emit('pour', { x: p.x, y: 0.2, z: p.z, q: clamp(P.fill), over: P.fill > 1.1 }); }
       }
       p.fill = P.fill; if (P.fill >= 1.36 || (!act && P.fill >= ENOUGH) || (away > 0.5 && P.fill > 0.3)) { away = 0; if (p.state === 'post') { P.phase = 'plumb'; P.leanV = P.lean > 0 ? 10 : -10; } else { P.short = P.fill < ENOUGH; raise(p); } }
       return;
     }
-    helps(dt, p); if (P.one) { finish(); return; }      // in the groove: the pour was all of it
+    helps(dt, p); if (P.one) { finish(); return; } if (P.quick && !P.sight) dt *= Math.min(P.quick, GROOVE.steer);      // in the groove: the pour was all of it, or it goes on faster
     // ── levelling ── the grip comes on as the concrete goes off
     if (N && P.sight) { if (abs(mx) > 0.35) nudged = true; if (nudged) P.cure = Math.min(1, P.cure + dt / POST.cure); } else P.cure = Math.min(1, P.cure + dt / CURE); P.grip = ramp(P.cure, ...(F.grip || [0.34, 0.93]));
     if (P.sight) {      // by the string: every press moves it an inch or so, a held key goes on
@@ -192,7 +194,7 @@ export function makeSet(ctx, side, rev = true, live = null) {
   /** Which way it has to go, as he sees it. */
   const toward = (p) => { const o = p.off * L.inR * face; return deep ? (o > 0 ? 'toward you' : 'away from you') : o > 0 ? 'left' : 'right'; };
   /** Will this one go by the string? The very test start() makes, for the plate, while he is still on his way to it. */
-  const byString = (p) => (p.state === 'post' ? abs(p.off || 0) > 0.01 : !isTall(p) && !isShort(ctx, 'set') && abs(leanRight(p, L.ux, L.uz) * 1.15 + (p.ground.tilt < 0 ? -1 : 1) * ((FEEL[p.ground.soil] || FEEL.loam).back || 0)) < 3 && sighted(f, p, side));
+  const byString = (p) => { if (p.state === 'post') return abs(p.off || 0) > 0.01; const F = FEEL[p.ground.soil] || FEEL.loam, bias = leanRight(p, L.ux, L.uz) * 1.15 + (p.ground.tilt < 0 ? -1 : 1) * (F.back || 0); return !isTall(p) && !(isShort(ctx, 'set') && !uneasy(F, bias)) && abs(bias) < 3 && sighted(f, p, side); };
   /** What there is to read, after every step. */
   function signs() {
     clear(N); const p = P.post, ph = P.phase, on = !!p && !P.done && !P.fix && (ph === 'walk' ? byString(p) : P.sight && (ph === 'pour' || ph === 'drop' || ph === 'plumb')); P.now = on ? N : null; if (!on) return; N.name = 'Set the post';

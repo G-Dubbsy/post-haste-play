@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { postPoint } from './shape.js';
 import { lying, lyingAt } from './model.js';
+import { lowOf } from './passes/farm.js';
 
 const V3 = THREE.Vector3, UP = new V3(0, 1, 0), PICK = 0.396, BRK = [[0, 0.15], [0, 0.85], [1, 0.85], [1, 0.15]];      // a picket every 4.75 in. (under 4 in. clear, pool code); where the brackets go
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -20,6 +21,13 @@ export function createPanelView({ root, fence: f, steel, zinc }) {
   const posts = inst(box, steel, n), caps = inst(box, steel, n), plates = inst(box, steel, n), bolts = inst(cyl, zinc, n * 4), holes = inst(cyl, deck, n * 4), marks = inst(box, paint, n * 2);
   const picks = inst(box, steel, pickN + 48), rails = inst(box, steel, f.bays.length * 3 + 3), brk = inst(box, steel, f.bays.length * 4 + 4);
   const tip = (p, h) => { const a = postPoint(f, p, h); return A.set(a[0], a[1], a[2]); };
+  /** A post that went in too low takes its panels down with it, in a straight line from post to post. The pickets stay off the grass: they are drawn shorter there. A ring on that panel goes down as much, not one on a gate that is still to be hung. */
+  const hangs = (p) => f.runs.some((r) => r.gate && r.leaf && r.leaf.state !== 'shut' && r.posts.includes(p.id)), OFF = 0.04; if (S.panel) f.stepAt = (x, z) => {
+    let best = 0, near = 4; for (const run of f.runs) if (!run.gate && run.panel) for (let j = 0; j + 1 < run.posts.length; j++) {
+      const p = f.posts[run.posts[j]], q = f.posts[run.posts[j + 1]], a = lowOf(p), b = lowOf(q); if (!(a || b) || p.state !== 'set' || q.state !== 'set') continue;
+      const dx = q.x - p.x, dz = q.z - p.z, L = Math.hypot(dx, dz) || 1, k = clamp(((x - p.x) * dx + (z - p.z) * dz) / (L * L)), d = Math.hypot(x - p.x - dx * k, z - p.z - dz * k); if (d < near) { near = d; const end = k * L < 0.1 ? p : (1 - k) * L < 0.1 ? q : null; best = end && hangs(end) ? 0 : -(a + (b - a) * k); }
+    } return best;
+  };
   const up = (p) => p.state === 'post' || p.state === 'set' || (p.plate && (p.pl || 0) >= 3);
 
   // ── the pool gate: built once, swung every frame ──
@@ -39,7 +47,7 @@ export function createPanelView({ root, fence: f, steel, zinc }) {
       const pl = p.pl || 0, on = up(p), drop = p.driven ? 0 : (p.drop || 0) * 3.2, foot = p.plate ? 0.09 : -0.4, sd = f.sides[p.sd ?? 0], yaw = Math.atan2(-sd.uz, sd.ux);
       Q.setFromAxisAngle(UP, yaw);
       if (on) {
-        const a = postPoint(f, p, foot), b = postPoint(f, p, S.height + 0.1); C.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]); const L = C.length();
+        const a = postPoint(f, p, foot), b = postPoint(f, p, S.height + 0.1 + (p.driven ? p.high / 12 : -lowOf(p))); C.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]); const L = C.length();
         const q = new THREE.Quaternion().setFromUnitVectors(UP, C.normalize()).multiply(Q); posts.setMatrixAt(i, M4.compose(A.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + drop, (a[2] + b[2]) / 2), q, Sc.set(W * 2, L, W * 2)));
         caps.setMatrixAt(i, M4.compose(A.set(b[0], b[1] + 0.03 + drop, b[2]), q, Sc.set(W * 2 + 0.05, 0.06, W * 2 + 0.05)));
       } else { if (lying(p)) { const l = S.height + 0.1 + S.depth[p.terminal ? 'term' : 'line'], [e, g] = lyingAt(f, p, l); posts.setMatrixAt(i, M4.compose(A.set((e[0] + g[0]) / 2, W + 0.05, (e[1] + g[1]) / 2), new THREE.Quaternion().setFromUnitVectors(UP, C.set(g[0] - e[0], 0, g[1] - e[1]).normalize()), Sc.set(W * 2, l, W * 2))); } else posts.setMatrixAt(i, Z); caps.setMatrixAt(i, Z); }
@@ -60,13 +68,14 @@ export function createPanelView({ root, fence: f, steel, zinc }) {
       run.bays.forEach((id, j) => {
         const b = f.bays[id], pa = f.posts[run.posts[j]], pb = f.posts[run.posts[j + 1]], pan = b.pan || 0, lift = b.lift || 0; if (!pan && !(lift > 0.02)) return;
         const dx = pb.x - pa.x, dz = pb.z - pa.z, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d, len = d - W * 2 - 0.06, base = (pa.plate && pb.plate ? 0.09 : 0) + Y0 - (pan ? 0 : (1 - lift) * 0.9);
-        const tilt = (pan >= 3 ? b.droop || 0 : b.ptilt || 0) * Math.PI / 180;      // droop: a finished one that let go (fence/aged.js)
-        M5.compose(B.set((pa.x + pb.x) / 2, base + H / 2, (pa.z + pb.z) / 2), Q.setFromAxisAngle(UP, Math.atan2(-uz, ux)).multiply(new THREE.Quaternion().setFromAxisAngle(new V3(0, 0, 1), tilt)), Sc.set(1, 1, 1));
+        const la = pan ? lowOf(pa) : 0, lb = pan ? lowOf(pb) : 0, low = la || lb, tilt = (pan >= 3 ? b.droop || 0 : b.ptilt || 0) * Math.PI / 180 - (low ? Math.atan2(lb - la, d) : 0);      // droop: a finished one that let go (fence/aged.js)
+        M5.compose(B.set((pa.x + pb.x) / 2, base + H / 2 - (la + lb) / 2, (pa.z + pb.z) / 2), Q.setFromAxisAngle(UP, Math.atan2(-uz, ux)).multiply(new THREE.Quaternion().setFromAxisAngle(new V3(0, 0, 1), tilt)), Sc.set(1, 1, 1));
         const put = (m, i, x, y, sx, sy, sz) => m.setMatrixAt(i, M4.multiplyMatrices(M5, new THREE.Matrix4().compose(A.set(x, y, 0), Q.identity(), Sc.set(sx, sy, sz))));
-        for (const y of [0.15, H - 0.65, H - 0.1]) put(rails, ir++, 0, y - H / 2, len, 0.125, 0.125);
-        for (let x = -len / 2 + PICK / 2; x < len / 2; x += PICK) put(picks, ip++, x, 0, 0.083, H, 0.083);
+        const cut = (x) => (low ? clamp(OFF - (base - (la + lb) / 2 + x * Math.sin(tilt)), 0, H - 1) : 0), foot = low ? Math.max(cut(-len / 2), cut(len / 2)) : 0;      // how much of it would be in the ground there
+        for (const y of [Math.max(0.15, foot + 0.07), H - 0.65, H - 0.1]) put(rails, ir++, 0, y - H / 2, len, 0.125, 0.125);
+        for (let x = -len / 2 + PICK / 2; x < len / 2; x += PICK) { const c = cut(x); put(picks, ip++, x, c / 2, 0.083, H - c, 0.083); }
         const nb = pan >= 3 ? 4 : pan === 2 ? (b.pbr || 0) : 0;
-        BRK.slice(0, nb).forEach(([e, h]) => put(brk, ik++, (e ? 1 : -1) * (len / 2 + 0.02), (h - 0.5) * H, 0.12, 0.16, 0.2));
+        BRK.slice(0, nb).forEach(([e, h]) => put(brk, ik++, (e ? 1 : -1) * (len / 2 + 0.02), Math.max((h - 0.5) * H, foot + 0.1 - H / 2), 0.12, 0.16, 0.2));
       });
     }
     // the panel in your hands on the way to its bay (the pass only says 'carry'; one man or two)

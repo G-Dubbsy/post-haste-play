@@ -6,13 +6,13 @@
 //   L.hint(K)       { h, mark, loud } for the bottom line, or null
 // Five kinds, counted in pieces: posts, concrete (one piece sets one post), pipe (sticks: 10 ft residential, 21 ft industrial), mesh (50 ft rolls), gate.
 // Fittings, ties and wire ride with the pipe and the mesh. Any spot takes anything; the work only looks at its own spot.
-import { byMachine } from '../fence/driven.js';
+import { byMachine, makeOf } from '../fence/driven.js';
 import * as THREE from 'three';
 import { KINDS, BOX, CAP, needs, layout } from './spots.js';
 import { stock } from '../shared/stock.js';
 import { pileOn, armWood } from './armful.js';
 import { emit } from '../shared/bus.js';
-import { wayRound, seen } from '../actors/way.js';
+import { wayRound, seen, straight } from '../actors/way.js';
 import { E as EP, mine as myE } from '../shared/press.js';
 import { WOOD, woodCount, woodIcon, woodPile, woodLook } from './woodload.js';
 import { dressLoad } from './tempload.js';
@@ -25,11 +25,17 @@ import { AIM } from '../fence/look.js';
 import { slideOf, lineUp, middle as gateAt, slideWhy, BY_FORKS } from '../fence/slide.js';
 import { nameAs, nameOf, outside } from './grabs.js';
 import { middle, real, sizeAs, spot as zoneAt, TIER } from './outline.js';
+import { vary } from './groove.js';
+import { beatOn } from '../fence/now/grammar.js';
+import { jawsAt, rigKind, rigLeft } from '../duo/drivework.js';
+
+/** ONE SWITCH (M4): does the post pounder load itself in Calm? No: a post is set in it by hand there too, or brought. Set this to true and in Calm it always has one, off the pile. */
+export const CALM_LOADS_THE_POUNDER = false;
 
 const { hypot, sin, cos, abs, min, max, ceil, sign, PI } = Math;
 export { KINDS };
 /** Career, Calm: does the truck load itself and fill the orange boxes, as it did until 2026-12-30? No: he loads and hauls there too. Turn it here and nowhere else (play/shopload.js and play/careerplay.js read this one). Quick Build's Calm is always as it was. */
-export const CALM_LOADS_ITSELF = false;
+export const CALM_LOADS_THE_TRUCK = false;
 export const ARM = { posts: [6, 12], concrete: [6, 12], pipe: stock.rail > 12 ? [3, 6] : [6, 12], mesh: [1, 2], gate: [1, 1], panel: [1, 1] };      // a tap, and piled high
 const STEP = { posts: 1, concrete: 2, pipe: stock.rail > 12 ? 1 : 2, mesh: 1, gate: 1, panel: 1 }, CARRY = { posts: 'posts', concrete: 'bag', pipe: 'sticks', mesh: 'mesh', gate: 'gate', panel: 'gate' };
 const WORD = { posts: 'posts', concrete: 'concrete', pipe: 'pipe', mesh: 'mesh', gate: 'the gate', panel: 'panels' }, USES = { drive: ['posts'], stringer: ['pipe'], board: ['panel'], set: ['posts', 'concrete'], rail: ['pipe'], mesh: ['mesh'], gate: ['gate'], plate: ['posts'], panel: ['panel'], base: ['posts'], tpanel: ['panel'], clamp: ['mesh'], bag: ['concrete', 'pipe'], tgate: ['gate'], fset: ['posts'], fbrace: ['panel'], fwire: ['mesh'], smesh: ['mesh'] };      // stringer, board: wood. The last five: temp fence (play/tempload.js)
@@ -55,15 +61,18 @@ export function icon(kind, size = 96) {
   return c;
 }
 
+/** Career, on every page: the next Project. What is on the skid steer's forks was for the last one: it stays at the shop. Answers what to say about it, '' when there was nothing. */
+export function clearForks(m) { const F = m?.forks?.load; if (!F) return ''; m.forks.load = null; return F.k === 'gate' ? 'The gate on the forks went back to the shop' : `Off the forks and back to the shop: ${WORD[F.k].replace('the ', '')}, ${F.n}`; }
+
 export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = null, calm = false, duo = null, you = () => null, cargo = null, wet = () => [] }) {
-  const TH = !!yard.fence.spec.temp, own = !!yard.fence.book, still = calm && !TH && (!own || CALM_LOADS_ITSELF);      // TH: temp fence, where it goes from the truck straight to the fence (fence/temphands.js). The orange box is for whoever wants to bring things closer first. own: Career, where every yard keeps a book. still: Calm, nothing to haul
+  const TH = !!yard.fence.spec.temp, own = !!yard.fence.book, still = calm && !TH && (!own || CALM_LOADS_THE_TRUCK);      // TH: temp fence, where it goes from the truck straight to the fence (fence/temphands.js). The orange box is for whoever wants to bring things closer first. own: Career, where every yard keeps a book. still: Calm, nothing to haul
   // two players: the host keeps the count. The friend's own takes and drops go to the host as they happen (tell) and the host's count comes back (unpack).
   // wood puts its skin on first (and takes any earlier one off: it puts back ARM STEP CARRY WORD FORKN); temp dresses after it. Only temp touches BACK and FLUNG, so a temp Project before this one is undone there
   USES.drive = USES.drivem = yard.fence.spec.farm ? ['pipe'] : ['posts'];      // farm fence: the driven posts ride where the pipe rides
   skin(yard.fence.spec.wood); const T = yard.fence.spec.farm ? (dressLoad({ BACK, FLUNG }, false), dressFarm({ ARM, STEP, CARRY, WORD, FORKN, BACK, FLUNG })) : yard.fence.spec.temp ? dressLoad({ ARM, STEP, CARRY, WORD, FORKN, BACK, FLUNG }, true) : dressLoad({ BACK, FLUNG }, false);      // temp fence: the same kinds mean bases, sandbags, braces, clamps (play/tempload.js)
   sizeAs(TH && 'temp'); theme(yard.fence.spec);      // play/cargo.js: the kit's own steel, wood or temp pieces, once they are in
   const job = () => yard.build.pass || yard.build.what?.at?.q || yard.build.plan || null,      // what he is at, else what he stands at, else what is suggested
-     keyOf = (P) => `${P.kind}:${P.side.i}:${P.run?.id ?? -1}`, host = !duo || duo.boss, offs = new Set(), tell = (d) => { if (!host) duo.ask('haul', d); }, did = new Set();
+     keyOf = (P) => `${P.kind}:${P.side.i}:${P.run?.id ?? -1}`, host = !duo || duo.boss, offs = new Set(), tell = (d) => { if (!host) duo.ask('haul', me.on?.kind === 'loader' && me.on.tool === 'forks' ? { ...d, f: 1 } : d); } /* f: with the forks, not with his hands */, did = new Set();
   const { fence } = yard, st = me.state, { need, runNeed, padN, drvN = null, total } = needs(fence), drv = (i) => drvN?.[i].posts || 0, driving = (P) => { const k = fence.spec.farm ? 'pipe' : 'posts', had = new Set(); let n = 0; for (const s of fence.sides) for (const id of s.posts) { if (had.has(id)) continue; had.add(id); const p = fence.posts[id]; if (s.i === P.side.i && p.driven && byMachine(fence, p) === (P.kind === 'drivem')) n++; } return { [k]: n }; }, want = (P) => (P.run ? runNeed[P.run.id] : P.kind === 'plate' ? padN[P.side.i] : P.kind === 'drive' || P.kind === 'drivem' ? driving(P) : P.kind === 'set' ? { ...need[P.side.i], posts: need[P.side.i].posts - padN[P.side.i].posts - drv(P.side.i) } : need[P.side.i]), onTruck = { ...total };
   // ── The frame of a slide gate (fence/slide.js) ── it is on the trailer until a skid steer has it on its forks, and that is all there is to know: nobody can lose it. Too heavy for anybody's arms
   const SG = slideOf(fence), rigged = () => (fence.rigs?.() || []).filter((m) => m.kind === 'loader' && m.forks), rider = () => rigged().find((m) => m.forks.load?.k === 'gate') || null; let frameT = 0;
@@ -91,7 +100,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
   }
   const left = (sp, k) => sp.want[k] - sp.used[k] - sp.have[k];      // still to be brought there
   // ── You walk yourself: the material goes by the piece, and the orange box is up to you (play/onhand.js) ──
-  const OH = makeOnHand(fence), foot = () => !TH && !still && !!yard.build.foot, onGrass = (k) => loose.reduce((a, q) => a + (q.k === k && !L.shopAt?.(q.x, q.z) ? q.n : 0), 0), bedBy = (x, z) => byTruck(x, z, BED);
+  const OH = makeOnHand(fence), foot = () => !TH && !still && !!yard.build.foot, /** The pounder holds one post, and somebody puts it there (the end of this file). Not in the older games, not for a page that plays by itself. */ byHand = () => !!fence.rig && !TH && vary.on && beatOn && EP.point && !!yard.build.foot, RK = rigKind(fence), calmPosts = () => still && byHand(), /** Calm: everything lies ready, so the posts for the pounder are all there is to pick up. */ takes = (k) => !still || k === RK, onGrass = (k) => loose.reduce((a, q) => a + (q.k === k && !L.shopAt?.(q.x, q.z) ? q.n : 0), 0), bedBy = (x, z) => byTruck(x, z, BED);
   // a corner post belongs to two sides: it is the same post whichever side he starts it from
   const pieceOf = (P, at) => { const o = OH.one(P, at); return o ? { n: o.n, key: o.cp >= 0 ? `${o.cp < 1000 ? `${P.kind === 'drivem' ? 'drive' : P.kind}:-1:-1` : keyOf(P)}:${o.cp}` : null } : { n: Object.fromEntries((USES[P.kind] || []).map((k) => [k, want(P)?.[k] || 0])), key: keyOf(P) }; };
   /** How many of a kind this piece of work can be given where it is, arms and all. */
@@ -99,7 +108,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
   /** Lying where he works, or on the way to it. What fell off the truck further back (play/shed.js) is there for whoever goes and gets it, but the work never waits for it: then it is lost, and the crew brings more. */
   const by = (q) => !L.shopAt?.(q.x, q.z) && (!EP.point || hypot(q.x - S.truck.x, q.z - S.truck.z) < 150 || spots.some((sp) => hypot(q.x - sp.x, q.z - sp.z) < 150));
   /** Is there any left to bring? */
-  const anyLeft = (k, sp) => onTruck[k] > 0 || L.rest?.[k] > 0 || arm?.k === k || trip?.k === k || L.pal?.(k)?.k === k || loose.some((q) => q.k === k && by(q)) || spareAt(k, sp);
+  const anyLeft = (k, sp) => onTruck[k] > 0 || L.rest?.[k] > 0 || arm?.k === k || trip?.k === k || L.pal?.(k)?.k === k || onForks(k) > 0 || loose.some((q) => q.k === k && by(q)) || spareAt(k, sp);
   function shortOf(P, at) { const { n, key } = pieceOf(P, at); if (key && did.has(key)) return null; for (const k of KINDS) if (n[k] && reach(P, at, k) < n[k] && anyLeft(k, spots[spotOf[P.side.i]])) return k; return null; }
   /** Host: it is used up, nearest pile first, then the box, then the truck beside it. */
   function spend(P, at, n) {
@@ -128,7 +137,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
   const strip = document.createElement('div'); strip.id = 'grab'; strip.style.cssText = 'position:fixed;left:50%;bottom:calc(11vh + 44px);transform:translateX(-50%);display:flex;gap:10px;padding:8px 10px;border-radius:14px;background:rgba(20,24,28,.55);transition:opacity .2s;opacity:0;pointer-events:none;z-index:5';
   const tiles = KINDS.map((k) => { const d = document.createElement('div'); d.style.cssText = 'width:76px;height:76px;border-radius:10px;background:rgba(255,255,255,.12);border:3px solid transparent;display:flex;align-items:center;justify-content:center;transition:transform .15s,opacity .2s;cursor:pointer;position:relative'; const c = pic(k, 64); c.style.cssText = 'width:64px;height:64px'; d.append(c); const n = document.createElement('small'); n.style.cssText = 'position:absolute;bottom:2px;right:6px;font:700 13px Arial;color:#fff;text-shadow:0 1px 3px #000'; d.append(n); d.onpointerdown = (e) => { e.preventDefault(); e.stopPropagation(); pick = KINDS.indexOf(k); tap = true; manual = true; }; strip.append(d); return { d, n, k }; });
   document.body.append(strip);
-  let gid = 0, weave = 0, shownT = 0; const picked = new Set();
+  let gid = 0, weave = 0, shownT = 0; const picked = new Map();
   let pick = 0, tap = false, holdT = 0, arm = null, wheel = 0, loose = [], hand = 0, helperOn = false, hT = 0, trip = null, trips = { me: 0, helper: 0 }, calmFilled = false, lastE = false, manual = false, heavy = false, lastH = 0, rush = 0;
   addEventListener('wheel', (e) => { if (strip.style.opacity === '1') wheel += Math.sign(e.deltaY); }, { passive: true }); addEventListener('keydown', (e) => { if (e.code === 'KeyQ' && !e.repeat && !menu && strip.style.opacity === '1') wheel += 1; });
   /** Temp fence: how many of these can go on the fence now, less what the other one has in their arms. */
@@ -194,7 +203,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
     g.position.set(x, EP.point ? world.y?.(x, z) || 0 : 0, z); g.rotation.y = h; scene.add(g); const q = { id, k, n, g, x, z, h }; loose.push(q); return q;
   }
   // ── Point at it (?point=1, play/aim.js and play/grabs.js) ── one piece at a time off the grass, and a menu at the storage places: the orange boxes, and one orange pad beside the trailer
-  let menu = null, padAt = null, padG = null, padKey = '', beds = [], bedKey = ''; const PT = EP.point ? (TH ? () => true : foot) : null;
+  let menu = null, padAt = null, padG = null, padKey = '', beds = [], bedKey = ''; const PT = EP.point ? (TH ? () => true : () => foot() || calmPosts()) : null;
   /** Temp fence: what lies on the trailer is pointed at from either side of it, where it lies (play/temp.js): the middle and half the size of its place, seen from above. */
   const DECK = { panel: [0, -2.9, 4.2, 5.2], pipe: [0, 3.72, 4.2, 0.4], posts: [2.1, 4.95, 2.1, 0.8], mesh: [2.1, 6.75, 2.1, 0.75], concrete: [-2.1, 5.7, 2.1, 1.5], gate: [-3.4, 1.7, 0.9, 0.9] };      // the first things he needs on the curb side. The gate stands along all of the road side, but he takes it by its wheel end: the rest of that side is panels
   /** The pad: on the grass or the road beside the trailer, on the side toward the house when there is room, clear of the truck's door and the machines' steps. */
@@ -221,9 +230,45 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
   /** Things go onto the truck now: at the shop, or the fence is up and he clears the yard (play/shopload.js). */
   const onto = () => L.shop || L.tidy;
   const stockAt = (p, k) => (p.sp ? p.sp.have[k] : onTruck[k]);
-  /** Both reached for the last one in the same moment: the host had it, so the friend's arms give it back, his and nobody else's. Host: deny (n: the number of who asked, c: how many). Friend: lose. */
-  let denied = '', denials = {}; const deny = (n, k, c = 1) => { if (!KINDS.includes(k)) return; denials[n] = `${n}:${(+(denials[n] || '').split(':')[1] || 0) + c}:${k}`; denied = Object.values(denials).join(); };
-  function lose(all, no = 1) { const x = !host && all && all.split(',').find((q) => q.startsWith(`${no}:`)); if (!x || x === denied) return; const [, n, k] = x.split(':'), was = +denied.split(':')[1] || 0; denied = x; if (arm?.k !== k) return; arm.n -= max(1, +n - was); if (arm.n <= 0) { arm = null; st.carry = null; st.pose = 'idle'; } emit('handsFull', { x: st.x, y: 4, z: st.z, q: 0.3 }); }
+  // ── Who has what ── the host keeps the count of every piece. A friend takes and puts down at once on his own page and asks for it (tell); what he has in his arms and on the forks comes by itself, a moment later, and
+  // on a slow line much later. Until it is here the host goes by what was asked for (hands). So no piece is nowhere, none is in two places, and it does not matter how many players there are.
+  const hands = {}, rig1 = me.machines?.find?.((m) => m.kind === 'loader' && m.forks) || null, frame1 = (k) => !!SG && k === 'gate', mateOf = (no) => duo?.mates?.find((m) => m.n === no) || null;
+  const onF = () => { const F = rig1?.forks.load; return F && !frame1(F.k) ? F : null; }, sayF = () => { const F = onF(); return F ? `${F.k}:${F.n}` : ''; }, sayA = (m) => `${m?.me?.c || ''}:${m?.me?.n || 0}`, bump = (o, k, n) => { o[k] = (o[k] || 0) + n; };
+  /** Host: what friend no asked for since his own page last said what he has. arm, fork: { kind: pieces }. owes: he took it, and somebody else had it already (deny). k: what he picked up last. put: where he put something last. */
+  function handsOf(no) { const h = hands[no] ||= { arm: {}, fork: {}, owes: {}, k: null, put: '', said: sayA(mateOf(no)), had: sayF() }, a = sayA(mateOf(no)), f = sayF(); if (h.said !== a) { h.said = a; h.arm = {}; } if (h.had !== f) { h.had = f; h.fork = {}; } return h; }
+  const moved = (no, k, n, fork) => { if (!no || !n || frame1(k)) return; const h = handsOf(no); bump(fork ? h.fork : h.arm, k, n); if (n > 0) { if (fork) h.put = 'f'; else h.k = k; } };
+  /** Before anything given back: what is in the arms of m (one of duo.mates), { kind: pieces }. Two kinds can look the same in somebody's arms, a gate and a panel: then what he picked up last says it. */
+  const inArms = (m) => { const h = host ? handsOf(m.n) : null, c = m.me?.c, o = {}, k = m.me?.n > 0 ? (h?.k && CARRY[h.k] === c ? h.k : KINDS.find((q) => CARRY[q] === c && total[q] > 0) || KINDS.find((q) => CARRY[q] === c)) : null; if (k) o[k] = m.me.n; if (h) for (const q in h.arm) bump(o, q, h.arm[q]); return o; };
+  const owed = (k, fork) => { let n = 0; if (host) for (const m of duo?.mates || []) if ((m.machine === rig1 && !!rig1) === fork) n += handsOf(m.n).owes[k] || 0; return n; };
+  /** How many of a kind the others have in their arms, and how many lie on the forks, whoever drives them. */
+  const others = (k) => (!duo?.mates ? L.held?.(k) || 0 : max(0, duo.mates.reduce((a, m) => a + max(0, inArms(m)[k] || 0), 0) - owed(k, false)));
+  function onForks(k) { const F = onF(); let n = F?.k === k ? F.n : 0; if (host) for (const no in hands) n += handsOf(+no).fork[k] || 0; return max(0, n - owed(k, true)); }
+  /** What the crew has in its hands: the helper on his way with an armful, and whoever brings posts for the pounder. */
+  const withCrew = (k) => (trip?.k === k ? trip.n : 0) + (k === RK && fence.rig ? Object.values(pound.hand).reduce((a, n) => a + (n > 0 ? n : 0), 0) : 0);
+  function setForks(k, n) { rig1.forks.load = n > 0 ? { k, n } : null; }
+  /** Host, every step. He got off the machine before his page could say what he did with the forks: they are as he left them. */
+  function reckon() {
+    for (const no in hands) { const h = handsOf(+no), L1 = Object.entries(h.fork).filter((q) => q[1]).sort((a, b) => a[1] - b[1]); if (!L1.length || !rig1 || mateOf(+no)?.machine === rig1) continue; for (const [k, n] of L1) { const F = onF(); setForks(k, (F?.k === k ? F.n : 0) + n); } h.fork = {}; h.had = sayF(); }
+  }
+  /** Host: n of a kind that a friend put somewhere, and never had: they come off again, where he put them first. */
+  function strike(k, n, put = '') {
+    const F1 = ['f', () => { const F = onF(), u = F?.k === k ? min(n, F.n) : 0; n -= u; if (u) setForks(k, F.n - u); }], T1 = ['t', () => { const u = min(n, onTruck[k]); onTruck[k] -= u; n -= u; if (u) L.refresh(); }], B1 = spots.map((sp, i) => [`s${i}`, () => { const u = min(n, sp.have[k]); sp.have[k] -= u; n -= u; if (u) show(sp); }]), P1 = loose.filter((q) => q.k === k).map((q) => [`p${q.id}`, () => { const u = min(n, q.n); n -= u; less(q, u); }]);
+    for (const [, go] of [T1, ...B1, ...P1, F1].sort((a, b) => (b[0] === put) - (a[0] === put))) if (n > 0) go();
+  }
+  /** On the ground beside whoever put it there. */
+  const layBy = (k, n, x, z, h) => { const [u, v] = EP.fit?.({ k, n }, x, z, h) || [x, z]; return heapUp(k, n, u, v, h); };
+  /** Both reached for the last one in the same moment: the host had it, so the friend gives it back, he and nobody else. Host: deny (n: the number of who asked, c: how many of k; k 'full': the truck took no more of what he put on, 'crew': the yard crew took what he had). Friend: lose. */
+  let denied = '', heardX = null; const denials = {}, lost = {}, deny = (n, k, c = 1) => { if (!n || !(c > 0) || !EP.point || frame1(k) || !(k === 'full' || k === 'crew' || KINDS.includes(k))) return; bump(denials, `${n}:${k}`, c); if (KINDS.includes(k)) bump(handsOf(n).owes, k, c); denied = Object.entries(denials).map(([q, v]) => { const [a, b] = q.split(':'); return `${a}:${v}:${b}`; }).join(); };
+  function lose(all, no = 1) {
+    if (host || all == null || all === heardX) return; const first = heardX === null; heardX = all;      // first: he has only just come in. That was about what somebody with his number had before him
+    const crew = all.split(',').some((q) => { const [a, v, k] = q.split(':'); return +a === no && k === 'crew' && +v > (lost.crew || 0); });
+    for (const q of all.split(',')) {
+      const [a, v, k] = q.split(':'); if (!k || +a !== no) continue; const n = +v - (lost[k] || 0); lost[k] = +v; if (first || n <= 0) continue;
+      if (k === 'full') { emit('digNote', { text: 'The truck is full. The rest lies beside it', who: 'you' }); continue; } if (k === 'crew') continue;
+      const u = arm?.k === k ? min(arm.n, n) : 0; if (u) { arm.n -= u; if (arm.n <= 0) letGo(); } const F = me.on === rig1 ? onF() : null, w = F?.k === k ? min(F.n, n - u) : 0; if (w) setForks(k, F.n - w);
+      tell({ dn: [k, u, w, n - u - w] }); emit('handsFull', { x: st.x, y: 4, z: st.z, q: 0.3 }); if (u + w) emit('digNote', { text: crew ? 'The yard crew took what you had' : `Somebody got to ${u + w === 1 ? 'that one' : 'those'} first`, who: 'you' });      // the last number: he had put it somewhere already. The host takes it off there
+    }
+  }
   /** One more of a kind in his arms. */
   function gain(k, n = 1) { if (!arm) return carry(k, n); arm.n += n; emit('carryGrab', { x: st.x, y: 3, z: st.z, q: 0.4 }); }
   /** On the grass, joined to a pile of the same kind when it lands on one. */
@@ -243,7 +288,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
     for (const t of tiles) { const i = menu.kinds.indexOf(t.k), on = i === menu.i; t.d.style.display = i < 0 ? 'none' : 'flex'; if (i < 0) continue; const c = stockAt(menu.p, t.k); t.d.style.opacity = c ? '1' : '0.3'; t.d.style.borderColor = on ? AIM.color.material : 'transparent'; t.d.style.transform = on ? 'scale(1.1)' : ''; t.d.style.boxShadow = on ? `0 0 18px ${AIM.color.material}` : ''; t.n.textContent = c ? String(c) : ''; }
   }
   const digit = (e) => { const n = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1]; if (menu && n && !e.repeat && menu.kinds[n - 1]) menu.i = n - 1; }; if (EP.point) addEventListener('keydown', digit);
-  const lift = (q) => { loose = loose.filter((o) => o !== q); q.g.removeFromParent(); picked.add(q.id); tell({ g: q.id }); };
+  const lift = (q) => { loose = loose.filter((o) => o !== q); q.g.removeFromParent(); picked.set(q.id, performance.now()); tell({ g: q.id, k1: q.k, n1: q.n }); };
   function spill(k, n, ahead = -1.6) { if (n <= 0) return; const side = ahead < 0 ? 1.4 : 0, h = st.heading; let x = st.x - sin(st.heading) * ahead + cos(st.heading) * side, z = st.z - cos(st.heading) * ahead - sin(st.heading) * side; if (EP.point) { const p = (ahead > 0 && EP.put) || EP.fit?.({ k, n }, x, z, h) || [x, z]; [x, z] = p; if (host) slideIn(heapUp(k, n, x, z, h), p.from); else tell({ p: [k, n, x, z, h] }); emit('thud', { x: st.x, y: 0.4, z: st.z, q: 0.5 }); return; } if (host) lay(k, n, x, z, h); else tell({ p: [k, n, x, z, h] }); emit('thud', { x: st.x, y: 0.4, z: st.z, q: 0.5 }); }
   const nearLoose = () => (arm || st.carry || me.on ? null : loose.find((q) => hypot(q.x - st.x, q.z - st.z) < 3.8));
   function carry(k, n) { arm = { k, n }; st.carry = CARRY[k]; st.pose = 'carry'; emit('carryGrab', { x: st.x, y: 3, z: st.z, q: 0.6 }); }
@@ -264,14 +309,14 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
   /** One of them is on the fence now: which box's share that was. */
   function placed(k, side) { const s0 = spots[spotOf[side.i]], sp = s0.want[k] > s0.used[k] ? s0 : spots.find((q) => q.want[k] > q.used[k]) || s0; sp.used[k]++; show(sp); tell({ us: spots.indexOf(sp), k }); }
   /** Temp fence: none of a kind left anywhere and the fence still wants some (it flew off somewhere): the crew brings more, and it costs. Never stuck. */
-  let gone = 0; function stock1() { if (!host || !helperOn || (gone += 1 / 60) < 2) return; gone = 0; for (const k of KINDS) { const pk = L.pal?.(k)?.k; const n = openFor(fence, k).length; if (!n || from(k) || L.rest?.[k] > 0 || arm?.k === k || trip?.k === k || pk === k) continue; onTruck[k] += k === 'mesh' ? 1 : n; carrying(); L.extra += 60; yard.build.money -= 60; emit('digNote', { text: `The crew brought more ${WORD[k].replace('the ', '')}. -$60`, who: 'you' }); } }
+  let gone = 0; function stock1() { if (!host || !helperOn || (gone += 1 / 60) < 2) return; gone = 0; for (const k of KINDS) { const pk = L.pal?.(k)?.k; const n = openFor(fence, k).length; if (!n || from(k) || L.rest?.[k] > 0 || arm?.k === k || trip?.k === k || pk === k || onForks(k) > 0) continue; onTruck[k] += k === 'mesh' ? 1 : n; carrying(); L.extra += 60; yard.build.money -= 60; emit('digNote', { text: `The crew brought more ${WORD[k].replace('the ', '')}. -$60`, who: 'you' }); } }
   const L = {
     /** What stands in the orange boxes, by how it is drawn (play/loosebox.js): { id, x, z, hx, hz, rot, top }. */ heaps,
     spots, spotOf, need, total, onTruck, trips, extra: 0, gain, /** A slide gate's frame rides along: nobody loads it by hand (play/shopload.js). */ frame: !!SG,
     /** For a yard that stays as it is overnight (play/site.js): what lies in every box, with what lies about or is in his arms in the nearest one, and which pieces have had their material. */
-    kept() { const H = spots.map((s) => ({ ...s.have })), add = (k, n, x, z) => { if (L.shopAt?.(x, z)) return; let b = 0; spots.forEach((s, i) => { if (hypot(s.x - x, s.z - z) < hypot(spots[b].x - x, spots[b].z - z)) b = i; }); if (hypot(spots[b].x - x, spots[b].z - z) < 300) H[b][k] += n; }; for (const q of loose) add(q.k, q.n, q.x, q.z); if (arm) add(arm.k, arm.n, st.x, st.z); return H; }, get did() { return [...did]; }, set did(a) { did.clear(); for (const k of a) did.add(k); spots.forEach(show); },
+    kept() { const H = spots.map((s) => ({ ...s.have })), add = (k, n, x, z) => { if (L.shopAt?.(x, z)) return; let b = 0; spots.forEach((s, i) => { if (hypot(s.x - x, s.z - z) < hypot(spots[b].x - x, spots[b].z - z)) b = i; }); if (hypot(spots[b].x - x, spots[b].z - z) < 300) H[b][k] += n; }; for (const q of loose) add(q.k, q.n, q.x, q.z); if (arm) add(arm.k, arm.n, st.x, st.z); if (fence.rig) for (const n of Object.values(pound.hand)) if (n > 0) add(RK, n, ...jx1); /* and what the helper and the hired men have in their hands for the pounder */ return H; }, get did() { return [...did]; }, set did(a) { did.clear(); for (const k of a) did.add(k); spots.forEach(show); },
     // ── Point at it ── what play/grabs.js and play/aim.js ask for
-    get ready() { return (helperOn || L.road) && !still; }, get menu() { return menu; },
+    get ready() { return (helperOn || L.road) && (!still || calmPosts()); }, get menu() { return menu; },
     /** Can he take one more of these? true, 'full', or 'other': there is something else in his hands. */
     /** How many of a kind one man carries at the most. */ most(k) { return ARM[k][1]; },
     room(k) { return arm ? (arm.k !== k ? 'other' : arm.n < ARM[k][1] || 'full') : st.carry ? 'other' : true; },
@@ -280,7 +325,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
     fell(k, x, z, h) { return lay(k, 1, ...middle({ k, n: 1 }, x, z, h), h); },
     takeOne(q) { less(q); tell({ g1: q.id, k1: q.k }); gain(q.k); return true; },
     /** The storage places: each orange box as big as it is painted, and the pad beside the trailer. */
-    places() { if (!L.ready || !(foot() || PT?.())) return []; const T0 = pad(); return [...spots.map((sp, i) => ({ key: `store:${i}`, sp, x: sp.x, z: sp.z, h: sp.h, w: BOX.w, d: BOX.d, any: KINDS.some((k) => sp.have[k] > 0) })), ...(!onto() || (arm && rides(arm.k)) ? [{ ...T0, trailer: onto(), any: !TH && !L.tidy && KINDS.some((k) => onTruck[k] > 0 && !(SG && k === 'gate')) }] : []), ...(onto() ? bedPads().filter((p) => !overGate(arm?.k) || p.key.endsWith(':back')).map((p) => ({ ...p, any: false })) : [])]; },
+    places() { if (!L.ready || !(foot() || PT?.())) return []; const T0 = pad(); return [...spots.map((sp, i) => ({ key: `store:${i}`, sp, x: sp.x, z: sp.z, h: sp.h, w: BOX.w, d: BOX.d, any: KINDS.some((k) => sp.have[k] > 0 && takes(k)) })), ...(still && !(onTruck[RK] > 0) ? [] : !onto() || (arm && rides(arm.k)) ? [{ ...T0, trailer: onto(), any: !TH && !L.tidy && KINDS.some((k) => onTruck[k] > 0 && takes(k) && !(SG && k === 'gate')) }] : []), ...(onto() ? bedPads().filter((p) => !overGate(arm?.k) || p.key.endsWith(':back')).map((p) => ({ ...p, any: false })) : [])]; },
     /** At the shop: where to go with this, the nearest spot for it. */
     spotFor(k = null, x = st.x, z = st.z) { const R = !!k && rides(k), P = R && PT?.() ? [pad()] : bedPads().filter((p) => !overGate(k) || p.key.endsWith(':back')), b = [...P].sort((p, q) => hypot(p.x - x, p.z - z) - hypot(q.x - x, q.z - z))[0] || trailer.state; return [b.x, 5, b.z, R ? 'Trailer' : 'Truck']; },      // temp fence: everything is taken off the trailer itself, the pad is only for putting it back
     canStore: (c) => !!BACK[c], /** Swinging a post or a pipe round: let go now and one of them flies. */ get flying() { return !!arm && (arm.k === 'posts' || arm.k === 'pipe') && !!L.swing && abs(you()?.pipe?.om || 0) > 2.4; }, /** Is Space held down? (play/aim.js) */ swing: false,
@@ -288,11 +333,11 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
     decks() { if (!TH || !L.ready || L.shop) return []; const s = trailer.state; return Object.entries(DECK).filter(([k]) => onTruck[k] > 0).map(([k, [x, z, a, b]]) => { const p = trailer.spot(x, z); return { k, n: onTruck[k], obj: onDeck(k), zone: { ...zoneAt(p.x, p.z, AIM.round), h: s.heading, c: cos(s.heading), s: sin(s.heading), a, b, top: 3, spot: false } }; }); }, fromDeck(k) { const why = L.room(k); if (why !== true) return why; if (onTruck[k] <= 0) return 'none'; takeOff(k, 1); gain(k); return true; },
     /** What he carries goes in the box, or back on the truck. */
     storeIn(p) {
-      const k = arm ? arm.k : BACK[st.carry], n = arm ? arm.n : 1; if (!k) return 'other'; const fit = p.sp ? min(n, roomFor(p.sp, k)) : L.shop && L.space ? L.space(k, n) : n;
+      const k = arm ? arm.k : BACK[st.carry], n = arm ? arm.n : 1; if (!k) return 'other'; const fit = p.sp ? min(n, roomFor(p.sp, k)) : L.space ? L.space(k, n) : n;
       if (fit < n && !p.sp) emit('digNote', { text: `The truck is full${fit ? '. You still have some' : ''}`, who: 'you' }); else if (fit < n) emit('digNote', { text: `That box is full of ${WORD[k].replace('the ', '')}${fit ? '. You still have some' : ''}`, who: 'you' }); if (!fit) return true; if (p.sp) drop(p.sp, k, fit); else { onTruck[k] += fit; tell({ t: k, n: fit }); L.refresh(); emit('carryGrab', { x: st.x, y: 3, z: st.z, q: 0.5 }); }
       if (arm && fit < n) arm.n -= fit; else { arm = null; st.carry = null; st.pose = 'idle'; } return true;
     },
-    openMenu(p) { const kinds = KINDS.filter((k) => stockAt(p, k) > 0 && !(SG && k === 'gate')); if (!kinds.length) return 'none'; const lk = yard.lacking, nx = lk && kinds.includes(lk) ? lk : p.sp ? null : nextNeed(); menu = { key: p.key, p, kinds, i: max(0, kinds.indexOf(nx)) }; wheel = 0; tap = false; emit('carryGrab', { x: st.x, y: 3, z: st.z, q: 0.25 }); return true; },
+    openMenu(p) { const kinds = KINDS.filter((k) => stockAt(p, k) > 0 && takes(k) && !(SG && k === 'gate')); if (!kinds.length) return 'none'; const lk = pound.empty && pound.near(60) ? RK : yard.lacking, nx = lk && kinds.includes(lk) ? lk : p.sp ? null : nextNeed(); menu = { key: p.key, p, kinds, i: max(0, kinds.indexOf(nx)) }; wheel = 0; tap = false; emit('carryGrab', { x: st.x, y: 3, z: st.z, q: 0.25 }); return true; },
     closeMenu() { menu = null; },
     /** While it is open he walks as always. Q and R choose (a pad: LB and RB or the d-pad), or the mouse wheel, or a number. E or Space takes one and held down keeps taking. It closes when he walks off or points away (play/aim.js). Answers why not, when he can't take it. */
     menuStep(input) {
@@ -323,27 +368,27 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
       next() { for (const k of FIRST) { if (!open(k)) continue; const a = from(k); if (a) return { ...a, k, say: T.name(k), text: `${a.text} the ${WORD[k].replace('the ', '')} ${a.off}` }; } return null; },
     },
     /** What this piece of work still waits for at its spot: the first kind short, or null. None of it left anywhere: null, and the crew brings more when it starts (begin). */
-    short(P, at = null) { if (TH || !P || !USES[P.kind] || still) return null; if (foot()) return shortOf(P, at); if (did.has(keyOf(P))) return null; const sp = spots[spotOf[P.side.i]], n = want(P); for (const k of USES[P.kind]) if (sp.have[k] < n[k]) { if (onTruck[k] > 0 || L.rest?.[k] > 0 || arm?.k === k || trip?.k === k || L.pal?.(k)?.k === k || loose.some((q) => q.k === k && by(q)) || spareAt(k, sp)) return k; }
+    short(P, at = null) { if (TH || !P || !USES[P.kind] || still || (P.kind === 'drivem' && byHand())) return null; if (foot()) return shortOf(P, at); if (did.has(keyOf(P))) return null; const sp = spots[spotOf[P.side.i]], n = want(P); for (const k of USES[P.kind]) if (sp.have[k] < n[k]) { if (onTruck[k] > 0 || L.rest?.[k] > 0 || arm?.k === k || trip?.k === k || L.pal?.(k)?.k === k || onForks(k) > 0 || loose.some((q) => q.k === k && by(q)) || spareAt(k, sp)) return k; }
       return null; },
     /** It starts: its own stuff comes off the pile. */
-    begin(P, at = null) { if (TH || !P || !USES[P.kind]) return; if (foot() || at) { const { n, key } = pieceOf(P, at); if (!key || did.has(key)) return; did.add(key); const cp = key.split(':')[3]; tell({ b: [P.kind, P.side.i, P.run?.id ?? -1, cp === undefined ? -1 : +cp, at?.x ?? 0, at?.z ?? 0] }); if (host && !still) spend(P, at, n); return; } const key = keyOf(P); if (did.has(key)) return; did.add(key); tell({ b: [P.kind, P.side.i, P.run?.id ?? -1] }); const sp = spots[spotOf[P.side.i]], n = want(P); if (host && !still) for (const k of USES[P.kind]) if (sp.have[k] < n[k]) { sp.have[k] = n[k]; L.extra += 60; yard.build.money -= 60; emit('digNote', { text: `The crew brought more ${WORD[k]}. -$60`, who: 'you' }); }      // none left anywhere: never stuck, it just costs
+    begin(P, at = null) { if (TH || !P || !USES[P.kind]) return; const mach = P.kind === 'drivem' && byHand(); /* that post was counted when it went into the pounder */ if (foot() || at) { const { n, key } = pieceOf(P, at); if (!key || did.has(key)) return; did.add(key); const cp = key.split(':')[3]; tell({ b: [P.kind, P.side.i, P.run?.id ?? -1, cp === undefined ? -1 : +cp, at?.x ?? 0, at?.z ?? 0] }); if (host && !still && !mach) spend(P, at, n); return; } if (mach) return; const key = keyOf(P); if (did.has(key)) return; did.add(key); tell({ b: [P.kind, P.side.i, P.run?.id ?? -1] }); const sp = spots[spotOf[P.side.i]], n = want(P); if (host && !still) for (const k of USES[P.kind]) if (sp.have[k] < n[k]) { sp.have[k] = n[k]; L.extra += 60; yard.build.money -= 60; emit('digNote', { text: `The crew brought more ${WORD[k]}. -$60`, who: 'you' }); }      // none left anywhere: never stuck, it just costs
       for (const k of USES[P.kind]) { const u = min(sp.have[k], n[k]); sp.have[k] -= u; sp.used[k] += u; } show(sp); },
     /** Is there a wheelbarrow with wet concrete near enough to him to set posts from? */
     get mixNear() { return foot() && wet().some((q) => hypot(q.x - st.x, q.z - st.z) < PILE); },
     /** An armful goes down on the grass beside him when he starts work: from there it counts. */
     get armful() { return (foot() || !!PT?.()) && !!arm; }, putDown() { if (!(foot() || PT?.()) || !arm) return; const a = arm; arm = null; st.carry = null; st.pose = 'idle'; holdT = -1; spill(a.k, a.n); },
     /** He came to the next bay of a stretch, or the machine to its next post: what is it short of there? null: it is taken off the pile, carry on. */
-    feed(P, at) { if (!foot() || !(P.kind === 'board' || P.kind === 'stringer' || P.kind === 'drivem')) return null; const k = shortOf(P, at); if (!k) L.begin(P, at); return k; },
+    feed(P, at) { if (P.kind === 'drivem' && byHand()) { L.begin(P, at); return null; } if (!foot() || !(P.kind === 'board' || P.kind === 'stringer' || P.kind === 'drivem')) return null; const k = shortOf(P, at); if (!k) L.begin(P, at); return k; },
     /** A stretch came back down (fence/passes/down.js): what hung on it goes back to its box, so it can always be put up again. Everybody forgets it was begun, the host moves the count. */
     returned(run) {
       const i = run.side, sp = spots[spotOf[i]], n = runNeed[run.id]; for (const key of [...did]) { const [kind, side, id, cp] = key.split(':'); if (Number(side) !== i || Number(id) !== run.id) continue; did.delete(key); const m = cp === undefined ? n : OH.unit(kind) || {}; if (host) for (const k of USES[kind] || []) { const u = min(sp.used[k], m[k] || 0); sp.used[k] -= u; sp.have[k] += u; } } show(sp);
     },
     /** The run in the truck is over and the machine is off: the crew can start bringing things. */
-    start() { helperOn = true; if (still && !calmFilled) { calmFilled = true; for (const sp of spots) for (const k of KINDS) { const n = takeOff(k, left(sp, k)); sp.have[k] += n; show(sp); } } },
+    start() { helperOn = true; if (still && host && !calmFilled) { /* the host's page alone: everybody else's hears the count from it */ calmFilled = true; for (const sp of spots) for (const k of KINDS) { const n = takeOff(k, left(sp, k)); sp.have[k] += n; show(sp); } } },
     step(input) {
-      frameStep();
+      if (host) reckon(); frameStep(); jaws(input);
       if (EP.point) { slides(); if (padG) padG.visible = hypot(trailer.state.x - padAt.tx, trailer.state.z - padAt.tz) < 1.5 && (onto() ? !!arm && rides(arm.k) : !TH || !!arm); for (const p of beds) p.g.visible = onto() && (!TH || !arm); }
-      const U = input.use, busy = st.busy || yard.working || !!st.path, ok = !me.on && !busy && (helperOn || L.road) && !still, m = you()?.mode;
+      const U = input.use, busy = st.busy || yard.working || !!st.path, ok = !me.on && !busy && (helperOn || L.road) && (!still || calmPosts()), m = you()?.mode;
       // knocked over: the mayhem throws what was in his hands, the rest of the armful lies where he went down
       const lent = !!yard.build.lent; if (arm && ((!lent && st.carry !== CARRY[arm.k]) || m === 'floppy' || m === 'inHole')) { const n = arm.n - (FLUNG[arm.k] || 0); if (st.carry === CARRY[arm.k]) st.carry = null; spill(arm.k, n); arm = null; }
       if (arm && (arm.k === 'mesh' || arm.k === 'gate') && input.honk?.pressed && !L.goose?.()) input.honk.pressed = false;      // no second man on this one
@@ -354,7 +399,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
 // on the skid steer: E sets the bundle down in a box, puts it back on the truck, or scoops a pile up off the grass
       const FK = me.on?.kind === 'loader' && me.on.tool === 'forks' && !me.hopping && (helperOn || L.shop) && (!still || SG) && !busy && !L.tied?.() ? me.on : null, F = FK?.forks, tipF = F?.tip(); if (F) F.onSlide = slide;
       if (SG && F?.load?.k === 'gate') { if (U.pressed && forkAtTruck(FK) && !lineUp(fence, SG, FK).ok) { F.load = null; U.pressed = false; emit('carryGrab', { x: st.x, y: 3, z: st.z, q: 0.6 }); } }      // back on the trailer. Anywhere else E is for getting off, and it stays on the forks
-      else if (F?.load && U.pressed) { const k = F.load.k, sp = inSpot(tipF.x, tipF.z, 2.5) || inSpot(st.x, st.z, 1); if (sp) { const fit = min(F.load.n, roomFor(sp, k)); U.pressed = false; if (fit) { drop(sp, k, fit); F.load.n -= fit; if (F.load.n <= 0) F.load = null; emit('thud', { x: tipF.x, y: 0.4, z: tipF.z, q: 0.7 }); } else emit('digNote', { text: `That box is full of ${WORD[k].replace('the ', '')}`, who: 'you' }); } else if (forkAtTruck(FK)) { const fit = L.shop && L.space ? L.space(k, F.load.n) : F.load.n; U.pressed = false; if (fit < F.load.n) emit('digNote', { text: 'The truck is full', who: 'you' }); if (fit) { onTruck[k] += fit; tell({ t: k, n: fit }); F.load.n -= fit; if (F.load.n <= 0) F.load = null; L.refresh(); emit('carryGrab', { x: st.x, y: 3, z: st.z, q: 0.5 }); } } }
+      else if (F?.load && U.pressed) { const k = F.load.k, sp = inSpot(tipF.x, tipF.z, 2.5) || inSpot(st.x, st.z, 1); if (sp) { const fit = min(F.load.n, roomFor(sp, k)); U.pressed = false; if (fit) { drop(sp, k, fit); F.load.n -= fit; if (F.load.n <= 0) F.load = null; emit('thud', { x: tipF.x, y: 0.4, z: tipF.z, q: 0.7 }); } else emit('digNote', { text: `That box is full of ${WORD[k].replace('the ', '')}`, who: 'you' }); } else if (forkAtTruck(FK)) { const fit = L.space ? L.space(k, F.load.n) : F.load.n; U.pressed = false; if (fit < F.load.n) emit('digNote', { text: `The truck is full${fit ? '. The rest is still on the forks' : ''}`, who: 'you' }); if (fit) { onTruck[k] += fit; tell({ t: k, n: fit }); F.load.n -= fit; if (F.load.n <= 0) F.load = null; L.refresh(); emit('carryGrab', { x: st.x, y: 3, z: st.z, q: 0.5 }); } } }
       else if (F && !F.load && U.pressed) { const q = loose.find((o) => hypot(o.x - tipF.x, o.z - tipF.z) < 5.5); if (q) { F.load = { k: q.k, n: some(q, max(FORKN[q.k], 24)) }; U.pressed = false; emit('carryGrab', { x: tipF.x, y: 2, z: tipF.z, q: 0.6 }); } }
       const forkNear = !!F && !F.load && !L.shop && forkAtTruck(FK) && (!still || onTruck.gate > 0);      // calm: everything lies ready, but the frame of a slide gate still comes on the forks
       const near = forkNear || (!PT?.() && !L.shop && ok && !at && !arm && !st.carry && (EP.on ? myE('strip') : atTruck())); strip.style.opacity = near ? '1' : '0'; strip.style.pointerEvents = near ? 'auto' : 'none';
@@ -395,7 +440,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
       return O;
     },
     hint(K) {
-      if (!helperOn || still) return null; const P = job(), lack = yard.lacking;
+      const ph = helperOn && poundHint(K); if (ph) return ph; if (!helperOn || still) return null; const P = job(), lack = yard.lacking;
       if (TH && arm && !me.on) { if (yard.build.pass) return null; const t = yard.tell(K); return { h: `${t?.text || ''} &nbsp; ${K('E', ((it) => (atTruck() ? `put ${it} back` : inSpot(st.x, st.z) ? `leave ${it} in the box` : `put ${it} down`))(arm.n === 1 ? 'it' : 'them'))}`, mark: t?.mark || null, loud: false }; }
       if (arm && foot()) {
         const at = me.on ? null : yard.build.what?.at, it = arm.n === 1 ? 'it' : 'them', w = WORD[arm.k].replace('the ', ''), inn = inSpot(st.x, st.z), E = K('E', atTruck() ? `put ${it} back` : inn ? `leave ${it} in the box` : `put ${it} down`), bare = (k) => WORD[k].replace('the ', '');
@@ -408,6 +453,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
       const nl = nearLoose(); if (nl && !yard.working) return { h: K('E', `Pick up the ${WORD[nl.k].replace('the ', '')}`), loud: true };
       if (strip.style.opacity === '1') return { h: `${K('E', 'Grab')} &nbsp; ${K('hold E', 'pile on more')} &nbsp; ${K('wheel', 'change')}`, loud: false };
       if (lack && foot()) { const pk = L.pal?.(lack), a = from(lack), w = WORD[lack].replace('the ', ''); if (pk?.k === lack) return { h: `${pk.name} is bringing the ${w}`, loud: false }; if (a) return { h: me.on ? `${K('E', 'Get off')} and get the ${w} ${a.off}` : `${w[0].toUpperCase()}${w.slice(1)} next: grab ${lack === 'gate' ? 'it' : 'some'} ${a.off}`, mark: [a.x, a.y, a.z, w[0].toUpperCase() + w.slice(1)], loud: true }; }
+      if (lack && !onTruck[lack] && onForks(lack) > 0 && me.on !== rig1) { const w = WORD[lack].replace('the ', ''); return { h: `${w[0].toUpperCase()}${w.slice(1)} next: on the skid steer's forks`, mark: [rig1.state.x, 6, rig1.state.z, 'On the forks'], loud: true }; }
       const pk = lack && L.pal?.(lack); if (pk && pk.k === lack) return { h: `${pk.name} is bringing the ${WORD[lack]}`, loud: false };
       if (lack && P && !onTruck[lack] && spareAt(lack, spots[spotOf[P.side.i]])) { const q = spareAt(lack, spots[spotOf[P.side.i]]), inn = inSpot(st.x, st.z, 1) === q; return { h: inn ? K('E', `Pick up the spare ${WORD[lack]}`) : `Bring ${WORD[lack]} from the other orange box`, mark: inn ? null : [q.x, 3, q.z, `Spare ${WORD[lack]}`], loud: true }; }
       const ly = lack && !onTruck[lack] && loose.find((q) => q.k === lack && by(q)); if (ly) return { h: `Go and pick up the ${WORD[lack].replace('the ', '')}`, mark: [ly.x, 3, ly.z, 'On the grass'], loud: true };
@@ -419,7 +465,7 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
     /** On the skid steer: what the forks can do here. */
     forkHint(K) {
       const m = me.on; if (m?.kind !== 'loader' || m.tool !== 'forks' || !(helperOn || L.shop) || (still && !SG)) return null; const F = m.forks, t = F.tip(), UD = K('Space', F.up ? 'forks down' : 'forks up');
-      if (L.shop && F.load) return { h: forkAtTruck(m) ? K('E', 'Put it on the truck') : `${(T ? T.count : count)(F.load.k, F.load.n)} on the forks. Easy on the turns`, mark: L.spotFor(F.load.k, m.state.x, m.state.z), loud: forkAtTruck(m) };
+      if (onto() && F.load && !frame1(F.load.k)) return { h: forkAtTruck(m) ? K('E', 'Put it on the truck') : `${(T ? T.count : count)(F.load.k, F.load.n)} on the forks. Easy on the turns`, mark: L.spotFor(F.load.k, m.state.x, m.state.z), loud: forkAtTruck(m) };
       if (SG && F.load?.k === 'gate') { const o = lineUp(fence, SG, m), why = SG.leaf.rb !== 15 ? 'The rollers go on the posts first. Keep it on the forks' : slideWhy(fence, SG, 'shang'), c = gateAt(fence, SG); return { h: forkAtTruck(m) && !o.ok ? `${K('E', 'Put it back on the trailer')} &nbsp; or drive the frame to the orange outline` : why || (duo && yard.build.ctx?.hands?.(c, 40) ? `Hold it there: whoever is on foot guides it on. Or ${K('E', 'Get off')} and do it yourself` : `${K('E', 'Get off')} and guide it onto the rollers`), mark: o.ok ? null : [c.x, 6, c.z, 'The gate goes here'], loud: !why }; }
       if (F.load) { const k = F.load.k, w = WORD[k].replace('the ', ''), sp = wantsMost(k), inn = inSpot(t.x, t.z, 2.5) || inSpot(st.x, st.z, 1); if (inn) return roomFor(inn, k) ? { h: K('E', `Set the ${w} down in the box`), loud: true } : { h: `This box has enough ${w}`, mark: inn === sp ? null : [sp.x, 3, sp.z, 'Drop here'], loud: true }; return { h: forkAtTruck(m) ? K('E', 'Put it back on the truck') : `${(T ? T.count : count)(k, F.load.n)} on the forks. Easy on the turns`, mark: [sp.x, 3, sp.z, 'Drop here'], loud: false }; }
       if (forkAtTruck(m) && !L.shop) { const k = KINDS[pick]; return { h: onTruck[k] > 0 ? `${K('E', SG && k === 'gate' ? 'Take the gate frame on the forks' : `Fork a bundle of ${WORD[k].replace('the ', '')}`)} &nbsp; ${K('wheel', 'change')}` : 'None of that left on the truck', loud: true }; }
@@ -432,7 +478,19 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
     /** For the pretend player: the picture to pick. */
     pickKind(k) { pick = max(0, KINDS.indexOf(k)); manual = true; },
     /** Host: what the friend did with the load. */
-    apply(d, no = 1) { if (!host || !d) return; if (EP.point) { const c1 = max(1, d.n1 | 0), n1 = d.g1 ? loose.find((o) => o.id === d.g1)?.n || 0 : c1; if (n1 < c1) deny(no, d.k1, c1 - n1); if (d.g1 && !n1) return; if (d.n < 0 && KINDS.includes(d.t) && onTruck[d.t] + d.n < 0) deny(no, d.t, -d.n - onTruck[d.t]); else if (d.n < 0 && d.s != null && spots[d.s] && spots[d.s].have[d.k] + d.n < 0) deny(no, d.k, -d.n - spots[d.s].have[d.k]); } if (d.us != null && spots[d.us] && KINDS.includes(d.k)) { spots[d.us].used[d.k]++; show(spots[d.us]); return; } if (d.t && KINDS.includes(d.t)) { onTruck[d.t] = max(0, onTruck[d.t] + d.n); L.refresh(); } else if (d.s != null && spots[d.s] && KINDS.includes(d.k)) { const sp = spots[d.s]; sp.have[d.k] = max(0, sp.have[d.k] + d.n); show(sp); if (d.n > 0) { trips.pal = (trips.pal || 0) + 1; emit('stack', { x: sp.x, y: 1, z: sp.z, kind: d.k, n: d.n, who: 'pal', far: 1 }); } } else if (d.p && KINDS.includes(d.p[0])) heapUp(...d.p); else if (d.g) { const q = loose.find((o) => o.id === d.g); if (q) { loose = loose.filter((o) => o !== q); q.g.removeFromParent(); } } else if (d.g1) { const q = loose.find((o) => o.id === d.g1); if (q) less(q, max(1, d.n1 | 0)); } else if (d.b) { const [kind, i, r, cp, x, z] = d.b, P = { kind, side: fence.sides[i], run: r >= 0 ? fence.runs[r] : null }; if (cp === undefined) L.begin(P); else L.begin(P, cp < 0 ? { x, z } : { x, z, post: cp < 1000 ? fence.posts[cp] : null, bay: cp >= 1000 && cp < 2000 ? fence.bays[cp - 1000] : null, brace: cp >= 2000 ? fence.braces[cp - 2000] : null }); } },
+    apply(d, no = 0) {      // no: the number of the friend who asks. 0: the host's own page (play/mix.js)
+      if (!host || !d) return; const fork = !!d.f, put = (k, n, where) => { moved(no, k, -n, fork); if (no) handsOf(no).put = where; };
+      if (d.dn) { const [k, u, w, r] = d.dn; if (!no || !KINDS.includes(k)) return; const h = handsOf(no); moved(no, k, -u, false); moved(no, k, -w, true); h.owes[k] = max(0, (h.owes[k] || 0) - u - w - r); if (r > 0) strike(k, r, h.put); return; }      // he gave back what somebody else had first (lose)
+      if (d.j) { moved(no, RK, -1, false); if (pound.empty && pound.left) seat(); else heapUp(RK, 1, +d.x || 0, +d.z || 0, +d.h || 0); /* two at once: the second one lies on the grass beside him */ return; }
+      if (d.us != null && spots[d.us] && KINDS.includes(d.k)) { moved(no, d.k, -1, false); spots[d.us].used[d.k]++; show(spots[d.us]); return; }
+      if (d.t && KINDS.includes(d.t)) {
+        const k = d.t; if (d.n < 0) { const u = min(-d.n, onTruck[k]); moved(no, k, -d.n, fork); deny(no, k, -d.n - u); onTruck[k] -= u; }
+        else { const u = L.space && !frame1(k) ? max(0, L.space(k, d.n)) : d.n, by = mateOf(no)?.state || st; put(k, d.n, 't'); onTruck[k] += u; if (u < d.n) { const q = layBy(k, d.n - u, by.x, by.z, by.heading || 0); if (no) handsOf(no).put = `p${q.id}`; deny(no, 'full'); } } L.refresh();      // others put theirs on in the same moment and it is full: the rest lies beside the truck, where he stands
+      } else if (d.s != null && spots[d.s] && KINDS.includes(d.k)) {
+        const sp = spots[d.s], k = d.k; if (d.n < 0) { const u = min(-d.n, sp.have[k]); moved(no, k, -d.n, fork); deny(no, k, -d.n - u); sp.have[k] -= u; } else { put(k, d.n, `s${d.s}`); sp.have[k] += d.n; } show(sp); if (d.n > 0) { trips.pal = (trips.pal || 0) + 1; emit('stack', { x: sp.x, y: 1, z: sp.z, kind: d.k, n: d.n, who: 'pal', far: 1 }); }
+      } else if (d.p && KINDS.includes(d.p[0])) { const q = heapUp(...d.p); put(d.p[0], d.p[1], `p${q.id}`); }
+      else if (d.g || d.g1) { const q = loose.find((o) => o.id === (d.g || d.g1)), k = q?.k || d.k1, n = d.g ? d.n1 || q?.n || 0 : max(1, d.n1 | 0), u = min(n, q?.n || 0); if (!KINDS.includes(k)) return; moved(no, k, n, fork); deny(no, k, n - u); if (u) less(q, u); }      // g: he took all of a pile, as big as it was on his page. g1: n1 off it
+      else if (d.b) { const [kind, i, r, cp, x, z] = d.b, P = { kind, side: fence.sides[i], run: r >= 0 ? fence.runs[r] : null }; if (cp === undefined) L.begin(P); else L.begin(P, cp < 0 ? { x, z } : { x, z, post: cp < 1000 ? fence.posts[cp] : null, bay: cp >= 1000 && cp < 2000 ? fence.bays[cp - 1000] : null, brace: cp >= 2000 ? fence.braces[cp - 2000] : null }); } },
     /** The whole count, flat, for the link. */
     pack() { const a = KINDS.map((k) => onTruck[k]); for (const sp of spots) a.push(...KINDS.map((k) => sp.have[k]), ...KINDS.map((k) => sp.used[k])); a.push(L.extra); if (L.rest) a.push(...KINDS.map((k) => L.rest[k] || 0)); return a; },
     /** Friend: the host's count. */
@@ -441,15 +499,27 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
     packGround() { const r = (v) => Math.round(v * 10) / 10; return { ...(EP.point ? { hx: denied } : null), hb: [...did].join(), hp: loose.map((q) => [q.id, q.k, q.n, r(q.x), r(q.z), EP.point ? Math.round(q.h * 100) / 100 : r(q.h)].join(':')).join() }; },
     unpackGround(hb, hp) {
       if (host) return; if (hb != null && hb !== L.hb) { L.hb = hb; for (const k of hb.split(',')) if (k) did.add(k); } if (hp == null || hp === L.hp) return; L.hp = hp; const now = new Map(hp.split(',').filter(Boolean).map((s) => { const [id, k, ...v] = s.split(':'); return [+id, [k, ...v.map(Number)]]; }));
-      for (const q of [...loose]) if (!now.has(q.id)) { loose = loose.filter((o) => o !== q); q.g.removeFromParent(); } for (const [id, v] of now) { const q = loose.find((o) => o.id === id); if (q?.took && v[1] > q.n && performance.now() - q.took < 900) { L.hp = null; continue; } if (q && q.n !== v[1]) { loose = loose.filter((o) => o !== q); q.g.removeFromParent(); lay(...v, id); } } for (const [id, v] of now) if (!picked.has(id) && !loose.some((q) => q.id === id)) lay(...v, id);
+      for (const q of [...loose]) if (!now.has(q.id)) { loose = loose.filter((o) => o !== q); q.g.removeFromParent(); } for (const [id, v] of now) { const q = loose.find((o) => o.id === id); if (q?.took && v[1] > q.n && performance.now() - q.took < 900) { L.hp = null; continue; } if (q && q.n !== v[1]) { loose = loose.filter((o) => o !== q); q.g.removeFromParent(); lay(...v, id); } } for (const [id, v] of now) if (!loose.some((q) => q.id === id)) { if (performance.now() - (picked.get(id) ?? -1e9) < 3000) L.hp = null; /* he has just picked it up. Still there after that: there was more of it */ else lay(...v, id); }
     },
-    spareAt, lose,
+    spareAt, lose, others, onForks, withCrew, /** The skid steer's frame of a slide gate is no material. */ onF,
+    /** Host: the yard crew takes what the friends have in their arms, and what one of them has on the forks. */
+    crewTakes() { for (const m of duo?.mates || []) { let c = 0; for (const k of KINDS) { const n = (inArms(m)[k] || 0) + (m.machine === rig1 && rig1 ? onForks(k) : 0) - (m.machine === rig1 ? 0 : handsOf(m.n).owes[k] || 0); if (n > 0) { deny(m.n, k, n); c = 1; } } deny(m.n, 'crew', c); } },
+    /** Host: friend no has left the game, at x, z. What he had in his arms lies there. What was on the forks is still on them. */
+    left(no, x, z, h) {
+      const m = host && mateOf(no); if (!m) return; const H = handsOf(no), A = inArms(m), F = { ...H.fork }, f0 = onF(); if (f0) bump(F, f0.k, f0.n); const his = m.machine === rig1 && !!rig1 || Object.values(H.fork).some(Boolean);
+      for (const k in H.owes) { let n = H.owes[k]; const u = min(n, max(0, A[k] || 0)); if (u) A[k] -= u; n -= u; const w = his ? min(n, max(0, F[k] || 0)) : 0; if (w) F[k] -= w; n -= w; if (n > 0) strike(k, n, H.put); }
+      if (his) { const q = KINDS.find((k) => F[k] > 0); if (q || f0) setForks(q || f0.k, q ? F[q] : 0); } delete hands[no]; for (const k of KINDS) if (A[k] > 0) layBy(k, A[k], x, z, h);
+    }, /** The post in the pounder, for play/grabs.js, play/bring.js and play/gang.js. */ get pound() { return pound; },
     /** The trailer shows what is on it again (after something fell off or went back on). */
     refresh() { carrying(); }, /** Career: what did not fit on the truck and waits at the shop (play/careerplay.js), and is that the only place left with any of k? */ rest: null, atShop: (k) => L.rest?.[k] > 0 && !from(k) && arm?.k !== k && trip?.k !== k,
     dispose() { if (own) letGo(); removeEventListener('keydown', digit); menu = null; unkit(); strip.remove(); padG?.removeFromParent(); for (const p of beds) p.g.removeFromParent(); beds = []; bedKey = ''; for (const q of loose) if (EP.point || L.shopAt?.(q.x, q.z)) q.g.removeFromParent(); for (const sp of spots) sp.g.removeFromParent(); },
   };
   /** The helper's way round the house and every fence that stands (actors/way.js). */
-  function walk(ax, az, bx, bz) { return wayRound(world, ax, az, bx, bz); }
+  function walk(ax, az, bx, bz) {
+    const W = wayRound(world, ax, az, bx, bz); for (let i = 0; i < W.length - 1; i++) { const [x, z] = W[i]; if (world.free(x, z, 0.8)) continue; const p = i ? W[i - 1] : [ax, az], n = W[i + 1];      // a corner nobody can stand on, in the end of a fence: the nearest place with a clear way there and on
+      find: for (let d = 0.5; d <= 5; d += 0.5) for (let k = 0; k < 16; k++) { const u = x + sin(k * Math.PI / 8) * d, v = z + cos(k * Math.PI / 8) * d; if (world.free(u, v, 0.9) && straight(world, ...p, u, v) && straight(world, u, v, ...n)) { W[i] = [u, v]; break find; } } }
+    return W;
+  }
   function helper() {
     const c = help?.hauler; if (!c) return; const p = c.state; hT -= 1 / 60; const away = truckAway(); if (away && trip?.leg === 'truck' && !trip.src && !trip.ly) { trip = null; c.give([{ do: 'idle', secs: 99 }]); }      // Career: the truck is at the shop, or still where the last Project was. He never walks after it
     const go = (to, carry, face) => { const w = walk(p.x, p.z, to[0], to[1]); trip.end = w.at(-1); trip.moved = [p.x, p.z]; trip.still = 0; c.give([...w.map((q) => ({ go: q, carry, run: true })), { do: 'idle', secs: 99, carry, face }]); };
@@ -475,5 +545,62 @@ export function makeLoad({ S, yard, me, truck, trailer, world, scene, help = nul
   function letGo() { if (!arm) return; arm = null; st.carry = null; st.pose = 'idle'; st.armful = 0; }
   /** Host: nothing is left in the orange boxes. */
   function emptied() { for (const sp of spots) { for (const k of KINDS) sp.have[k] = 0; show(sp); } }
+  // ── The post pounder holds one post (M4) ── fence.rig.n: 1 there is one in it, 0 it is empty (duo/drivework.js). A post out of somebody's arms goes in with Space, right under the mast, also while a friend
+  // sits on the machine. The host alone says that it is in: two who set one at the same moment put one in, and the other one lies on the grass. Taking it out of there is the work's own (fence/passes/drive.js).
+  let jT = 0, jx = 0, jz = 0, jv = 99, jn = 1, waitT = 0, quiet = false, dryT = 0; const got = {}; const ins = new Set(); let out = null, stood = null, gone1 = 0, awayT = 0, jx1 = [spots[0]?.x ?? 0, spots[0]?.z ?? 0], spareT = 0;      // out: the post that came out of the pounder and is not in yet. stood: the ones that stand half driven
+  const pound = {
+    /** Does somebody have to load it at all here? */ get on() { return byHand(); }, k: RK, /** Nothing in it, and there is a post left for it. */ get empty() { return byHand() && !pound.away && fence.rig.n === 0 && pound.left > 0; }, /** On no machine, on the trailer or at the shop: nobody loads it there. */ get away() { const R = fence.rig; return !R || !R.m || !!R.aboard; }, /** The post it holds stands in the ground already, part of the way. */ get half() { return !!out; }, get left() { return fence.rig ? rigLeft(fence) : 0; }, /** How many more it can use besides the one that is in it. */ get need() { return pound.away ? 0 : max(0, pound.left - (fence.rig.n === 1 && !out ? 1 : 0)); }, /** How many of those are on their way, or in somebody's hands. not: his own do not count. */ due: (not = '') => Object.entries(got).reduce((a, [k, v]) => a + (k === not ? 0 : +v || 0), 0), at: () => jawsAt(fence.rig),
+    /** It stands: nobody sets a post in a machine that rolls. */ get still() { return jv < 1.5; }, near: (r) => !!fence.rig && hypot(fence.rig.x - st.x, fence.rig.z - st.z) < r, get takes() { return pound.empty && pound.still && jT > waitT; },
+    /** One out of his arms goes in. */
+    set() { if (arm?.k !== RK) return 'other'; if (!pound.takes) return true; if (--arm.n <= 0) { arm = null; st.carry = null; st.pose = 'idle'; } quiet = true; emit('carryGrab', { x: st.x, y: 3, z: st.z, q: 0.6 }); if (host) seat(); else { waitT = jT + 1.5; tell({ j: 1, x: st.x, z: st.z, h: st.heading }); } return true; },
+    // Host: for the helper (play/bring.js) and a hired man (play/gang.js). from: the nearest place with a post, also the ones a box keeps for its own fence: they are all for this fence. take: up to n off it, and how many that were. put: into the pounder, false when there is one in it already.
+    from(p) { const a = []; for (const sp of spots) if (sp.have[RK] > 0) a.push({ x: sp.x, z: sp.z, sp, off: 'out of the orange box' }); for (const q of loose) if (q.k === RK && by(q)) a.push({ x: q.x, z: q.z, q, off: 'off the grass' }); if (onTruck[RK] > 0 && !truckAway()) { const t = PT?.() ? pad() : trailer.rear(); a.push({ x: t.x, z: t.z, off: 'off the truck' }); } return a.reduce((b, o) => (!b || hypot(o.x - p.x, o.z - p.z) < hypot(b.x - p.x, b.z - p.z) ? o : b), null); },
+    take(a, n = 1) { if (a?.q) { if (!loose.includes(a.q)) return 0; const m = min(n, a.q.n); less(a.q, m); return m; } if (a?.sp) { const m = min(n, a.sp.have[RK]); if (!(m > 0)) return 0; a.sp.have[RK] -= m; show(a.sp); return m; } return a ? takeOff(RK, n) : 0; },
+    /** Where a man with one stands: beside the mast or in front of it, else at a corner of it, wherever there is room, and on the machine's side of a fence. was: the place he had, which he keeps. [x, z, which] */ beside(p, was = -1) { const R = fence.rig, [x, z] = jawsAt(R), s = sin(R.h), c = cos(R.h), L3 = [[c, -s], [-c, s], [-s, -c], [c - s, -s - c], [-c - s, s - c], [c + s, c - s], [s - c, c + s]].map(([a, b], i) => { const k = 2.8 / hypot(a, b); return [x + a * k, z + b * k, i]; }), good = (q) => world.free(q[0], q[1], 0.8, (s) => s === R.m?.solid) /* right against the machine is fine */ && !world.cross?.(q[0], q[1], R.x, R.z), /* never over somebody's fence */ ok = L3.slice(0, 3).filter(good), L5 = ok.length ? ok : L3.filter(good), L4 = L5.length ? L5 : L3.slice(0, 3); return L4.find((q) => q[2] === was) || L4.reduce((b, q) => (hypot(q[0] - p.x, q[1] - p.z) < hypot(b[0] - p.x, b[1] - p.z) ? q : b)); },
+    /** What more than one of them looks like on his shoulder. */ looks: (n) => (n > 1 ? (fence.spec.farm ? 'fposts' : 'posts') : pound.look), /** What one of them looks like in his hands. */ get look() { const p = fence.posts.find((q) => q.driven && q.state !== 'set' && q.state !== 'post' && byMachine(fence, q)); return p ? makeOf(fence, p).carry : 'post'; },
+    /** Is he there with it? Near his place, and no fence between him and the machine: else he walks the last bit. */ there: (p, d, r) => d < 0.7 || (d < r && !world.cross?.(p.x, p.z, fence.rig.x, fence.rig.z)),
+    put() { if (!host || !pound.empty) return false; seat(); return true; }, lay: (x, z, h, n = 1) => { heapUp(RK, n, x, z, h); }, /** Host: the pounder comes off machine m, and the cup was at x, z (play/gear.js onOff, handed over by play/bring.js): the one in it lies there. */ off(m, x, z) { if (host && byHand()) comesOut(x, z, m?.state.heading || 0, `The ${nameOf(RK, 1)} from the pounder lies in the grass`); }, /** Who is on his way with how many: then it isn't out of posts. */ got, /** And how many each of them has in his hands now. */ hand: {},
+  };
+  /** Host: it is in, and counted for the box whose share it was. */
+  function seat() { fence.rig.n = 1; let b = null; for (const sp of spots) if (sp.want[RK] > sp.used[RK] && (!b || hypot(sp.x - fence.rig.x, sp.z - fence.rig.z) < hypot(b.x - fence.rig.x, b.z - fence.rig.z))) b = sp; if (b) { b.used[RK]++; show(b); } }
+  /** Host: the one in it comes out onto the grass at x, z, and the box whose share it was wants one more. */
+  function comesOut(x, z, h, words) { const R = fence.rig; if (R?.n !== 1) return; R.n = 0; if (out) { out = null; return; } /* it stands in the ground */ let b = null; for (const sp of spots) if (sp.used[RK] > 0 && (!b || hypot(sp.x - x, sp.z - z) < hypot(b.x - x, b.z - z))) b = sp; if (b) { b.used[RK]--; show(b); } heapUp(RK, 1, x, z, h); if (words) emit('digNote', { text: words, who: 'you' }); }
+  /** Host: the post pounder left the yard, or no machine here wears it (an old save, another machine drove off with it): the post stays here. */
+  function stays(R) { if (R.n !== 1 || !pound.away) { awayT = 0; return; } if ((awayT += 1 / 60) < 0.5) return; awayT = 0; comesOut(jx1[0], jx1[1], R.h, `The ${nameOf(RK, 1)} from the pounder stays here. It lies in the grass`); }
+  /** Every step, for everybody. */
+  function jaws(input) {
+    const R = fence.rig; if (!R) return; if (quiet) { quiet = false; input.act.down = false; }      // that press was for the pounder: the ones still in his arms don't swing round
+    jT += 1 / 60; const on = byHand(), [x, z] = jawsAt(R); jv = hypot(x - jx, z - jz) * 60; jx = x; jz = z; if (R.m && !R.aboard) jx1 = [x, z];      // jx1: where the mast stood last
+    if (host) { if (!on) { if (R.n !== undefined) R.n = undefined; } else { R.n ??= 0; if (calm && CALM_LOADS_THE_POUNDER && pound.empty) { pound.take(pound.from(R)); seat(); } stays(R); dry(R); spareOut(R); } }
+    half(R); pulled(R); if (!host) over(R); const n = R.n ?? 1; if (n !== jn) { if (n && on) emit('postDrop', { x, y: 1, z, q: 0.7, far: hypot(x - st.x, z - st.z) > 12 ? 1 : 0 }); jn = n; waitT = 0; }
+  }
+  /** Which post came out of it and still goes in. Whoever drove it went home, or fell out of the game: it stands there, so it is not in the pounder any more. */
+  function half(R) {
+    if (out && (R.n !== 1 || out.state !== 'post')) out = null; const now = new Set(); for (const p of fence.posts) if (p.state === 'post' && p.driven) { now.add(p.id); if (stood && R.n === 1 && !out && !stood.has(p.id) && byMachine(fence, p)) out = p; } stood = now;
+    if (host && out && !R.on) { if ((gone1 += 1 / 60) > 1.5) { gone1 = 0; out = null; R.n = 0; } } else gone1 = 0;
+  }
+  /** A finished one was pulled right out again (fence/passes/drive.js takeOut), here or on a friend's page: the host lays it on the grass where it stood, and a box wants one more. */
+  function pulled(R) {
+    for (const p of fence.posts) { if (p.state === 'set') { if (byMachine(fence, p)) ins.add(p.id); continue; } if (!ins.delete(p.id) || !host || !pound.on || p.state !== 'stake') continue; const b = spots.filter((sp) => sp.used[RK] > 0).sort((a, c) => hypot(a.x - p.mx, a.z - p.mz) - hypot(c.x - p.mx, c.z - p.mz))[0]; if (b) { b.used[RK]--; show(b); } heapUp(RK, 1, p.mx, p.mz, R.h); }
+  }
+  /** Host: every post is in and there is one in it still: out it comes, onto the grass where the mast stands, so it goes on the truck like the rest. */
+  function spareOut(R) {
+    if (!pound.on || R.n !== 1 || out || pound.left > 0) { spareT = 0; return; } if ((spareT += 1 / 60) < 1) return; spareT = 0; R.n = 0; heapUp(RK, 1, jx1[0], jx1[1], R.h); emit('digNote', { text: `One ${nameOf(RK, 1)} left over. It lies by the pounder`, who: 'you' });
+  }
+  /** A friend's page: the host took the one left over out of it (spareOut). He reads that as well. */
+  let had = 0, lastIn = false, fell = -9, offT = -9, half1 = null, wore = null; function over(R) { const n = R.n ?? 0, m1 = R.m; if (had === 1 && n === 0 && !half1 && pound.left > 0) fell = jT; if (wore && !m1) offT = jT; half1 = out; wore = m1; if (fell > 0 && offT > 0 && abs(fell - offT) < 1.5) { fell = offT = -9; if (pound.on && pound.near(60)) emit('digNote', { text: `The ${nameOf(RK, 1)} from the pounder lies in the grass`, who: 'you' }); } /* it came off with a post in it (off, on the host's page): read here as well */ const now = pound.on && pound.left === 0 && !out && n === 1; if (lastIn && had === 1 && n === 0 && pound.left === 0) emit('digNote', { text: `One ${nameOf(RK, 1)} left over. It lies by the pounder`, who: 'you' }); lastIn = now; had = n; }
+  /** Host: it is empty and there is not one post left anywhere, in a box, on the grass, on the truck or in somebody's arms: the crew brings more, and it costs. Never stuck. */
+  function dry(R) {
+    if (!helperOn || !pound.empty || (dryT += 1 / 60) < 2) return; dryT = 0; if (pound.from(R) || onTruck[RK] > 0 || arm?.k === RK || trip?.k === RK || L.held?.(RK) > 0 || onForks(RK) > 0 || L.pal?.(RK)?.k === RK || L.rest?.[RK] > 0 || Object.values(got).some(Boolean)) return;
+    onTruck[RK] += min(6, pound.left); carrying(); L.extra += 60; yard.build.money -= 60; emit('digNote', { text: `The crew brought more ${WORD[RK].replace('the ', '')}. -$60`, who: 'you' });
+  }
+  /** The line at the bottom while it wants a post: where they are, and with one in his arms where it goes. */
+  function poundHint(K) {
+    if (pound.on && fence.rig.n === 1 && arm?.k === RK && !me.on && pound.near(30)) return { h: `There is one in the pounder already. ${K('E', arm.n === 1 ? 'put it down' : 'put them down')}`, mark: null, loud: false };
+    if (!pound.empty || me.on) return null; const R = fence.rig, d = hypot(R.x - st.x, R.z - st.z), w = nameOf(RK, 1), [x, z] = jawsAt(R);
+    if (arm) { if (arm.k !== RK) return null; const s = wantAt(RK); return s && hypot(s.x - st.x, s.z - st.z) < d ? null : { h: `Set the ${w} in the pounder`, mark: hypot(x - st.x, z - st.z) > 3 ? [x, 6, z, 'Pounder'] : null, loud: false }; }
+    if (st.carry || d > (job()?.kind === 'drivem' ? 90 : 16)) return null; const a = pound.from(st); if (!a && onForks(RK) > 0) return { h: `The pounder is empty. The ${nameOf(RK, 2)} are on the skid steer's forks`, mark: [rig1.state.x, 6, rig1.state.z, 'On the forks'], loud: true }; return a && { h: `The pounder is empty. Get a ${w} ${a.off}`, mark: [a.x, 4, a.z, w.replace(/^./, (c) => c.toUpperCase())], loud: true };
+  }
+  yard.armsDown = () => L.putDown();      // he tells them it is done with an armful: it lies beside him, and it is on the list
   return Object.assign(L, { letGo, emptied, noFrame: false });
 }

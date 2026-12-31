@@ -60,7 +60,8 @@ export function makeRival(X) {
   /** A place at the curb in front of that lot that nobody needs. */
   function curb(q) {
     const s = q.lot.side, z = T.bend(q.h.u) + s * 10.9, mine = q.run.x0 + q.bays * RIVALS.bay / 2, [u0] = lotToWorld(q.lot, mine, 0);
-    for (const d of [0, 9, -9, 18, -18, 27, -27, 36, -36, 48, -48, 60, -60, 72, -72]) { const u = u0 + d; if (abs(S.truck.x - u) < RIVALS.clear || T.homes.some((h) => h.side === s && abs(h.drive.x - u) < 15.5) || life.cars.still.some((c) => abs(c.x - u) < 24 && abs(c.z - z) < 9) || S.crosses.some((c) => abs(c - u) < 38)) continue; return { x: u, z, h: s > 0 ? -Math.PI / 2 : Math.PI / 2 }; }
+    const taken = (x, z) => [...(life.W?.blocks || []), ...(life.W?.trucks || [])].some((o) => { const r = hypot(o.hx ?? o.W / 2, o.hz ?? o.L / 2); return abs(o.x - x) < 10 + r && abs(o.z - z) < 5 + r && gapTo({ x, z, hx: 4.4, hz: 9.6, rot: s > 0 ? -Math.PI / 2 : Math.PI / 2 }, o.x, o.z) < r; });      // something of the players stands or lies there
+    for (const d of [0, 9, -9, 18, -18, 27, -27, 36, -36, 48, -48, 60, -60, 72, -72]) { const u = u0 + d; if (abs(S.truck.x - u) < RIVALS.clear || T.homes.some((h) => h.side === s && abs(h.drive.x - u) < 15.5) || life.cars.still.some((c) => abs(c.x - u) < 24 && abs(c.z - z) < 9) || taken(u, z) || S.crosses.some((c) => abs(c - u) < 38)) continue; return { x: u, z, h: s > 0 ? -Math.PI / 2 : Math.PI / 2 }; }
     return null;
   }
   const spot = (q, i) => { const b = q.p * 3, k = b < 1 ? b * q.bays : b < 1.5 ? (b - 1) * 2 * q.bays : (b - 1.5) / 1.5 * q.bays, x = q.run.x0 + clamp(k + (i ? 0.75 : 0.05), 0, q.bays) * RIVALS.bay; return lotToWorld(q.lot, x, q.run.z + (i ? 2.6 : 2.1)); };
